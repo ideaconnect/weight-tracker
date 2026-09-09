@@ -204,8 +204,23 @@ object Format {
         else -> "${Units.format(stats.neededPerDay, unit, 2)} ${unit.label} / day needed"
     }
 
+    /**
+     * One name for the date the weights are actually heading for, wherever it is
+     * printed. It had three: Home said "On pace", the Plan screen "At current pace"
+     * and the 4x4's tile "Finish", for one field — `PlanStats.projectedFinish` —
+     * so a reader comparing the launcher with the app had to work out that the
+     * three were the same answer.
+     *
+     * "On pace" and not the longer "At this pace" because the widget has to be able
+     * to say it: the 4x4's tile label is `maxLines = 1` on a third of the cell, and
+     * seven characters is exactly what the "Per day" beside it already spends. A
+     * label the widget cannot fit is one the widget keeps a private word for, which
+     * is the fault itself.
+     */
+    const val ON_PACE = "On pace"
+
     fun projection(stats: PlanStats): String =
-        stats.projectedFinish?.let { "On pace: ${it.format(isoDate)}" } ?: ""
+        stats.projectedFinish?.let { "$ON_PACE: ${it.format(isoDate)}" } ?: ""
 
     /**
      * What the app says instead of an energy figure that has run away from what a

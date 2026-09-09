@@ -746,6 +746,16 @@ Five things asked for after living with the app on a phone.
   all: a three-week plan projecting six months out drew the plan as a stub in the
   left of the cell.
 
+- **One name for the projected finish.** `PlanStats.projectedFinish` is one
+  field and had three names on the way to a reader: Home said "On pace:
+  2026-11-23", the Plan screen "At current pace", and the 4x4 widget's tile
+  "Finish". Every surface prints `Format.ON_PACE` now. "On pace" and not the
+  longer "At this pace" because the widget has to be able to say it: its tile is
+  a third of the cell with `maxLines = 1`, and a label the widget cannot fit is
+  one the widget keeps a private word for, which is the fault itself. The chart
+  is unchanged: its blue landing carries the date and its legend names the line
+  that reaches it, which is "Trend" in §13 and in `PlanMath` too.
+
 ### Known gaps
 
 

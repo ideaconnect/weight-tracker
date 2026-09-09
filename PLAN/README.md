@@ -14,10 +14,13 @@ work through. Ordered by how much a real user is likely to notice.
 | 05 | [The ad SDK and the foreground](05-ad-sdk-foreground-blip.md) | investigation | something resumes the app while the user is away |
 | 06 | [Widget rendering off the broadcast path](06-widget-rendering-off-broadcast.md) | medium | a slow phone ANR-kills the app for drawing its widgets |
 | 07 | [A locked widget still shows something](07-locked-widget-degradation.md) | small | a blank 4x4 after the entitlement lapses |
-| 08 | [One word for the pace](08-unify-pace-wording.md) | trivial | three labels for one date |
+| 08 | [One word for the pace](DONE/08-unify-pace-wording.md) | trivial | **done** — "On pace" on every surface |
 | 09 | [Audit History](09-history-audit.md) | medium | never photographed, and it holds the tombstone rule |
-| 10 | [The widget window and the app window](10-widget-window-vs-app-window.md) | decision | done — one rule frames the landing on both |
-| 11 | [The chart announces its verdict](11-chart-accessibility-verdict.md) | small | screen readers get the window but not the colour |
+| 10 | [The widget window and the app window](DONE/10-widget-window-vs-app-window.md) | decision | **done** — one rule frames the landing on both |
+| 11 | [The chart announces its verdict](11-chart-accessibility-verdict.md) | small | **done** — screen readers get the verdict too |
+
+A finished ticket keeps its write-up and moves to [DONE/](DONE/); the row above
+stays, so the table is the whole history rather than only what is left.
 
 ## Working a ticket
 

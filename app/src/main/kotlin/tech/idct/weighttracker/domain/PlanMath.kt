@@ -189,10 +189,10 @@ object PlanMath {
      * absurd date. Returned in the plan's sign convention — positive is progress.
      *
      * Only entries from [since] onward count — the plan's start date, when the
-     * caller has a plan. "At current pace" is the pace since the plan began; the
-     * §5 worked example measures exactly that. Taken over the whole history, a
-     * year of pre-plan gain either hid the projection (wrong direction) or diluted
-     * two months of steady loss into a finish date years out.
+     * caller has a plan. The pace the app prints as "on pace" is the pace since the
+     * plan began; the §5 worked example measures exactly that. Taken over the whole
+     * history, a year of pre-plan gain either hid the projection (wrong direction)
+     * or diluted two months of steady loss into a finish date years out.
      */
     fun trendPerDay(entries: List<WeightEntry>, direction: Float, since: LocalDate? = null): Float {
         val counted = if (since == null) entries else entries.filter { !it.date.isBefore(since) }

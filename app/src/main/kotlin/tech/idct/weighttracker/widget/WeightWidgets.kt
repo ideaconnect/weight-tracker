@@ -951,7 +951,10 @@ class BigWidget : BaseWeightWidget() {
                 Spacer(GlanceModifier.width(1.dp))
                 Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
                     StatTile(
-                        "Finish",
+                        // §12: one name for this date, the same one Home and the
+                        // Plan screen print. It fits here because it is no longer
+                        // than the "Per day" beside it.
+                        Format.ON_PACE,
                         stats.projectedFinish?.format(isoShort) ?: "—",
                         palette, tileLabelSp, tileValueSp, tilePadV,
                         valueColor = palette.accent,

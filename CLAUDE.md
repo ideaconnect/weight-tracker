@@ -470,3 +470,15 @@ Google's public test values. Do not commit real credentials.
 Section 12: warm but factual. Numbers do the encouraging; the app never
 congratulates or scolds. Dates are ISO, the clock is 24-hour. When adding a
 string, check the prototype for existing wording before inventing new wording.
+
+One figure, one name, wherever it is printed. `PlanStats.projectedFinish` had
+three — Home's "On pace", the Plan screen's "At current pace" and the 4x4's
+"Finish" — so the same date on the launcher and in the app read as three
+different answers. The label is `Format.ON_PACE` now and every surface prints
+that constant rather than its own string.
+
+The launcher is what decides how long such a label may be. A widget tile is a
+third of the cell with `maxLines = 1`, and a phrase that does not fit there is a
+phrase the widget keeps a private word for, which is how the three names started.
+"On pace" is seven characters, exactly what the "Per day" beside it already
+spends, and `FormatPlanCopyTest` pins the length as well as the words.

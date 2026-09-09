@@ -346,7 +346,7 @@ fun BigWidgetPreview(
                     Modifier.weight(1f),
                 )
                 StatCell(
-                    "Finish",
+                    Format.ON_PACE,
                     stats.projectedFinish?.format(Format.monthDay) ?: "—",
                     Modifier.weight(1f),
                     valueColor = WtTheme.accent,

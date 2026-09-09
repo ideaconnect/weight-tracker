@@ -37,8 +37,10 @@ import tech.idct.weighttracker.ui.theme.WtTheme
 
 /**
  * Section 7 Plan: start / now / target across the top, progress bar, then lost so
- * far, left to go, needed per day, needed per week, at current pace, and a closing
- * sentence comparing the user's pace to the plan's.
+ * far, left to go, needed per day, needed per week, on pace, and a closing
+ * sentence comparing the user's pace to the plan's. The last of those is
+ * [Format.ON_PACE]: the projected finish is named the same on all three surfaces
+ * that print it.
  */
 @Composable
 fun PlanScreen(
@@ -218,7 +220,7 @@ fun PlanScreen(
                     if (asking) Units.formatWithUnit(stats.neededPerWeek, unit, 2) else "—",
                 )
                 StatLine(
-                    "At current pace",
+                    Format.ON_PACE,
                     stats.projectedFinish?.format(Format.isoDate) ?: "—",
                     valueColor = WtTheme.accent,
                 )

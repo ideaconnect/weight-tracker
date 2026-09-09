@@ -246,6 +246,30 @@ class FormatPlanCopyTest {
         assertNull(Format.spokenKcal(reached))
     }
 
+    /**
+     * One name for the projected finish. It had three for one field — Home's "On
+     * pace", the Plan screen's "At current pace" and the 4x4's "Finish" — so the
+     * same date on the launcher and in the app read as three different answers.
+     * The label is [Format.ON_PACE] and every surface prints that constant, which
+     * is what this pins: the sentence Home builds from it, and its length, because
+     * the widget's tile is a third of the cell on one line and a phrase it cannot
+     * fit is a phrase the widget keeps a private word for.
+     */
+    @Test
+    fun `the projected finish is named once and fits the widget`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals(LocalDate.of(2026, 11, 10), s.projectedFinish)
+        assertEquals("On pace", Format.ON_PACE)
+        assertEquals("On pace: 2026-11-10", Format.projection(s))
+        assertTrue(
+            "\"${Format.ON_PACE}\" must be no longer than the tile label beside it",
+            Format.ON_PACE.length <= "Per day".length,
+        )
+        // No projection, no sentence: the line is hidden rather than left hanging
+        // on a label with nothing after it.
+        assertEquals("", Format.projection(stats(entry(start, 82.4f))))
+    }
+
     @Test
     fun `a lapsed plan nobody logged against may still be edited`() {
         val s = stats(today = afterTheDate)
