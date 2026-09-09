@@ -42,6 +42,17 @@ object SeedData {
         reminder: Boolean = false,
         /** Minutes past midnight for the reminder; null keeps the default 08:00. */
         reminderMinute: Int? = null,
+        /**
+         * A plan whose deadline went by unmet: the same history, with the target
+         * date pulled back behind today. Implies [behind] — a plan that ran out of
+         * days without reaching its goal was, by then, behind it.
+         */
+        missed: Boolean = false,
+        /**
+         * Today's reading comes from Health Connect rather than by hand, which is
+         * what the false "already logged today" reminder was reported over.
+         */
+        syncedToday: Boolean = false,
     ) {
         val repo = WeightRepository.get(app)
         repo.deleteAllData()
@@ -60,14 +71,23 @@ object SeedData {
             startKg = startKg,
             targetKg = 75.0f,
             mode = PlanMode.BY_DATE,
-            targetDate = startDate.plusDays(152),
+            // A missed plan is the same plan with a deadline that has gone by: day
+            // 50 of the same history, seven days behind today.
+            targetDate = startDate.plusDays(if (missed) 50 else 152),
             ratePerWeek = null,
         )
         repo.savePlan(plan)
 
         // The prototype's own sample series: a steady fall with daily noise,
         // a few missing days, and every fourth reading arriving from a scale.
-        val slope = if (behind) 0.0400f else 0.05614f
+        // A missed plan is a plan that nearly made it: the series has to land where
+        // the pinned last reading is (0.7 above a target the plan line reached on day
+        // 50), or the fixture draws a cliff on the final day that no real history has.
+        val slope = when {
+            missed -> (startKg - 75.7f) / todayIndex
+            behind -> 0.0400f
+            else -> 0.05614f
+        }
         val entries = (0..todayIndex).mapNotNull { d ->
             if ((d % 7 == 3 || d % 11 == 5) && d != todayIndex) return@mapNotNull null
             val kg = startKg - slope * d + 0.32f * sin(d * 1.7f) + 0.18f * sin(d * 0.55f)
@@ -84,8 +104,8 @@ object SeedData {
         // 80.3, and stays a true "ahead"/"behind" fixture forever.
         val planToday = PlanMath.planKgAt(plan, todayIndex)
         entries[entries.lastIndex] = entries.last().copy(
-            kg = Units.roundKg(planToday + if (behind) 0.7f else -0.4f),
-            source = EntrySource.MANUAL,
+            kg = Units.roundKg(planToday + if (behind || missed) 0.7f else -0.4f),
+            source = if (syncedToday) EntrySource.HEALTH_CONNECT else EntrySource.MANUAL,
         )
 
         entries.forEach { entry ->
@@ -105,7 +125,8 @@ object SeedData {
         WidgetUpdater.updateAll(app)
         Log.i(
             "DebugSeed",
-            "seeded ${entries.size} entries, behind=$behind unlock=$unlock reminder=$reminder minute=$reminderMinute",
+            "seeded ${entries.size} entries, behind=$behind missed=$missed synced=$syncedToday " +
+                "unlock=$unlock reminder=$reminder minute=$reminderMinute",
         )
     }
 

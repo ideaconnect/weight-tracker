@@ -12,6 +12,6 @@
     <color name="widget_preview_outline">#FFE4E4E4</color>
     <color name="widget_preview_on_surface">#FF121212</color>
     <color name="widget_preview_muted">#FF6B6B6B</color>
-    <color name="widget_preview_accent">#FF2E9A5E</color>
+    <color name="widget_preview_accent">#FF257A4B</color>
     <color name="widget_preview_track">#FFF2F2F2</color>
 </resources>

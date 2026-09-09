@@ -1,0 +1,259 @@
+package tech.idct.weighttracker.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.Plan
+import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.domain.WeightUnit
+import java.time.LocalDate
+
+/**
+ * The plan's sentences on the home and Plan screens, state by state, on §5's
+ * worked example: 82.4 kg on 2026-07-01 → 75.0 by 2026-11-30, with the plan line
+ * at 79.6 kg on day 57.
+ */
+class FormatPlanCopyTest {
+
+    private val start = LocalDate.of(2026, 7, 1)
+    private val day57 = LocalDate.of(2026, 8, 27)
+    private val afterTheDate = LocalDate.of(2026, 12, 1)
+    private val kg = WeightUnit.KG
+
+    private val plan = Plan(
+        startDate = start,
+        startKg = 82.4f,
+        targetKg = 75.0f,
+        mode = PlanMode.BY_DATE,
+        targetDate = LocalDate.of(2026, 11, 30),
+        ratePerWeek = null,
+    )
+
+    private fun entry(date: LocalDate, weight: Float) = WeightEntry(date, weight, EntrySource.MANUAL)
+
+    private fun stats(vararg entries: WeightEntry, today: LocalDate = day57) =
+        PlanMath.stats(plan, entries.toList(), today)
+
+    @Test
+    fun `on the line is on plan, in the card and the chip alike`() {
+        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.6f))
+        assertTrue(s.onPlan)
+        assertFalse(s.behind)
+        assertEquals("On plan", Format.aheadLine(s, kg))
+        assertEquals("0.0 vs plan", Format.aheadChip(s, kg))
+    }
+
+    @Test
+    fun `a hair under the line is still on plan, not zero behind`() {
+        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.66f))
+        assertTrue(s.onPlan)
+        assertFalse(s.behind)
+        assertEquals("On plan", Format.aheadLine(s, kg))
+        assertEquals("0.0 vs plan", Format.aheadChip(s, kg))
+    }
+
+    @Test
+    fun `past the threshold the words come back with the number`() {
+        val behind = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.7f))
+        assertTrue(behind.behind)
+        assertFalse(behind.onPlan)
+        assertEquals("0.1 kg behind", Format.aheadLine(behind, kg))
+        assertEquals("+0.1 vs plan", Format.aheadChip(behind, kg))
+
+        val ahead = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        assertFalse(ahead.onPlan)
+        assertEquals("0.4 kg ahead", Format.aheadLine(ahead, kg))
+        assertEquals("−0.4 vs plan", Format.aheadChip(ahead, kg))
+    }
+
+    @Test
+    fun `day zero is the baseline, not on plan`() {
+        val s = stats(entry(start, 82.4f), today = start)
+        assertFalse(s.onPlan)
+        assertEquals("Starts from today", Format.aheadLine(s, kg))
+    }
+
+    @Test
+    fun `a reached plan says so instead of asking for nothing a day`() {
+        val onTheDay = stats(entry(start, 82.4f), entry(day57, 74.9f))
+        assertTrue(onTheDay.reached)
+        assertEquals("Goal reached", Format.rateNeeded(onTheDay, kg))
+        assertEquals(
+            "You've reached your goal of 75.0 kg. Set a new goal whenever you're ready.",
+            Format.planNote(onTheDay, kg),
+        )
+
+        // The morning after its date a reached plan is still a reached plan.
+        val later = stats(entry(start, 82.4f), entry(day57, 74.9f), today = afterTheDate)
+        assertTrue(later.reached)
+        assertFalse(later.missed)
+        assertEquals("Goal reached", Format.rateNeeded(later, kg))
+        assertEquals(
+            "You've reached your goal of 75.0 kg. Set a new goal whenever you're ready.",
+            Format.planNote(later, kg),
+        )
+    }
+
+    @Test
+    fun `a missed plan's note defers to the card, never to editing`() {
+        val s = stats(entry(start, 82.4f), entry(LocalDate.of(2026, 11, 30), 78.0f), today = afterTheDate)
+        assertTrue(s.missed)
+        assertEquals("Target date has passed", Format.rateNeeded(s, kg))
+        assertEquals(
+            "The target date has passed, so there is no daily rate left to ask for. " +
+                "A new plan keeps the goal and starts from today.",
+            Format.planNote(s, kg),
+        )
+    }
+
+    @Test
+    fun `a rate that has run out of reach is called arithmetic, not advice`() {
+        // Two days before the date, three kilos to go: 1.5 kg a day is 12600 kcal.
+        val s = stats(entry(start, 82.4f), entry(LocalDate.of(2026, 11, 28), 78.0f), today = LocalDate.of(2026, 11, 28))
+        assertTrue(s.kcalOutOfReach)
+        assertFalse(s.reached)
+        assertFalse(s.missed)
+        val note = Format.planNote(s, kg)
+        assertTrue(
+            note,
+            note.startsWith("Catching up in the days left would take more than anybody can do, so the rates above are arithmetic rather than advice. Your own pace is"),
+        )
+
+        // And without the runaway the note is the plain comparison it always was.
+        val calm = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        assertFalse(calm.kcalOutOfReach)
+        assertTrue(Format.planNote(calm, kg).startsWith("Your own pace is"))
+    }
+
+    // ---- what the chart says to somebody who cannot see it -------------------
+
+    /**
+     * The verdict clause and the card's label are two renderings of one state, so
+     * they are checked together: a chart that said "behind" under a card saying
+     * "on plan" would be the drawing and the words disagreeing about the same
+     * morning.
+     */
+    @Test
+    fun `the verdict clause and the card agree, state for state`() {
+        val onLine = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.6f))
+        assertEquals("On plan", Format.aheadLine(onLine, kg))
+        assertEquals("on plan", Format.planVerdict(onLine, kg))
+
+        val ahead = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        assertEquals("0.4 kg ahead", Format.aheadLine(ahead, kg))
+        assertEquals("0.4 kg ahead of plan", Format.planVerdict(ahead, kg))
+
+        val behind = stats(entry(start, 82.4f), entry(day57.minusDays(1), 80.3f))
+        assertEquals("0.7 kg behind", Format.aheadLine(behind, kg))
+        assertEquals("0.7 kg behind plan", Format.planVerdict(behind, kg))
+
+        val dayZero = stats(entry(start, 82.4f), today = start)
+        assertEquals("Starts from today", Format.aheadLine(dayZero, kg))
+        assertEquals("starting from today", Format.planVerdict(dayZero, kg))
+    }
+
+    /** The two endings the colour cannot carry are named outright. */
+    @Test
+    fun `the verdict clause names both endings`() {
+        val reached = stats(entry(start, 82.4f), entry(day57, 74.9f))
+        assertTrue(reached.reached)
+        assertEquals("goal reached", Format.planVerdict(reached, kg))
+
+        val missed = stats(
+            entry(start, 82.4f),
+            entry(LocalDate.of(2026, 11, 30), 78.0f),
+            today = afterTheDate,
+        )
+        assertTrue(missed.missed)
+        assertEquals("target date passed, 3.0 kg to go", Format.planVerdict(missed, kg))
+    }
+
+    @Test
+    fun `the chart describes its window, today and the verdict`() {
+        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        assertEquals(
+            "Weight chart, 2026-06-29 to 2026-11-30, today 2026-08-27, 0.4 kg ahead of plan",
+            Format.chartDescription(s, kg, LocalDate.of(2026, 6, 29), plan.targetDate!!, day57),
+        )
+        // Panned so that today is off the end, it is not described as visible — but
+        // the verdict is still the reader's answer to "how is this going".
+        assertEquals(
+            "Weight chart, 2026-06-29 to 2026-07-29, 0.4 kg ahead of plan",
+            Format.chartDescription(
+                s, kg, LocalDate.of(2026, 6, 29), LocalDate.of(2026, 7, 29), null,
+            ),
+        )
+    }
+
+    // ---- the widget headers, said aloud --------------------------------------
+
+    @Test
+    fun `the week change is a direction and a size, not a sign`() {
+        // The fixture's own week: 79.9 kg seven days before 79.2 kg today.
+        val down = stats(
+            entry(start, 82.4f),
+            entry(day57.minusDays(7), 79.9f),
+            entry(day57, 79.2f),
+        )
+        assertEquals("−0.7", Format.weekChange(down, kg))
+        assertEquals("0.7 kg down over seven days", Format.spokenWeekChange(down, kg))
+
+        val up = stats(
+            entry(start, 82.4f),
+            entry(day57.minusDays(7), 79.2f),
+            entry(day57, 79.9f),
+        )
+        assertEquals("+0.7", Format.weekChange(up, kg))
+        assertEquals("0.7 kg up over seven days", Format.spokenWeekChange(up, kg))
+
+        val flat = stats(
+            entry(start, 82.4f),
+            entry(day57.minusDays(7), 79.2f),
+            entry(day57, 79.2f),
+        )
+        assertEquals("no change over seven days", Format.spokenWeekChange(flat, kg))
+
+        // Nothing to compare against is not a change of zero.
+        val alone = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals("—", Format.weekChange(alone, kg))
+        assertEquals("no reading seven days ago", Format.spokenWeekChange(alone, kg))
+    }
+
+    @Test
+    fun `the goal, the progress and the energy figure are read as words`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals("goal 75.0 kg", Format.spokenGoal(s, kg))
+        assertEquals("43% of plan", Format.spokenProgress(s))
+        assertEquals("≈370 kcal / day deficit needed", Format.kcalNeeded(s))
+        assertEquals("about 370 kcal a day deficit needed", Format.spokenKcal(s))
+
+        // Out of reach, the sentence is already words and stands as it is.
+        val steep = stats(
+            entry(start, 82.4f),
+            entry(LocalDate.of(2026, 11, 28), 78.0f),
+            today = LocalDate.of(2026, 11, 28),
+        )
+        assertTrue(steep.kcalOutOfReach)
+        assertEquals(Format.OUT_OF_REACH, Format.spokenKcal(steep))
+
+        // And a reached plan asks for nothing aloud either.
+        val reached = stats(entry(start, 82.4f), entry(day57, 74.9f))
+        assertNull(Format.spokenKcal(reached))
+    }
+
+    @Test
+    fun `a lapsed plan nobody logged against may still be edited`() {
+        val s = stats(today = afterTheDate)
+        assertFalse(s.missed)
+        assertFalse(s.reached)
+        assertEquals(
+            "The target date has passed. Edit the plan to set a new one, or switch to no deadline.",
+            Format.planNote(s, kg),
+        )
+    }
+}

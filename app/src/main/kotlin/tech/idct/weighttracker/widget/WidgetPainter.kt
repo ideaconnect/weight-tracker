@@ -169,6 +169,19 @@ object WidgetPainter {
      * and is not that font — the single biggest reason the two charts did not look
      * like each other. Cached because a widget redraw should not read a font file.
      */
+    /**
+     * The last day the sparkline draws: the plan's span, or today, or the trend's
+     * landing, whichever is furthest out. A widget cannot be panned, so its window
+     * has to hold everything it means to show. Shared with the composable that
+     * describes the picture aloud, so the words and the drawing cannot disagree.
+     */
+    fun xMaxDays(stats: PlanStats): Int {
+        val span = max(1, stats.spanDays)
+        val lastDay = max(stats.daysSinceStart, 0)
+        val finishDay = stats.projectedFinish?.let { PlanMath.dayIndex(stats.startDate, it) } ?: 0
+        return max(max(span, lastDay), finishDay)
+    }
+
     @Volatile
     private var mono: Typeface? = null
 
@@ -226,19 +239,25 @@ object WidgetPainter {
         val dotR = 2.6f * density
 
         val span = max(1, stats.spanDays)
-        val lastDay = max(
-            stats.daysSinceStart,
-            entries.lastOrNull()?.let { PlanMath.dayIndex(plan.startDate, it.date) } ?: 0,
-        )
+        // Today, or the last reading if that is somehow later — it cannot be, now
+        // that a reading dated after today is not counted as one. The frame stops
+        // here rather than at whatever the last row happens to say: a single entry
+        // stamped 2036 by a phone whose clock was wrong would otherwise stretch a
+        // widget over ten years and draw the plan as a dot.
+        val lastDay = max(stats.daysSinceStart, 0)
         // The whole plan, always: the day it started to its target date, or to today
         // when today has run past it. A projection that lands later reaches further.
         val finishDay = stats.projectedFinish?.let { PlanMath.dayIndex(plan.startDate, it) } ?: 0
-        val xMax = max(max(span, lastDay), finishDay).toFloat().coerceAtLeast(1f)
+        val xMax = xMaxDays(stats).toFloat()
 
         // Only entries inside the drawn window own the vertical scale. History from
         // before the plan started maps to a negative x and is clipped away, so
-        // letting it widen the range would squash the visible line to nothing.
-        val plotted = entries.filter { PlanMath.dayIndex(plan.startDate, it.date) >= 0 }
+        // letting it widen the range would squash the visible line to nothing; a
+        // reading dated after today is out of the window at the other end, and is
+        // not today's weight either (see PlanMath.stats).
+        val plotted = entries.filter {
+            PlanMath.dayIndex(plan.startDate, it.date) in 0..stats.daysSinceStart
+        }
 
         // The floor is the lowest weight the chart actually draws — the goal, on a
         // loss plan — and carries no padding under it. Padding there is what left the
@@ -264,7 +283,9 @@ object WidgetPainter {
                 ?.takeIf { finishDay > 0 && finishDay.toFloat() <= xMax }
                 ?.let { Landing(finishDay.toFloat(), it, palette.trend, dot = true) },
             plan.startDate.plusDays(span.toLong())
-                .takeIf { span.toFloat() <= xMax }
+                // Named once when the trend lands on the target date: the projection
+                // above is the label kept, for the reason given there.
+                .takeIf { span.toFloat() <= xMax && finishDay != span }
                 ?.let { Landing(span.toFloat(), it, palette.muted, dot = false) },
         ) else emptyList()
 
@@ -272,7 +293,11 @@ object WidgetPainter {
         // the dates; without them the plot uses the whole bitmap as before.
         val labelPx = (axes?.textSp ?: 0f) * density
         val gutterL = if (axes != null) labelPx * 3.2f else 0f
-        fun gutter(rows: Int) = if (axes != null) labelPx * (0.7f + rows * 1.2f) else 0f
+        // The gutter starts below the goal ring's lower half, not at the axis: the
+        // ring is drawn centred on the axis, and the target's date directly under it
+        // had its last digit behind the ring on every launcher.
+        val ringRoom = dotR * 0.8f
+        fun gutter(rows: Int) = if (axes != null) ringRoom + labelPx * (0.7f + rows * 1.2f) else 0f
         // A second row of dates costs the plot a whole label's height. That is affordable
         // on a cell with room to spare and ruinous on one where the plot is already only
         // three labels tall, so a small cell keeps one row and shows whichever landing
@@ -374,7 +399,7 @@ object WidgetPainter {
                 labelPaint.color = color
                 canvas.drawText(
                     text, centre,
-                    plotB + labelPx * (1f + row * 1.2f),
+                    plotB + ringRoom + labelPx * (1f + row * 1.2f),
                     labelPaint,
                 )
                 labelPaint.color = palette.muted
@@ -411,6 +436,24 @@ object WidgetPainter {
                     style = Paint.Style.FILL
                     color = palette.accent
                     alpha = 23 // 9%, as on the home screen
+                },
+            )
+        }
+
+        // The line on today, as on the home screen and in the same status colour: it
+        // is what makes the drawn half of the plan read as the past and the rest as
+        // the plan, and on a widget that never moves it is the only mark that does.
+        // Dashed and under the readings, so it is a marker rather than a series.
+        if (stats.daysSinceStart.toFloat() in 0f..xMax) {
+            canvas.drawLine(
+                x(stats.daysSinceStart.toFloat()), plotT,
+                x(stats.daysSinceStart.toFloat()), plotB,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.4f * density
+                    color = palette.accent
+                    alpha = 204 // 80%, as on the home screen
+                    pathEffect = DashPathEffect(floatArrayOf(3.5f * density, 3.5f * density), 0f)
                 },
             )
         }
@@ -467,20 +510,6 @@ object WidgetPainter {
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
                     color = palette.accent
-                },
-            )
-        }
-
-        // The hairline on today, as on the home screen: it is what makes the drawn
-        // half of the plan read as the past and the rest as the plan.
-        if (axes != null && stats.daysSinceStart.toFloat() in 0f..xMax) {
-            canvas.drawLine(
-                x(stats.daysSinceStart.toFloat()), plotT,
-                x(stats.daysSinceStart.toFloat()), plotB,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 1f
-                    color = palette.outline
                 },
             )
         }

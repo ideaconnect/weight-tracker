@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.ui
 
 import tech.idct.weighttracker.domain.AppSettings
+import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanStats
@@ -37,8 +38,9 @@ object Format {
         return "$day $part"
     }
 
-    /** "−0.4 vs plan" when ahead, "+0.4 vs plan" when behind. */
+    /** "−0.4 vs plan" when ahead, "+0.4 vs plan" when behind, "0.0 vs plan" on the line. */
     fun aheadChip(stats: PlanStats, unit: WeightUnit): String {
+        if (stats.onPlan) return Units.format(0f, unit) + " vs plan"
         val prefix = if (stats.aheadKg >= 0) "−" else "+"
         return prefix + Units.format(abs(stats.aheadKg), unit) + " vs plan"
     }
@@ -47,6 +49,9 @@ object Format {
         !stats.dated -> "No deadline set"
         // Day zero: the plan is taking today's weight as its baseline.
         !stats.scheduleStarted -> "Starts from today"
+        // Within the threshold on either side the margin is not a verdict — see
+        // PlanStats.onPlan. "0.0 kg behind", in green, was the wrong word.
+        stats.onPlan -> "On plan"
         stats.aheadKg >= 0 -> "${Units.formatWithUnit(stats.aheadKg, unit)} ahead"
         else -> "${Units.formatWithUnit(-stats.aheadKg, unit)} behind"
     }
@@ -61,6 +66,125 @@ object Format {
         return Units.formatSigned(delta, unit)
     }
 
+    /**
+     * The plan's verdict as a clause, for a description rather than a label.
+     * [aheadLine] says the same thing in the room a card has, and both read the
+     * same [PlanStats] fields, so a chart can never say "behind" while the card
+     * under it says "on plan". The two endings are named here and not there
+     * because a drawing shows them and its colour alone cannot.
+     */
+    fun planVerdict(stats: PlanStats, unit: WeightUnit): String = when {
+        stats.reached -> "goal reached"
+        stats.missed -> "target date passed, ${Units.formatWithUnit(stats.leftKg, unit)} to go"
+        !stats.dated -> "${Units.formatWithUnit(stats.leftKg, unit)} to the goal"
+        !stats.scheduleStarted -> "starting from today"
+        stats.onPlan -> "on plan"
+        stats.aheadKg >= 0 -> "${Units.formatWithUnit(stats.aheadKg, unit)} ahead of plan"
+        else -> "${Units.formatWithUnit(-stats.aheadKg, unit)} behind plan"
+    }
+
+    /**
+     * What a chart says to a reader who cannot see it: the stretch it draws,
+     * where today falls inside it, and the verdict its colour carries. The last
+     * of those was missing — a screen reader was told which part of the plan was
+     * on screen and nothing at all about how the plan was going, which is the one
+     * thing the colour is for (§6).
+     *
+     * [today] is null when today is outside the frame: panned off the end, it is
+     * not described as visible.
+     */
+    fun chartDescription(
+        stats: PlanStats,
+        unit: WeightUnit,
+        from: LocalDate,
+        to: LocalDate,
+        today: LocalDate?,
+    ): String = buildString {
+        append("Weight chart, ")
+        append(from.format(isoDate))
+        append(" to ")
+        append(to.format(isoDate))
+        if (today != null) {
+            append(", today ")
+            append(today.format(isoDate))
+        }
+        append(", ")
+        append(planVerdict(stats, unit))
+    }
+
+    /**
+     * The widget headers' figures in words. A launcher reads type out as it is
+     * written, and these headers are written tight: "−0.4 / 7d" is a minus sign, a
+     * slash and a letter, and "43%" on its own is a percentage of nothing. Each of
+     * these says the fact beside it aloud; the figures themselves are left as they
+     * are, because they are what a sighted reader is there for.
+     */
+    fun spokenWeekChange(stats: PlanStats, unit: WeightUnit): String {
+        val change = stats.weekChangeKg ?: return "no reading seven days ago"
+        // Mirrors weekChange: a positive weekChangeKg is progress, so the weight
+        // itself moved the other way.
+        val delta = -change * stats.direction
+        val size = Units.formatWithUnit(abs(delta), unit)
+        return when {
+            abs(delta) < 0.05f -> "no change over seven days"
+            delta < 0f -> "$size down over seven days"
+            else -> "$size up over seven days"
+        }
+    }
+
+    /** "goal 81.0 kg", for the widgets' "81.0 goal". */
+    fun spokenGoal(stats: PlanStats, unit: WeightUnit): String =
+        "goal ${Units.formatWithUnit(stats.targetKg, unit)}"
+
+    /** "43% of plan", for a bare percentage and for the ring's own picture. */
+    fun spokenProgress(stats: PlanStats): String = "${percent(stats)} of plan"
+
+    /** [rateNeeded] said aloud: the slash is read out as a slash. */
+    fun spokenRateNeeded(stats: PlanStats, unit: WeightUnit): String = when {
+        stats.reached -> "goal reached"
+        !stats.dated -> "no daily rate, no date set"
+        stats.targetDatePassed -> "target date has passed"
+        else -> "${Units.format(stats.neededPerDay, unit, 2)} ${unit.label} a day needed"
+    }
+
+    /** [weekPace] said aloud, for the same reason. */
+    fun spokenWeekPace(stats: PlanStats, unit: WeightUnit): String =
+        if (stats.dated) {
+            "the plan asks ${Units.format(stats.planRatePerDay * 7f, unit, 2)} ${unit.label} a week"
+        } else {
+            "open-ended goal"
+        }
+
+    /**
+     * A row of the history, which is four fragments placed in a line: a date with
+     * no year, a weight with no unit, a signed delta and a source word. Read out
+     * one after another they are "09-08, 79.2, minus 0.2, Manual"; read as a
+     * sentence they are what the row means.
+     */
+    fun spokenEntry(entry: WeightEntry, delta: Float?, unit: WeightUnit): String {
+        val change = when {
+            delta == null -> "no earlier entry"
+            abs(delta) < 0.05f -> "no change"
+            delta > 0f -> "${Units.formatWithUnit(delta, unit)} up"
+            else -> "${Units.formatWithUnit(-delta, unit)} down"
+        }
+        val source = if (entry.source == EntrySource.MANUAL) {
+            "entered by hand"
+        } else {
+            "from Health Connect"
+        }
+        return "${entry.date.format(isoDate)}, ${Units.formatWithUnit(entry.kg, unit)}, " +
+            "$change, $source"
+    }
+
+    /** [kcalCompact] said aloud, and null on exactly the same terms. */
+    fun spokenKcal(stats: PlanStats): String? {
+        if (!stats.hasKcal) return null
+        if (stats.kcalOutOfReach) return OUT_OF_REACH
+        val word = if (stats.direction > 0) "deficit" else "surplus"
+        return "about ${stats.neededKcalRounded} kcal a day $word needed"
+    }
+
     fun weekPace(stats: PlanStats, unit: WeightUnit): String =
         if (stats.dated) "Plan asks ${Units.format(stats.planRatePerDay * 7f, unit, 2)} / week"
         else "Open-ended goal"
@@ -72,6 +196,9 @@ object Format {
     fun percent(stats: PlanStats): String = "${(stats.progress * 100).roundToInt()}%"
 
     fun rateNeeded(stats: PlanStats, unit: WeightUnit): String = when {
+        // Before the date: a reached plan asks for nothing, and "0.00 kg / day
+        // needed" — or "Target date has passed", the morning after — said so badly.
+        stats.reached -> "Goal reached"
         !stats.dated -> "No daily rate — no date set"
         stats.targetDatePassed -> "Target date has passed"
         else -> "${Units.format(stats.neededPerDay, unit, 2)} ${unit.label} / day needed"
@@ -81,12 +208,25 @@ object Format {
         stats.projectedFinish?.let { "On pace: ${it.format(isoDate)}" } ?: ""
 
     /**
+     * What the app says instead of an energy figure that has run away from what a
+     * person could do. Every surface prints the same words, in amber, so the one
+     * state where the number would be a demand rather than a fact reads the same
+     * on the home screen and on the launcher. See [PlanStats.kcalOutOfReach].
+     */
+    const val OUT_OF_REACH = "Most likely impossible"
+
+    /**
      * The energy version of [rateNeeded]: neededPerDay × 8400 kcal/kg, rounded to
      * the nearest 10 kcal in the domain. Null when there is no rate or nothing
-     * left to lose, so callers hide the line rather than print "0 kcal".
+     * left to lose, so callers hide the line rather than print "0 kcal"; the
+     * out-of-reach sentence once the figure passes what anybody could act on.
+     *
+     * The daily *weight* the plan asks for is left alone and still printed beside
+     * this, so the sentence never stands without a number to explain it.
      */
     fun kcalNeeded(stats: PlanStats): String? {
         if (!stats.hasKcal) return null
+        if (stats.kcalOutOfReach) return OUT_OF_REACH
         val word = if (stats.direction > 0) "deficit" else "surplus"
         return "≈${stats.neededKcalRounded} kcal / day $word needed"
     }
@@ -94,6 +234,7 @@ object Format {
     /** The widget-sized version: "−370 kcal / day" for a deficit, "+" for a surplus. */
     fun kcalCompact(stats: PlanStats): String? {
         if (!stats.hasKcal) return null
+        if (stats.kcalOutOfReach) return OUT_OF_REACH
         val sign = if (stats.direction > 0) "−" else "+"
         return "$sign${stats.neededKcalRounded} kcal / day"
     }
@@ -114,18 +255,44 @@ object Format {
     }
 
     /**
+     * Whether the user themselves has weighed in today.
+     *
+     * Not the same question as "is there an entry for today". Section 4 has sync
+     * filling the gaps, and what it fills them with is whatever Health Connect
+     * holds — a scale reading from this morning, or another app writing out a
+     * profile weight it has been carrying for weeks. Telling somebody they have
+     * already logged today on the strength of that is the app claiming they did
+     * something they did not, which is the one thing section 12's "factual" rules
+     * out. Only a MANUAL entry is the user's own answer.
+     */
+    fun loggedByHandToday(entries: List<WeightEntry>, today: LocalDate): Boolean =
+        PlanMath.todaysEntry(entries, today)?.source == EntrySource.MANUAL
+
+    /**
      * Section 9: the reminder body carries real numbers — one sentence about the
      * plan, one about the last weigh-in, and nothing that is not true today.
      * "Ahead" only once the schedule has begun (before, it printed "0.0 kg ahead"
      * for a number that measured nothing), "Yesterday" only when it was
-     * yesterday, and today's own entry when there already is one — in which case
-     * the notification also drops its inline Log field.
+     * yesterday, and today's own entry when there already is one.
+     *
+     * Today's entry is named by where it came from. "Already logged today" over a
+     * figure the user never entered is the false reminder this was reported as:
+     * a synced record is Health Connect's word, not theirs, so it is attributed —
+     * and the notification keeps its inline Log field, so the real number can
+     * still go in over it.
      */
     fun reminderBody(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
         if (entries.isEmpty()) return "Log today's weight to start the chart."
         val parts = mutableListOf<String>()
-        val loggedToday = entries.lastOrNull { it.date == today }
-        if (loggedToday != null) parts += "Already logged today: ${Units.formatWithUnit(loggedToday.kg, unit)}."
+        val loggedToday = PlanMath.todaysEntry(entries, today)
+        if (loggedToday != null) {
+            val weight = Units.formatWithUnit(loggedToday.kg, unit)
+            parts += if (loggedToday.source == EntrySource.MANUAL) {
+                "Already logged today: $weight."
+            } else {
+                "Health Connect has $weight for today."
+            }
+        }
         if (plan != null) {
             val stats = PlanMath.stats(plan, entries, today)
             parts += when {
@@ -134,6 +301,7 @@ object Format {
                 !stats.scheduleStarted -> "Your plan starts from today."
                 stats.targetDatePassed ->
                     "The target date has passed — ${Units.formatWithUnit(stats.leftKg, unit)} to your goal."
+                stats.onPlan -> "You're on plan."
                 stats.aheadKg >= 0 -> "You're ${Units.formatWithUnit(stats.aheadKg, unit)} ahead of plan."
                 else -> "You're ${Units.formatWithUnit(-stats.aheadKg, unit)} behind plan."
             }
@@ -166,11 +334,34 @@ object Format {
         if (!stats.dated) {
             return "Without a date there is no daily rate and no plan line — just your weight and the goal."
         }
+        // A finished plan's note follows its ending. "Edit the plan" on a missed
+        // plan is exactly the path the new-plan card above replaces — editing keeps
+        // the stale origin — and a reached plan is not to be compared to a pace it
+        // has already beaten, nor told its date has passed.
+        if (stats.reached) {
+            return "You've reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)}. " +
+                "Set a new goal whenever you're ready."
+        }
+        if (stats.missed) {
+            return "The target date has passed, so there is no daily rate left to ask for. " +
+                "A new plan keeps the goal and starts from today."
+        }
         if (stats.targetDatePassed) {
             return "The target date has passed. Edit the plan to set a new one, or switch to no deadline."
         }
+        // The Plan screen prints the catch-up rate as a weight and never as energy,
+        // so it had no way to say what the home screen says once that rate has run
+        // away — 4.20 kg a week on the deadline morning of a one-kilo plan, stated
+        // as a plain requirement. The caveat goes in front of whatever follows.
+        val caveat = if (stats.kcalOutOfReach) {
+            "Catching up in the days left would take more than anybody can do, " +
+                "so the rates above are arithmetic rather than advice. "
+        } else {
+            ""
+        }
         if (stats.trendPerDay <= 0.001f) {
-            return "There is not enough movement yet to project a finish date. The dashed line is what the plan asks for."
+            return caveat + "There is not enough movement yet to project a finish date. " +
+                "The dashed line on the home chart is what the plan asks for."
         }
         val ownPace = Units.format(stats.trendPerDay * 7f, unit, 2)
         val planPace = Units.format(stats.planRatePerDay * 7f, unit, 2)
@@ -179,7 +370,10 @@ object Format {
             stats.trendPerDay < stats.planRatePerDay * 0.95f -> "a little slower than the plan needs"
             else -> "almost exactly what the plan needs"
         }
-        return "Your own pace is $ownPace ${unit.label} a week, $comparison. " +
-            "The plan asks for $planPace ${unit.label}. The dotted line projects where your pace lands you."
+        // "The dotted line" is on the home chart; this note is on the Plan screen,
+        // which has no chart, so the line is named by where it lives.
+        return caveat + "Your own pace is $ownPace ${unit.label} a week, $comparison. " +
+            "The plan asks for $planPace ${unit.label}. " +
+            "The dotted line on the home chart projects where your pace lands you."
     }
 }

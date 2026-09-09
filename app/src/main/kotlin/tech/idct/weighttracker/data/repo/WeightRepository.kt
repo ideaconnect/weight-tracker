@@ -189,7 +189,11 @@ class WeightRepository(private val db: AppDatabase) {
             tombstoneEpochDays.forEach { db.tombstones().put(TombstoneRow(it)) }
             plan?.let { db.plans().put(it.toRow()) }
             val settings = db.settings().get() ?: SettingsRow()
-            db.settings().put(settings.copy(celebratedPlanKey = celebratedPlanKey))
+            // The restored plan's ending has not been seen on this phone, whichever
+            // way it ended; only the celebration travels, so the trophy cannot replay.
+            db.settings().put(
+                settings.copy(celebratedPlanKey = celebratedPlanKey, missedPlanKey = null)
+            )
         }
     }
 
@@ -269,6 +273,7 @@ private fun SettingsRow.toDomain() = AppSettings(
     signedInEmail = signedInEmail,
     backupEnabled = backupEnabled,
     celebratedPlanKey = celebratedPlanKey,
+    missedPlanKey = missedPlanKey,
 )
 
 private fun AppSettings.toRow() = SettingsRow(
@@ -284,4 +289,5 @@ private fun AppSettings.toRow() = SettingsRow(
     signedInEmail = signedInEmail,
     backupEnabled = backupEnabled,
     celebratedPlanKey = celebratedPlanKey,
+    missedPlanKey = missedPlanKey,
 )

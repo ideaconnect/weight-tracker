@@ -35,10 +35,10 @@
   --line-strong: #cfcfcf;
   --ink: #121212;
   --muted: #6b6b6b;
-  --green: #2e9a5e;
+  --green: #257a4b;
   --green-ink: #ffffff;
   --green-soft: rgba(46, 154, 94, 0.12);
-  --amber: #a9720f;
+  --amber: #91620d;
   --amber-soft: rgba(169, 114, 15, 0.14);
   --grid: #ececec;
   --wall: #dcdee2;
@@ -311,7 +311,7 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--surface-2)
 .split ul.checks li::before {
   content: ""; position: absolute; left: 0; top: 3px; width: 22px; height: 22px; border-radius: 50%;
   background: var(--green-soft);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%232e9a5e' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23257a4b' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-size: 15px; background-position: center; background-repeat: no-repeat;
 }
 @media (max-width: 820px) { .split { grid-template-columns: 1fr; } .split.flip > :first-child { order: 0; } }
@@ -339,7 +339,8 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--surface-2)
 .chart-dot { fill: var(--status); }
 .chart-goal { fill: var(--surface); stroke: var(--ink); stroke-width: 2; }
 .chart-goal-label { fill: var(--ink); font-family: var(--mono); font-size: 12px; font-weight: 700; }
-.chart-today { stroke: var(--line-strong); stroke-width: 1; }
+.chart-today { stroke: var(--status); stroke-width: 2; stroke-dasharray: 5 5; opacity: 0.8; }
+.chart-card .legend i.today { width: 2px; height: 12px; border: 0; background: var(--status); }
 .chart-pulse { fill: none; stroke: var(--status); stroke-width: 2; opacity: 0; }
 
 .is-drawn .chart-actual { stroke-dasharray: 1400; stroke-dashoffset: 1400; animation: draw 2.6s cubic-bezier(0.4, 0, 0.2, 1) forwards; }

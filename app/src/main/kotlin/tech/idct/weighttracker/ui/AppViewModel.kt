@@ -46,6 +46,18 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
+/**
+ * A plan the user has finished describing but not yet started: everything the edit
+ * screen settled, less the starting weight, which §3 takes from today and which the
+ * start dialog is about to establish.
+ */
+data class PlanDraft(
+    val targetKg: Float,
+    val mode: PlanMode,
+    val targetDate: LocalDate?,
+    val ratePerWeek: Float?,
+)
+
 /** Overlays: sheets, dialogs and the notification preview. */
 sealed interface Overlay {
     data object None : Overlay
@@ -55,6 +67,9 @@ sealed interface Overlay {
     data class WidgetInfo(val kind: WidgetKind) : Overlay
     data object NotificationPreview : Overlay
     data object ConfirmDeleteAll : Overlay
+
+    /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
+    data class StartPlan(val draft: PlanDraft) : Overlay
 }
 
 data class HealthState(
@@ -87,6 +102,14 @@ data class AppUiState(
      */
     val showSuccess: Boolean = settings.onboardingComplete &&
         stats?.reached == true && planKey != null && settings.celebratedPlanKey != planKey
+
+    /**
+     * The other ending: the target date went by with the goal not reached. Shown
+     * once, on the same terms as the trophy, and never at the same time — [PlanStats]
+     * cannot be both reached and missed.
+     */
+    val showMissed: Boolean = settings.onboardingComplete && !showSuccess &&
+        stats?.missed == true && planKey != null && settings.missedPlanKey != planKey
 }
 
 /** Only used when a goal is set before any weight has ever been logged. */
@@ -295,13 +318,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val settings = repo.settings()
             val kg = Units.fromDisplay(displayValue, settings.unit)
             repo.saveManualEntry(date, kg)
+            // The sheet closes on the save, not on everything that follows it. The
+            // write-back and the widget redraw below take as long as Health Connect
+            // and Glance take, and with the dismissal after them a tap on Save left
+            // the keypad standing, number typed, for the better part of a second —
+            // long enough to read as a tap that had not landed. The toast still waits
+            // for the widgets, because it says they are updated.
+            dismissOverlay()
             // Section 4: the optional write-back, shared with the notification path.
             syncService.writeBack(date, kg)
             WidgetUpdater.updateAll(getApplication())
             // A reminder still in the shade would go on asking for the weigh-in that
             // just happened, with the numbers from before it.
             if (date == LocalDate.now()) Reminder.dismiss(getApplication())
-            dismissOverlay()
             showToast(
                 "Logged ${Units.format(Units.roundKg(kg), settings.unit)} ${settings.unit.label} · widgets updated"
             )
@@ -311,9 +340,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateEntry(date: LocalDate, kg: Float) {
         viewModelScope.launch {
             repo.updateEntry(date, kg)
+            dismissOverlay()
             WidgetUpdater.updateAll(getApplication())
             if (date == LocalDate.now()) Reminder.dismiss(getApplication())
-            dismissOverlay()
             showToast("Entry saved")
         }
     }
@@ -321,11 +350,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteEntry(date: LocalDate) {
         viewModelScope.launch {
             repo.deleteEntry(date)
+            dismissOverlay()
             WidgetUpdater.updateAll(getApplication())
             // A card saying "Already logged today" would be wrong now, and it has
             // no Log field; rebuild it.
             if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())
-            dismissOverlay()
             showToast("Entry removed")
         }
     }
@@ -369,6 +398,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Reminder.refreshIfShowing(getApplication())
             showToast("Plan saved · chart and widgets updated")
         }
+    }
+
+    /**
+     * §3: start a plan from the weight the user is at today.
+     *
+     * Always a new plan, never an edit of the old one — this is the path the first
+     * goal takes and the path "start again" takes after a finish or a missed
+     * deadline, and both mean a line that begins today at today's weight. Editing an
+     * existing plan keeps its pinned origin and goes through [savePlan] instead.
+     *
+     * [todayKg] is written as today's entry first, so the plan's start weight and the
+     * chart's first reading are the same number rather than two that agree by luck.
+     *
+     * Returns the reason it could not start, or null. Answered synchronously so the
+     * caller knows whether to navigate: the write is a coroutine, and a screen that
+     * had already moved on would have left the refusal as a toast over the wrong
+     * screen, with the old plan — or no plan — still in place behind it.
+     */
+    fun startPlan(draft: PlanDraft, todayKg: Float): String? {
+        val today = LocalDate.now()
+        val kg = Units.roundKg(todayKg)
+        // The edit screen validated the target against a provisional start — the last
+        // known weight, or the fallback. Today's confirmed weight is the one the plan
+        // is really pinned to, so §13's rule is checked again against it: a plan that
+        // starts where it ends has no line and no progress to report.
+        PlanMath.validateTarget(kg, draft.targetKg)?.let { problem ->
+            showToast(problem)
+            return problem
+        }
+        viewModelScope.launch {
+            repo.saveManualEntry(today, kg)
+            repo.savePlan(
+                PlanMath.newPlan(
+                    today = today,
+                    startKg = kg,
+                    targetKg = draft.targetKg,
+                    mode = draft.mode,
+                    targetDate = draft.targetDate,
+                    ratePerWeek = draft.ratePerWeek,
+                )
+            )
+            // Closed on the two writes, not on the fan-out after them — see saveWeight.
+            dismissOverlay()
+            // Section 4: the optional write-back, as every other way of logging does.
+            syncService.writeBack(today, kg)
+            WidgetUpdater.updateAll(getApplication())
+            Reminder.dismiss(getApplication())
+            showToast("Plan started from ${Units.formatWithUnit(kg, repo.settings().unit)} today")
+        }
+        return null
     }
 
     // ---- settings ----------------------------------------------------------
@@ -628,6 +707,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissSuccess() {
         val key = ui.value.planKey ?: return
         mutateSettings({ it.copy(celebratedPlanKey = key) })
+    }
+
+    /** The same bookkeeping for the ending that is not a celebration. */
+    fun dismissMissed() {
+        val key = ui.value.planKey ?: return
+        mutateSettings({ it.copy(missedPlanKey = key) })
     }
 
     // ---- billing -----------------------------------------------------------

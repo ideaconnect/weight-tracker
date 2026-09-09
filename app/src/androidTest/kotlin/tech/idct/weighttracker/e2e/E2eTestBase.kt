@@ -175,9 +175,24 @@ abstract class E2eTestBase {
         reminder: Boolean = false,
         /** The reminder's time as minutes past midnight; null keeps the default 08:00. */
         reminderMinute: Int? = null,
+        /** A plan whose target date has gone by with the goal not reached. */
+        missed: Boolean = false,
+        /** Today's reading arrives from Health Connect rather than by hand. */
+        syncedToday: Boolean = false,
         signedIn: Pair<String, String>? = null,
     ) = runBlocking {
+        // A launcher dialog left by an earlier scenario — the pin confirmation, when
+        // a placement failed — is closed before this one starts.
+        device.findObjects(By.text("Cancel"))
+            .firstOrNull { it.applicationPackage != app.packageName }
+            ?.click()
         repo.deleteAllData()
+        // Section 13 keeps the entitlement through Delete-all-data, so a scenario
+        // that unlocked the widgets left the next fifty unlocked as well: the
+        // backup scenario's Settings photograph said "Widgets unlocked" off a seed
+        // that asked for nothing of the kind. The state a scenario owns includes
+        // this row.
+        repo.setUnlocked(unlock)
         app.getSharedPreferences("wt_account", Context.MODE_PRIVATE).edit().clear().commit()
         app.getSharedPreferences("wt_backup", Context.MODE_PRIVATE).edit().clear().commit()
         // The alarm-side mirror — what the daily alarm was last armed for, and the
@@ -191,6 +206,8 @@ abstract class E2eTestBase {
             unlock = unlock,
             reminder = reminder,
             reminderMinute = reminderMinute,
+            missed = missed,
+            syncedToday = syncedToday,
         )
         repo.updateSettings { it.copy(onboardingComplete = true) }
         if (signedIn != null) {
@@ -260,6 +277,19 @@ abstract class E2eTestBase {
         }
     }
 
+    /**
+     * The opposite wait: for [text] to have left the screen. Needed wherever the
+     * next step is a photograph — a sheet that has been told to close and a sheet
+     * that has closed look the same to [waitFor], and two of the fifteen-day
+     * scenario's mornings were photographed with the keypad still up.
+     */
+    protected fun waitUntilGone(text: String, substring: Boolean = false, timeoutMs: Long = 25_000) {
+        compose.waitUntil(timeoutMs) {
+            compose.onAllNodes(hasText(text, substring = substring))
+                .fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     /** Taps the clickable carrying [text] — merged semantics, so a button's or
      * row's whole surface matches while a plain title does not. */
     protected fun tap(text: String, substring: Boolean = false) {
@@ -270,6 +300,21 @@ abstract class E2eTestBase {
         }
         compose.onAllNodes(hasText(text, substring = substring) and hasClickAction())
             .onFirst().performClick()
+        compose.waitForIdle()
+    }
+
+    /**
+     * The same, for a control that may be below the fold. performClick on a node
+     * whose centre is off-screen throws rather than scrolling to it.
+     */
+    protected fun tapInScroll(text: String, substring: Boolean = false) {
+        waitFor(text, substring)
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText(text, substring = substring) and hasClickAction())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasText(text, substring = substring) and hasClickAction())
+            .onFirst().performScrollTo().performClick()
         compose.waitForIdle()
     }
 
@@ -336,13 +381,33 @@ abstract class E2eTestBase {
 
     // ---- system UI ---------------------------------------------------------
 
+    /**
+     * Google Password Manager offers to save the password the moment credentials
+     * are submitted, in a sheet over the app. It is the emulator's, not the app's,
+     * and it sat across every sign-up and sign-in photograph; "Not now" is what a
+     * person taps.
+     */
+    protected fun dismissAutofillPrompt() {
+        tapSystemButton("Not now", timeoutMs = 4_000)
+    }
+
+    /**
+     * Taps a button the *system* is showing — the launcher's pin confirmation —
+     * and never one of the app's own. The candidates are tried in order and
+     * anything this package drew is skipped: the launcher's "Add automatically"
+     * takes a moment to appear, and until it did the gallery's own "Add to home
+     * screen" underneath matched first, which asked the launcher to pin the widget
+     * a second time. The copy sat on the launcher for the rest of the scenario,
+     * and in one run it kept the colour it was pinned with — which the pixel count
+     * read as a widget that had not noticed the day change, on a day the others had.
+     */
     protected fun tapSystemButton(vararg labels: String, timeoutMs: Long = 12_000): Boolean {
         val until = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < until) {
             for (label in labels) {
-                val obj = device.findObject(By.text(label))
-                    ?: device.findObject(By.textStartsWith(label))
-                    ?: device.findObject(By.descStartsWith(label))
+                val obj = listOf(By.text(label), By.textStartsWith(label), By.descStartsWith(label))
+                    .flatMap { selector -> device.findObjects(selector) }
+                    .firstOrNull { it.applicationPackage != app.packageName }
                 if (obj != null) {
                     obj.click()
                     return true
@@ -371,6 +436,10 @@ abstract class E2eTestBase {
         compose.waitForIdle()
         tap("Add to home screen")
         val added = tapSystemButton("Add automatically", "Add to home screen", "ADD", "Add")
+        // Whatever the launcher did show stays on its task if this throws, and the
+        // scenarios after a failed placement all read a stale day on Home until one
+        // of them cleared the launcher. Close it before giving up.
+        if (!added) device.pressBack()
         check(added) { "the launcher never offered to pin the $kind widget" }
         SystemClock.sleep(1_500)
     }

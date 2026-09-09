@@ -48,6 +48,8 @@ data class SettingsRow(
     val backupEnabled: Boolean = false,
     /** The plan identity whose finish has been celebrated, so it happens once. */
     val celebratedPlanKey: String? = null,
+    /** The plan identity whose missed deadline has been seen, for the same reason. */
+    val missedPlanKey: String? = null,
 )
 
 /**

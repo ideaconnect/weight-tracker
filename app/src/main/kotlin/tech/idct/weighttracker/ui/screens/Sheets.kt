@@ -8,10 +8,13 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,7 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,9 +80,14 @@ fun BottomSheetScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.scrim)
+                // Tapping the dark area closes the sheet, so it is a control and says
+                // so; unnamed it was a full-screen button a reader could land on and
+                // hear nothing from.
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    onClickLabel = "Close",
+                    role = Role.Button,
                     onClick = onDismiss,
                 ),
             contentAlignment = Alignment.BottomCenter,
@@ -90,11 +102,10 @@ fun BottomSheetScaffold(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = WtDimens.sheetRadius, topEnd = WtDimens.sheetRadius))
                         .background(colors.surface)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
+                        // Not a control: this only stops a tap on the sheet falling
+                        // through to the scrim behind it. As a `clickable` it was a
+                        // button in the tree with nothing to do and nothing to say.
+                        .pointerInput(Unit) { detectTapGestures { } }
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(horizontal = 20.dp)
                         .padding(top = 12.dp, bottom = 22.dp),
@@ -115,8 +126,14 @@ fun BottomSheetScaffold(
     }
 }
 
+/** What a keypad key is, for a reader who cannot see the glyph on it. */
+private fun spokenKey(key: String) = when (key) {
+    "⌫" -> "delete the last digit"
+    "." -> "decimal point"
+    else -> key
+}
+
 /**
- * Section 7 Log sheet: a numeric keypad, large value, unit, today's date and time.
  * The placeholder shows yesterday's weight; the hint validates plausibility.
  */
 @Composable
@@ -146,10 +163,13 @@ fun LogSheet(
         else -> "Enter a plausible weight"
     }
 
-    Row(
+    // A flow row, not a row: at the reader's larger text sizes the title and the
+    // timestamp are wider together than the sheet, and a Row lets them overlap
+    // rather than wrap. On one line SpaceBetween lays them out exactly as before.
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
             "Log weight",
@@ -160,6 +180,10 @@ fun LogSheet(
             "${today.format(Format.isoDate)} · ${now.format(Format.clock)}",
             style = TextStyle(fontFamily = RobotoMono, fontSize = 12.5.sp),
             color = colors.muted,
+            modifier = Modifier.semantics {
+                contentDescription =
+                    "${today.format(Format.isoDate)} at ${now.format(Format.clock)}"
+            },
         )
     }
 
@@ -202,6 +226,10 @@ fun LogSheet(
                     // text matched the merged node above the whole sheet as well, and
                     // clicked its middle — the "5" key.
                     .testTag("key-$key")
+                    // The backspace key is a glyph and nothing else: a control with
+                    // nothing to announce is the one accessibility failure that stops
+                    // somebody using the app rather than merely puzzling them.
+                    .semantics { contentDescription = spokenKey(key) }
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(RoundedCornerShape(14.dp))
@@ -275,7 +303,7 @@ fun EditEntrySheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepperButton("−", { nudge(-0.1f) })
+        StepperButton("−", { nudge(-0.1f) }, description = "Lower by 0.1")
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(
                 Units.format(kg, unit),
@@ -284,7 +312,7 @@ fun EditEntrySheet(
             )
             Text(unit.label, style = TextStyle(fontSize = 15.sp), color = colors.muted)
         }
-        StepperButton("+", { nudge(0.1f) })
+        StepperButton("+", { nudge(0.1f) }, description = "Raise by 0.1")
     }
 
     Spacer(Modifier.height(12.dp))

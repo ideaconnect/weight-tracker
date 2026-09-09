@@ -1,0 +1,50 @@
+# Plan
+
+Improvements found while watching the app run through simulated weeks and
+fortnights on the emulator (2026-09-05 to 2026-09-08). Each file is one ticket:
+what was seen, where it lives, what should happen instead, and a checklist to
+work through. Ordered by how much a real user is likely to notice.
+
+| # | Ticket | Effort | Why it matters |
+|---|--------|--------|----------------|
+| 01 | [Today as an event](01-today-as-an-event.md) | small | the app can reopen on yesterday |
+| 02 | [The morning card's verdict](02-morning-card-verdict.md) | small | steep plans read "behind" every morning |
+| 03 | [Feasibility at plan creation](03-plan-feasibility-at-creation.md) | small | impossible plans are diagnosed on day ten, not day zero |
+| 04 | [A reached plan's afterlife](04-reached-plan-afterlife.md) | medium | 100% for ever, with a projection of today |
+| 05 | [The ad SDK and the foreground](05-ad-sdk-foreground-blip.md) | investigation | something resumes the app while the user is away |
+| 06 | [Widget rendering off the broadcast path](06-widget-rendering-off-broadcast.md) | medium | a slow phone ANR-kills the app for drawing its widgets |
+| 07 | [A locked widget still shows something](07-locked-widget-degradation.md) | small | a blank 4x4 after the entitlement lapses |
+| 08 | [One word for the pace](08-unify-pace-wording.md) | trivial | three labels for one date |
+| 09 | [Audit History](09-history-audit.md) | medium | never photographed, and it holds the tombstone rule |
+| 10 | [The widget window and the app window](10-widget-window-vs-app-window.md) | decision | the launcher names a landing the app does not |
+| 11 | [The chart announces its verdict](11-chart-accessibility-verdict.md) | small | screen readers get the window but not the colour |
+
+## Working a ticket
+
+- Read `CLAUDE.md` first. It holds the rules the tickets refer to by name:
+  the status colour, the energy figure, "on plan", the plan's two endings,
+  the chart floor, and the list of things that bit once already.
+- `domain/PlanMath.kt` is the single source of every derived number and
+  `ui/Format.kt` of every sentence. A change to what a screen says starts in
+  one of those two files and is pinned in `PlanMathTest`, `PlanTimelineTest`,
+  `FormatReminderTest` or `FormatPlanCopyTest` before any screen is touched.
+- Verify on the emulator, never from previews. The relevant scenarios are
+  named in each ticket; `python e2e/run.py --skip-build <names>` runs a subset
+  and overwrites `e2e/report/report.html`, so restore the report from a full
+  run afterwards or finish with `python e2e/run.py`.
+- The temporal scenarios move the emulator's clock; `TemporalTest` seeds on
+  2026-08-27 and the seven- and fifteen-day arcs start on 2026-07-01. Their
+  expected figures are worked out by hand before the run, not read off the
+  screen.
+- Update `CHANGELOG.md`, and `CLAUDE.md` when a rule changes. Do not commit
+  anything under `secrets/`.
+
+## Verification that applies to every ticket
+
+```
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleRelease
+python e2e/run.py --skip-build <scenarios named in the ticket>
+python e2e/widget_sizing.py      # after any widget change
+python e2e/run.py                # before calling it done
+```

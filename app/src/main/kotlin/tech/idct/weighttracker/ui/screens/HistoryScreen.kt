@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -22,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -171,9 +174,17 @@ private fun EntryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // §12's 44 dp, which the padding alone left two short.
+            .heightIn(min = WtDimens.touchTarget)
             .background(colors.surface)
             .clip(RoundedCornerShape(0.dp))
             .clickable(onClick = onClick)
+            // Four fragments placed in a line — a date with no year, a weight with no
+            // unit, a signed delta, a source word — are read out one after another as
+            // "09-08, 79.2, minus 0.2, Manual". Merged, the row is a sentence.
+            .semantics(mergeDescendants = true) {
+                contentDescription = Format.spokenEntry(row.entry, row.delta, unit)
+            }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

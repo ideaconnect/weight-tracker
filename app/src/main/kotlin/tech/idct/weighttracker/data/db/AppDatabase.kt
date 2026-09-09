@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [EntryRow::class, PlanRow::class, SettingsRow::class, EntitlementRow::class, TombstoneRow::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -34,12 +34,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v3: the once-per-plan marker for a deadline that went by unmet. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE settings ADD COLUMN missedPlanKey TEXT")
+            }
+        }
+
+        /**
+         * Every migration, in order, in one place: [get] applies them and
+         * MigrationTest replays them against databases the old schemas really
+         * wrote. A migration this list forgets is one nothing tests.
+         */
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "weight-tracker.db",
-            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            ).addMigrations(*MIGRATIONS).build().also { instance = it }
         }
     }
 }

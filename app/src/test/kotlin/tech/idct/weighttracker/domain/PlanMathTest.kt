@@ -422,6 +422,80 @@ class PlanMathTest {
         assertFalse(PlanMath.stats(generous, emptyList(), today).reached)
     }
 
+    // ---- the two endings ---------------------------------------------------
+
+    @Test
+    fun `a deadline that goes by unmet is a missed plan`() {
+        val lapsed = samplePlan.copy(targetDate = LocalDate.of(2026, 8, 1))
+        val stats = PlanMath.stats(lapsed, sampleEntries, today)
+        assertTrue(stats.targetDatePassed)
+        assertTrue(stats.missed)
+        assertFalse(stats.reached)
+    }
+
+    @Test
+    fun `a plan cannot be missed and reached at once`() {
+        val lapsed = samplePlan.copy(targetDate = LocalDate.of(2026, 8, 1))
+        val arrived = sampleEntries.dropLast(1) + WeightEntry(today, 74.8f, EntrySource.MANUAL)
+        val stats = PlanMath.stats(lapsed, arrived, today)
+        assertTrue("late is still reached", stats.reached)
+        assertFalse(stats.missed)
+    }
+
+    @Test
+    fun `a live deadline is not missed, and neither is an open-ended plan`() {
+        assertFalse(PlanMath.stats(samplePlan, sampleEntries, today).missed)
+        val open = samplePlan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
+        assertFalse(PlanMath.stats(open, sampleEntries, today).missed)
+    }
+
+    @Test
+    fun `the deadline day itself has not been missed`() {
+        val ends = samplePlan.copy(targetDate = today)
+        assertFalse(PlanMath.stats(ends, sampleEntries, today).missed)
+        assertTrue(PlanMath.stats(ends, sampleEntries, today.plusDays(1)).missed)
+    }
+
+    @Test
+    fun `a plan with nothing logged against it lapses without an outcome`() {
+        val lapsed = samplePlan.copy(targetDate = LocalDate.of(2026, 8, 1))
+        val stats = PlanMath.stats(lapsed, emptyList(), today)
+        assertTrue(stats.targetDatePassed)
+        assertFalse("no data is not a failure", stats.missed)
+    }
+
+    // ---- starting a plan ---------------------------------------------------
+
+    @Test
+    fun `a plan cannot start until today has a weight`() {
+        assertEquals(StartWeightNeed.ASK, PlanMath.startWeightNeed(emptyList(), today))
+        val yesterdayOnly = listOf(WeightEntry(today.minusDays(1), 79.2f, EntrySource.MANUAL))
+        assertEquals(StartWeightNeed.ASK, PlanMath.startWeightNeed(yesterdayOnly, today))
+    }
+
+    @Test
+    fun `a weight entered by hand today starts the plan without a question`() {
+        assertEquals(StartWeightNeed.READY, PlanMath.startWeightNeed(sampleEntries, today))
+    }
+
+    /**
+     * The reported bug, in the domain: a record Health Connect supplied is not the
+     * user saying what they weigh. It may be this morning's scale reading or another
+     * app echoing a figure from weeks ago, so it is confirmed rather than assumed.
+     */
+    @Test
+    fun `a synced weight for today is offered for confirmation, not taken`() {
+        val synced = listOf(WeightEntry(today, 79.2f, EntrySource.HEALTH_CONNECT))
+        assertEquals(StartWeightNeed.CONFIRM_SYNCED, PlanMath.startWeightNeed(synced, today))
+        assertEquals(79.2f, PlanMath.todaysEntry(synced, today)!!.kg, 0.001f)
+    }
+
+    @Test
+    fun `todays entry is only todays`() {
+        assertNull(PlanMath.todaysEntry(sampleEntries, today.plusDays(1)))
+        assertEquals(79.2f, PlanMath.todaysEntry(sampleEntries, today)!!.kg, 0.001f)
+    }
+
     @Test
     fun `unit conversion rounds to one decimal in both units`() {
         assertEquals("79.2", Units.format(79.2f, WeightUnit.KG))

@@ -173,6 +173,52 @@ class ReminderTest : E2eTestBase() {
     }
 
     /**
+     * The reported bug, end to end: a reminder that says the weight has already
+     * been provided on a morning when it has not.
+     *
+     * The fixture is exactly the reported situation — today's reading came from
+     * Health Connect, which the reminder syncs from before it posts (§4 rule 6) —
+     * and the card must name the record for what it is rather than claim the user
+     * entered it, and must keep the inline field so the real number can go in.
+     */
+    @Test
+    fun aSyncedWeightIsNotTheUsersOwnWeighIn() {
+        grantNotifications()
+        resetApp(seed = true, syncedToday = true)
+        runBlocking {
+            repo.updateSettings { it.copy(reminderEnabled = true) }
+            Reminder.post(app)
+        }
+        val posted = waitForReminder { it.actionTitles().isNotEmpty() }
+        assertEquals(expectedBody(), posted.text())
+        assertTrue(
+            posted.text(),
+            posted.text().startsWith("Health Connect has 79.2 kg for today."),
+        )
+        assertFalse(
+            "the app must not say the user logged what Health Connect supplied",
+            posted.text().contains("Already logged"),
+        )
+        assertEquals(
+            "the field stays, so the real weight can go in over it",
+            listOf("Log", "Open app", "Snooze 1h"),
+            posted.actionTitles(),
+        )
+        device.openNotification()
+        SystemClock.sleep(1_200)
+        screenshot("synced-today-attributed")
+        device.pressBack()
+
+        // Logging by hand over it makes the sentence true, and retires the field.
+        replyInline("79.0")
+        pollUntil { runBlocking { repo.entry(LocalDate.now())?.kg } == 79.0f }
+        runBlocking { Reminder.post(app) }
+        val own = waitForReminder { it.text().startsWith("Already logged today: 79.0 kg") }
+        assertEquals(listOf("Open app", "Snooze 1h"), own.actionTitles())
+        screenshot("logged-by-hand-afterwards")
+    }
+
+    /**
      * This app's MainActivity records in the task list, e.g.
      * "ActivityRecord{1a2b3c u0 tech.idct.weighttracker.debug/tech.idct.weighttracker.MainActivity t42}"
      * — anchored on the component, since other apps' MainActivity tasks may be in Recents too.

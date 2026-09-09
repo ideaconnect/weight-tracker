@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -265,7 +267,10 @@ fun SettingsScreen(
             "Weight Tracker 1.0 · 2026",
             style = TextStyle(fontSize = 11.sp),
             color = colors.muted,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .semantics { contentDescription = "Weight Tracker, version 1.0, 2026" },
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }

@@ -21,22 +21,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.StartWeightNeed
+import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.ui.DEFAULT_START_KG
+import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.components.PrimaryButton
+import tech.idct.weighttracker.ui.components.StepperButton
+import tech.idct.weighttracker.ui.components.WtChip
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 import tech.idct.weighttracker.widget.WidgetKind
+import java.time.LocalDate
+import kotlin.math.abs
 
 @Composable
 fun DialogScaffold(
@@ -50,9 +64,13 @@ fun DialogScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.scrim)
+                // See BottomSheetScaffold: the dark area closes the dialog, so it is
+                // a control and says so.
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    onClickLabel = "Close",
+                    role = Role.Button,
                     onClick = onDismiss,
                 )
                 .padding(26.dp),
@@ -344,6 +362,216 @@ fun NotificationPreview(
                 color = androidx.compose.ui.graphics.Color(0x8CEDEDED),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/**
+ * §3: a plan is pinned to the weight the user is at on the day they set it, so it
+ * cannot be started until today has one. This is where that weight is settled.
+ *
+ * Two states reach here, from [StartWeightNeed]:
+ *
+ *  - **ASK** — nothing for today. The stepper opens at the last known weight, and
+ *    where Health Connect is connected there is a "sync now" beside it, because a
+ *    scale reading from this morning is exactly the answer and the user should not
+ *    have to retype it.
+ *  - **CONFIRM_SYNCED** — Health Connect has today covered. The figure is shown and
+ *    named for what it is, and the user either starts from it or overrides it. A
+ *    synced record is not the same as the user saying so: it may be this morning's
+ *    weigh-in or another app echoing a figure from weeks ago, and the whole plan
+ *    line hangs off getting it right.
+ *
+ * READY never reaches here — the plan starts without a question.
+ *
+ * Confirming saves the weight as today's entry, so the plan's start and the chart's
+ * first reading are the same number rather than two that agree by luck.
+ */
+@Composable
+fun StartWeightDialog(
+    need: StartWeightNeed,
+    syncedKg: Float?,
+    lastKnownKg: Float?,
+    unit: WeightUnit,
+    today: LocalDate,
+    healthConnected: Boolean,
+    syncing: Boolean,
+    onSyncNow: () -> Unit,
+    onConfirm: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = WtTheme.colors
+    // The synced figure is offered, not taken: "enter a different weight" swaps this
+    // panel for the stepper, still holding that figure as its starting point.
+    var overriding by remember(need) { mutableStateOf(false) }
+    val confirming = need == StartWeightNeed.CONFIRM_SYNCED && !overriding
+    val opening = syncedKg ?: lastKnownKg ?: DEFAULT_START_KG
+    var kg by remember(need, syncedKg) { mutableFloatStateOf(Units.roundKg(opening)) }
+    val chosen = if (confirming) (syncedKg ?: kg) else kg
+
+    fun step(by: Float) {
+        kg = Units.roundKg(
+            Units.fromDisplay(Units.toDisplay(kg, unit) + by, unit).coerceIn(20f, 400f)
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(colors.surfaceAlt)
+            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(13.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(WtIcons.Scale, contentDescription = null, modifier = Modifier.size(23.dp), tint = colors.onTrack)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "What do you weigh today?",
+            style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
+            color = colors.onSurface,
+        )
+        Text(
+            if (confirming) {
+                "Health Connect has " + Units.formatWithUnit(syncedKg ?: 0f, unit) +
+                    " for today. Your plan starts from today's weight, so it will begin " +
+                    "there unless you enter a different one."
+            } else {
+                "The plan starts today, from what you weigh today — every number it " +
+                    "reports is measured against that."
+            },
+            style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
+            color = colors.muted,
+        )
+    }
+
+    if (confirming) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(WtDimens.rowRadius))
+                .background(colors.surfaceAlt)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    Units.format(syncedKg ?: 0f, unit),
+                    style = TextStyle(
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-0.8).sp,
+                    ),
+                    color = colors.onSurface,
+                )
+                Text(
+                    unit.label,
+                    style = TextStyle(fontSize = 13.sp),
+                    color = colors.muted,
+                    modifier = Modifier.padding(bottom = 5.dp),
+                )
+            }
+            Text(
+                "From Health Connect · " + today.format(Format.isoDate),
+                style = TextStyle(fontFamily = RobotoMono, fontSize = 11.5.sp),
+                color = colors.muted,
+            )
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(WtDimens.rowRadius))
+                    .background(colors.surfaceAlt)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StepperButton("−", { step(-0.1f) }, description = "Lower by 0.1")
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        Units.format(kg, unit),
+                        style = TextStyle(
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-0.8).sp,
+                        ),
+                        color = colors.onSurface,
+                        modifier = Modifier.testTag("start-weight"),
+                    )
+                    Text(
+                        unit.label,
+                        style = TextStyle(fontSize = 13.sp),
+                        color = colors.muted,
+                        modifier = Modifier.padding(bottom = 5.dp),
+                    )
+                }
+                StepperButton("+", { step(0.1f) }, description = "Raise by 0.1")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf(-1f, -0.5f, 0.5f, 1f).forEach { by ->
+                    Box(modifier = Modifier.weight(1f)) {
+                        WtChip(
+                            label = (if (by > 0) "+" else "−") + Units.format(abs(by), unit),
+                            selected = false,
+                            onClick = { step(by) },
+                            fillWidth = true,
+                        )
+                    }
+                }
+            }
+            // A scale that wrote this morning's weight into Health Connect has already
+            // answered the question, and asking it is both quicker and more accurate
+            // than stepping to the number by hand.
+            if (healthConnected && need == StartWeightNeed.ASK) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(WtDimens.touchTarget)
+                        .clip(RoundedCornerShape(WtDimens.rowRadius))
+                        .clickable(enabled = !syncing, onClick = onSyncNow),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Icon(
+                            WtIcons.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                            tint = colors.onTrack,
+                        )
+                        Text(
+                            if (syncing) "Checking Health Connect…" else "Take today's from Health Connect",
+                            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                            color = colors.onTrack,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        PrimaryButton(
+            label = "Start from " + Units.formatWithUnit(chosen, unit),
+            icon = WtIcons.Flag,
+            onClick = { onConfirm(chosen) },
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clickable { if (confirming) overriding = true else onDismiss() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (confirming) "Enter a different weight" else "Cancel",
+                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                color = colors.muted,
             )
         }
     }

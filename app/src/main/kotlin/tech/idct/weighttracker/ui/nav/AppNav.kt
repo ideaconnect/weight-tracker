@@ -60,6 +60,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -67,6 +69,9 @@ import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import tech.idct.weighttracker.data.ads.AdBanner
 import tech.idct.weighttracker.data.health.HealthConnectManager
+import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.ui.AppViewModel
 import tech.idct.weighttracker.ui.Overlay
 import tech.idct.weighttracker.ui.components.WtIcons
@@ -81,6 +86,7 @@ import tech.idct.weighttracker.ui.screens.HealthConnectScreen
 import tech.idct.weighttracker.ui.screens.HistoryScreen
 import tech.idct.weighttracker.ui.screens.HomeScreen
 import tech.idct.weighttracker.ui.screens.LogSheet
+import tech.idct.weighttracker.ui.screens.MissedScreen
 import tech.idct.weighttracker.ui.screens.NotificationPreview
 import tech.idct.weighttracker.ui.screens.OnboardingScreen
 import tech.idct.weighttracker.ui.screens.PaywallSheet
@@ -88,6 +94,7 @@ import tech.idct.weighttracker.ui.screens.PlanEditScreen
 import tech.idct.weighttracker.ui.screens.PlanScreen
 import tech.idct.weighttracker.ui.screens.ReminderScreen
 import tech.idct.weighttracker.ui.screens.SettingsScreen
+import tech.idct.weighttracker.ui.screens.StartWeightDialog
 import tech.idct.weighttracker.ui.screens.SuccessScreen
 import tech.idct.weighttracker.ui.screens.WidgetInfoDialog
 import tech.idct.weighttracker.ui.screens.WidgetsScreen
@@ -106,6 +113,15 @@ object Routes {
     const val HISTORY = "history"
     const val PLAN = "plan"
     const val PLAN_EDIT = "planEdit"
+
+    /**
+     * The same screen, replacing the plan on file instead of editing it: reached
+     * from the trophy and from a deadline that went by, both of which mean a fresh
+     * schedule for a goal that is already set. Written as an optional argument, so
+     * [PLAN_EDIT] still names the same destination.
+     */
+    const val PLAN_EDIT_ARG = "planEdit?restart={restart}"
+    const val PLAN_RESTART = "planEdit?restart=true"
     const val SETTINGS = "settings"
     const val ACCOUNT = "account"
     const val REMINDER = "reminder"
@@ -363,6 +379,7 @@ fun WeightTrackerApp(
                                     onSettings = { navController.navigateSingle(Routes.SETTINGS) },
                                     onPlan = { navController.navigateSingle(Routes.PLAN) },
                                     onPlanEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
+                                    onNewPlan = { navController.navigateSingle(Routes.PLAN_RESTART) },
                                     onHealthConnect = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
                                     onLog = { viewModel.openOverlay(Overlay.LogSheet) },
                                     onSyncNow = { viewModel.syncNow() },
@@ -389,16 +406,40 @@ fun WeightTrackerApp(
                             PlanScreen(
                                 state = state,
                                 onEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
+                                onNewPlan = { navController.navigateSingle(Routes.PLAN_RESTART) },
                             )
                         }
 
-                        composable(Routes.PLAN_EDIT) {
+                        composable(
+                            Routes.PLAN_EDIT_ARG,
+                            arguments = listOf(
+                                navArgument("restart") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
+                                }
+                            ),
+                        ) { backStack ->
                             PlanEditScreen(
                                 state = state,
+                                restart = backStack.arguments?.getBoolean("restart") == true,
                                 onBack = { navController.popBackStack() },
                                 onSave = { target, mode, date, rate, start ->
                                     viewModel.savePlan(target, mode, date, rate, start)
                                     navController.navigateSingle(Routes.PLAN)
+                                },
+                                // Section 3: a plan cannot start until today has a
+                                // weight. Where the user entered one by hand there is
+                                // nothing left to ask, and the plan simply begins.
+                                onStart = { draft ->
+                                    val todays = PlanMath.todaysEntry(state.entries, state.today)
+                                    val need = PlanMath.startWeightNeed(state.entries, state.today)
+                                    if (need == StartWeightNeed.READY && todays != null) {
+                                        if (viewModel.startPlan(draft, todays.kg) == null) {
+                                            navController.navigateSingle(Routes.PLAN)
+                                        }
+                                    } else {
+                                        viewModel.openOverlay(Overlay.StartPlan(draft))
+                                    }
                                 },
                             )
                         }
@@ -576,8 +617,10 @@ fun WeightTrackerApp(
 
             if (overlay is Overlay.NotificationPreview) {
                 // The same words and the same actions the real notification would
-                // carry right now, from the same function.
-                val loggedToday = state.entries.any { it.date == state.today }
+                // carry right now, from the same functions — including the rule
+                // that only the user's own entry retires the inline Log field.
+                val loggedToday = tech.idct.weighttracker.ui.Format
+                    .loggedByHandToday(state.entries, state.today)
                 NotificationPreview(
                     title = Reminder.title(state.settings.reminderTime),
                     body = tech.idct.weighttracker.ui.Format.reminderBody(
@@ -590,20 +633,65 @@ fun WeightTrackerApp(
                 )
             }
 
+            val startPlan = overlay as? Overlay.StartPlan
+            DialogScaffold(visible = startPlan != null, onDismiss = viewModel::dismissOverlay) {
+                startPlan?.let { pending ->
+                    val todays = PlanMath.todaysEntry(state.entries, state.today)
+                    StartWeightDialog(
+                        need = PlanMath.startWeightNeed(state.entries, state.today),
+                        syncedKg = todays?.takeIf { it.source != EntrySource.MANUAL }?.kg,
+                        lastKnownKg = state.currentKg,
+                        unit = state.settings.unit,
+                        today = state.today,
+                        healthConnected = state.settings.healthConnectEnabled &&
+                            healthState.readGranted,
+                        syncing = viewModel.syncing,
+                        onSyncNow = { viewModel.syncNow() },
+                        onConfirm = { kg ->
+                            // Only on a plan that really started: a weight the target
+                            // rules out leaves the dialog up with the reason on screen.
+                            if (viewModel.startPlan(pending.draft, kg) == null) {
+                                navController.navigateSingle(Routes.PLAN)
+                            }
+                        },
+                        onDismiss = viewModel::dismissOverlay,
+                    )
+                }
+            }
+
             // §12 said the app never congratulates; the finish line is the one
-            // exception, and it happens exactly once per plan.
+            // exception, and it happens exactly once per plan. Both endings lead to a
+            // NEW plan rather than an edit of the finished one: keeping the old pinned
+            // origin would draw the next plan line from a weight two months old and
+            // start it already behind.
             if (state.showSuccess) {
                 SuccessScreen(
                     state = state,
                     onDismiss = viewModel::dismissSuccess,
                     onNewGoal = {
                         viewModel.dismissSuccess()
-                        navController.navigateSingle(Routes.PLAN_EDIT)
+                        navController.navigateSingle(Routes.PLAN_RESTART)
                     },
                 )
             }
 
-            viewModel.toast?.let { message ->
+            // The other ending: the date ran out with the goal not reached.
+            if (state.showMissed) {
+                MissedScreen(
+                    state = state,
+                    onDismiss = viewModel::dismissMissed,
+                    onNewPlan = {
+                        viewModel.dismissMissed()
+                        navController.navigateSingle(Routes.PLAN_RESTART)
+                    },
+                )
+            }
+
+            // Not over an ending. A takeover owns the screen, and the toast sits at
+            // the same height as its primary button: logging the weight that earns
+            // the trophy put "Logged 79.8 kg" straight over "Set a new goal" for as
+            // long as it lasted. The trophy is already saying the number anyway.
+            viewModel.toast?.takeIf { !state.showSuccess && !state.showMissed }?.let { message ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

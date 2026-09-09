@@ -25,6 +25,7 @@ class AccountTest : E2eTestBase() {
         typeInto("PASSWORD · AT LEAST 6 CHARACTERS", "e2e-signup-pass-1")
         screenshot("create-form")
         tap("Create account")
+        dismissAutofillPrompt()
 
         waitFor("Check your email")
         screenshot("code-panel")
@@ -49,6 +50,7 @@ class AccountTest : E2eTestBase() {
         typeInto("PASSWORD", "e2e-login-pass-1")
         screenshot("credentials")
         tap("Sign in")
+        dismissAutofillPrompt()
 
         waitFor("Verified")
         waitFor(email)
@@ -83,6 +85,7 @@ class AccountTest : E2eTestBase() {
         typeInto("EMAIL", email)
         typeInto("PASSWORD", "new-password-2")
         tap("Sign in")
+        dismissAutofillPrompt()
         waitFor("Verified")
         screenshot("signed-in-with-new-password")
     }
@@ -108,6 +111,7 @@ class AccountTest : E2eTestBase() {
         typeInto("EMAIL", email)
         typeInto("PASSWORD", "second-password-2")
         tap("Sign in")
+        dismissAutofillPrompt()
         waitFor("Verified")
         screenshot("signed-in-with-changed-password")
     }

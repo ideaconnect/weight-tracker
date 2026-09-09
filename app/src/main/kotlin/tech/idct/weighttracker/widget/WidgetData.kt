@@ -115,8 +115,10 @@ class WidgetPalette(dark: Boolean, behind: Boolean) {
     val grid = if (dark) 0xFF1D1D1D.toInt() else 0xFFECECEC.toInt()
     val onSurface = if (dark) 0xFFF3F3F3.toInt() else 0xFF121212.toInt()
     val muted = if (dark) 0xFF8B8B8B.toInt() else 0xFF6B6B6B.toInt()
-    val onTrack = if (dark) 0xFF4FC97F.toInt() else 0xFF2E9A5E.toInt()
-    val behindColor = if (dark) 0xFFE0A44A.toInt() else 0xFFA9720F.toInt()
+    // The light pair is darker than it looks in a design tool: see LightWtColors.
+    // ContrastTest pins these against WtColors, so the two palettes cannot drift.
+    val onTrack = if (dark) 0xFF4FC97F.toInt() else 0xFF257A4B.toInt()
+    val behindColor = if (dark) 0xFFE0A44A.toInt() else 0xFF91620D.toInt()
     val onAccent = if (dark) 0xFF00160B.toInt() else 0xFFFFFFFF.toInt()
 
     /** Every widget sparkline turns amber when the user is behind the plan (section 6). */

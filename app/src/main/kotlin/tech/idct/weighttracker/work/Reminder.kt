@@ -314,7 +314,10 @@ object Reminder {
         val body = Format.reminderBody(entries, plan, settings.unit, today)
         val text = listOfNotNull(note, body).joinToString(" ")
         val lastKnown = entries.lastOrNull()?.kg
-        val loggedToday = entries.any { it.date == today }
+        // Only the user's own entry closes the day. A record sync filled in is
+        // Health Connect's word — the body attributes it as such, and the field
+        // stays so the real number can go in over it.
+        val loggedToday = Format.loggedByHandToday(entries, today)
 
         val openLog = openIntent(context, RC_OPEN_LOG, MainActivity.ROUTE_LOG)
         val snoozePending = broadcast(context, RC_SNOOZE, ACTION_SNOOZE)
@@ -333,8 +336,8 @@ object Reminder {
         if (rejectedInput != null) builder.setRemoteInputHistory(arrayOf(rejectedInput))
 
         // With quick logging on, an inline input — its hint the last known weight —
-        // writes the entry without opening the app. Not once today is logged: the
-        // field would only replace the day's entry by accident.
+        // writes the entry without opening the app. Not once the user has logged
+        // today by hand: the field would only replace their own entry by accident.
         if (settings.quickLogFromNotification && !loggedToday) {
             val remoteInput = RemoteInput.Builder(KEY_WEIGHT_INPUT)
                 .setLabel(

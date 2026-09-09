@@ -55,8 +55,14 @@ val LightWtColors = WtColors(
     outline = Color(0xFFE4E4E4),
     onSurface = Color(0xFF121212),
     muted = Color(0xFF6B6B6B),
-    onTrack = Color(0xFF2E9A5E),
-    behind = Color(0xFFA9720F),
+    // Dark enough to be read. §6 spends these two on the status, and §12 spends the
+    // green again on every primary control, so they are the palette's most-read
+    // colours — and in the light theme they were the only ones under WCAG AA
+    // (green 3.4:1 and amber 3.9:1 against the cards they sit on, white on the green
+    // button 3.6:1). Darkened by about a fifth, keeping the hue; ContrastTest holds
+    // the whole palette to 4.5:1 now, so a lighter shade cannot come back unnoticed.
+    onTrack = Color(0xFF257A4B),
+    behind = Color(0xFF91620D),
     grid = Color(0xFFECECEC),
     trend = Color(0xFF1668D6),
     wall = Color(0xFFDCDEE2),

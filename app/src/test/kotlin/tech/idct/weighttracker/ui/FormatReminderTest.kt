@@ -1,7 +1,9 @@
 package tech.idct.weighttracker.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
@@ -52,6 +54,29 @@ class FormatReminderTest {
         assertEquals("You're 0.7 kg behind plan. Yesterday you were 80.3 kg.", body(entries))
     }
 
+    /**
+     * Within the 0.05 kg that decides "behind", on either side of the line, the
+     * margin is not a verdict. The line is at 79.6 kg on day 57; a hair under it
+     * used to read "You're 0.0 kg behind plan." — the wrong word over a number
+     * that says nothing, on most mornings of a plan going exactly to plan.
+     */
+    @Test
+    fun `on the line is on plan, not zero behind`() {
+        assertEquals(
+            "You're on plan. Yesterday you were 79.6 kg.",
+            body(listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.6f))),
+        )
+        assertEquals(
+            "You're on plan. Yesterday you were 79.7 kg.",
+            body(listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.66f))),
+        )
+        // And past the threshold the words come back, with the number.
+        assertEquals(
+            "You're 0.1 kg behind plan. Yesterday you were 79.7 kg.",
+            body(listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.7f))),
+        )
+    }
+
     @Test
     fun `a week-old entry is not yesterday`() {
         val entries = listOf(entry(start, 82.4f), entry(LocalDate.of(2026, 8, 20), 81.0f))
@@ -62,6 +87,49 @@ class FormatReminderTest {
     fun `already logged today`() {
         val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.4f), entry(today, 79.2f))
         assertEquals("Already logged today: 79.2 kg. You're 0.4 kg ahead of plan.", body(entries))
+    }
+
+    /**
+     * The reported bug: the reminder said the weight had already been provided on a
+     * morning when it had not been. What it had was a Health Connect record for
+     * today — sync fills the gaps (§4), and the reminder syncs before it posts — so
+     * the app was reporting somebody else's figure as the user's own answer. The
+     * record is still worth stating; it is stated as what it is.
+     */
+    @Test
+    fun `a synced weight for today is attributed, not claimed as the users own`() {
+        val entries = listOf(
+            entry(start, 82.4f),
+            WeightEntry(today, 79.2f, EntrySource.HEALTH_CONNECT),
+        )
+        assertEquals(
+            "Health Connect has 79.2 kg for today. You're 0.4 kg ahead of plan.",
+            body(entries),
+        )
+    }
+
+    /** And the inline Log field stays, so the real number can go in over it. */
+    @Test
+    fun `only an entry made by hand counts as having logged today`() {
+        assertFalse(Format.loggedByHandToday(emptyList(), today))
+        assertFalse(
+            Format.loggedByHandToday(
+                listOf(WeightEntry(today, 79.2f, EntrySource.HEALTH_CONNECT)), today,
+            )
+        )
+        assertFalse(
+            "yesterday is not today",
+            Format.loggedByHandToday(listOf(entry(today.minusDays(1), 79.2f)), today),
+        )
+        assertTrue(Format.loggedByHandToday(listOf(entry(today, 79.2f)), today))
+    }
+
+    /** Logging over a synced figure turns it into the user's own, and says so. */
+    @Test
+    fun `logging by hand over a synced day takes the sentence back`() {
+        val entries = listOf(entry(start, 82.4f), entry(today, 79.2f))
+        assertEquals("Already logged today: 79.2 kg. You're 0.4 kg ahead of plan.", body(entries))
+        assertTrue(Format.loggedByHandToday(entries, today))
     }
 
     @Test

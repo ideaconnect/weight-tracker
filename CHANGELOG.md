@@ -14,9 +14,10 @@ the first one to be recorded here; the rest are noted for the same reason.
   people intend to track. A scale that syncs an evening reading too will have it
   discarded. Section 14 lists confirming this against real scale behaviour as
   still open.
-- **A new plan pins its start to your most recent entry**, not to the beginning
-  of your history. The plan line therefore begins the day you set the goal.
-  Editing an existing plan never moves the start.
+- **A new plan pins its start to today, at the weight you are today** — which is
+  why starting one asks for that weight if the day does not already have one. The
+  plan line therefore begins the day you set the goal. Editing an existing plan
+  never moves the start.
 - **Backdated entries written to Health Connect are stamped 08:00 local**, for
   the same morning-weigh-in reason. Today's entry is stamped with the actual
   time.
@@ -489,7 +490,252 @@ Five things asked for after living with the app on a phone.
   goes, so the chain repairs itself. It needs no grant of any kind, so unlike
   background sync it runs for everybody.
 
+- **A synced weight is no longer reported as the user's own weigh-in.** The daily
+  reminder syncs Health Connect before it posts (section 4 rule 6), and any entry
+  for today then made it say "Already logged today" and retire its inline Log
+  field. But what sync fills a gap with is whatever Health Connect holds — a scale
+  reading from this morning, or another app writing out a profile weight it has
+  been carrying for weeks — and reporting that as something the user did is the app
+  claiming an act that never happened. Today's entry is now named by where it came
+  from: "Already logged today: 79.2 kg" for the user's own, "Health Connect has
+  79.2 kg for today" for a synced one, which keeps the field so the real number can
+  go in over it. The same rule decides what the in-app preview shows.
+- **A plan cannot be started until today has a weight.** Section 3 pins startDate
+  and startKg when the plan is created, so the whole plan line — and every number
+  measured against it — hangs off what the user weighs that day; starting from a
+  reading taken last week draws the line through a number that is no longer true
+  and can put day one behind schedule before anything has happened. Saving a new
+  goal now asks. Where Health Connect has today covered the figure is offered for
+  confirmation rather than taken, with the option to enter another, for the same
+  reason the reminder no longer claims it; where nothing is logged the dialog holds
+  a stepper and, when Health Connect is connected, a way to fetch this morning's
+  reading. What the user confirms becomes today's entry as well as the plan's
+  origin, so the two cannot disagree.
+- **The chart is framed on the plan, and today is a mark that moves.** It opened on
+  the road ahead — today at the left edge, the finish at the right — which put the
+  question "am I going to make it" across the whole plot and made the chart look
+  stuck: nothing about the drawing changed from one morning to the next except
+  which day the window was pinned to, so a reader who did not weigh in saw the same
+  picture twice and concluded it had not moved. The window is now the plan itself,
+  its first day to its target date, and today is a dashed vertical line in the
+  status colour — green on or ahead of plan, amber behind (section 6) — named on the
+  X axis under its own marker. The widget sparklines already drew the whole plan and
+  now carry the same coloured line, because the two charts are meant to be one
+  drawing. The day ranges are unchanged, and the bounds still reach back past the
+  plan's first day, so history from before it is a pan away rather than gone.
+- **A plan has two endings, not one.** Crossing the target earned the trophy;
+  running out of days earned nothing but a line of small print on the Plan screen.
+  A target date that goes by unmet now gets its own screen, once per plan, drawn as
+  the trophy's counterpart: a struck-out calendar in amber, what the plan asked and
+  where it got to, the ground actually covered — usually most of it — and the same
+  goal offered on a schedule that starts today. Section 12 says the app never
+  congratulates or scolds, so nothing there calls it a failure. Dismissing it leaves
+  the same offer as a card on Home and on the Plan screen, because "Target date has
+  passed" with nothing to do about it is not a state to leave somebody in.
+- **Both endings now lead to a new plan rather than an edit of the finished one.**
+  "Set a new goal" on the trophy screen reopened the plan editor, which keeps a
+  plan's pinned origin — so the next plan's line began at a weight two months old
+  and was already behind on its first day. Both endings go through a restart that
+  carries the goal forward and begins today, at today's weight, through the same
+  gate as any other plan start.
+- **A weigh-in dated after today is no longer read as today's weight.** Entries
+  are stamped with the device's own date, so rows can end up in the future without
+  anybody doing anything odd: a phone that boots with a wrong future date before
+  NTP corrects it, or a backup restored onto a phone whose clock is behind the one
+  that wrote it. `PlanMath.stats` took the last row in the table regardless of its
+  date, so one of those became the current weight — and every number measured
+  against it — for the rest of the plan's life. Walking the worked example a day at
+  a time is what showed it: on day one the app reported "3.15 kg ahead" off a
+  weigh-in eight weeks away, and went on reporting it until the calendar caught up.
+  The rows are kept and still drawn; they are simply not today. The chart and the
+  widget sparklines stop framing at today for the same reason, so a single row
+  stamped 2036 can no longer stretch a chart over ten years and draw the plan as a
+  dot.
+- **A daily deficit nobody could act on is now said in words.** `neededPerDay` is
+  a catch-up rate — what is left over the days left — so a plan somebody has fallen
+  behind on asks for a little more every morning, and in the last stretch the
+  energy figure runs away from anything a person could do. Fifteen days of
+  simulated use put "−2800 kcal / day" on a home-screen widget with three days to
+  go, off an ordinary 2 kg plan. Past 2000 kcal the app prints "Most likely
+  impossible" in amber instead, on the home screen, on the widgets and in the
+  gallery, from one rule in `PlanStats.kcalOutOfReach`. The daily *weight* figure
+  is untouched and still printed beside it, so the sentence never stands without a
+  number to explain it.
+- **A toast no longer lands on top of an ending.** Logging the weight that earns
+  the trophy put "Logged 79.8 kg · widgets updated" straight across "Set a new
+  goal" for the two and a half seconds it lasted. A takeover owns the screen, and
+  the trophy is already printing the number.
+- **The chart says where today is.** Its accessibility description gave the window
+  and nothing else, so a reader who cannot see the marker was told which stretch of
+  the plan was on screen but not where in it they were standing.
+- **Every database migration is now replayed in a test**, against a database the
+  older schema really wrote, with rows in it that are read back afterwards. Room
+  validates the resulting schema on its own; what it cannot check is whether the
+  data survived, and this database holds a diet's whole history.
+- **Save closes the sheet at once.** Logging a weight wrote to Health Connect and
+  redrew every widget before the keypad came down, so a tap on Save left the
+  number standing for as long as those took, which reads as a tap that had not
+  landed. The sheet now closes on the save itself; the "widgets updated" toast
+  still waits for the widgets. Editing and deleting an entry and starting a plan
+  follow the same order.
+- **A date is printed once under the chart.** When the trend landed on the target
+  date — the fifteenth morning of a plan that worked out — both charts printed
+  "07-15" twice under one goal ring, grey over blue, and a calendar tick falling
+  on a landing did the same. The trend's label is the one kept, on the widgets as
+  on the home screen.
+- **The fifteen-day scenarios photograph the deadline morning** of the plan that
+  runs out of time, and wait for the keypad to be gone before photographing any
+  morning; two of the fourteen were taken with it still up.
+- **The E2E harness no longer pins a widget twice.** The launcher's confirmation
+  takes a moment to appear, and the gallery's own "Add to home screen" button
+  matched the poll first; a duplicate ring then sat on the launcher through
+  `temporal-widgets` and, in one run, kept the colour it was pinned with. The
+  helper now taps only buttons the system drew.
+- **The reminder scenario waits out the arrival storm.** A clock jump past an
+  armed alarm fires it on arrival, and the overdue midnight refresh fires with it
+  and rebuilds the showing card once the widgets are redrawn; the harness cleared
+  the shade once and then found the rebuild in the window that must stay empty.
+  It now clears the shade until it stays clear before asserting that nothing
+  arrives before 08:00. That was the scenario's second way to fail, beside the
+  emulator's alarm stall.
+- **On the line is "on plan".** Within the 0.05 kg that decides "behind", on
+  either side of the plan line, the margin printed as 0.0 and the word around it
+  was still a verdict: "You're 0.0 kg behind plan." in the morning reminder, "0.0
+  kg behind" in green under Today's target, "+0.0 vs plan" in the chips. Ten of a
+  well-run fortnight's fourteen mornings read that way. `PlanStats.onPlan` now
+  prints "You're on plan.", "On plan" and "0.0 vs plan" instead, on the home
+  screen, the widgets and the reminder alike.
+- **A finished plan's note matches its ending.** The Plan screen's closing note
+  told a missed plan to "edit the plan to set a new one", the very path the
+  new-plan card above it exists to replace, since editing keeps the stale origin;
+  and it compared a reached plan to a pace it had already beaten, or told it its
+  date had passed. It now says the goal was reached and invites a new one, or that
+  a new plan keeps the goal and starts from today. "0.00 kg / day needed" on a
+  reached plan reads "Goal reached".
+- **The Plan screen follows the plan's ending too.** Its "Edit" led a finished
+  plan into the plain editor, the path both ending screens avoid because editing
+  keeps the pinned origin; on a reached or missed plan it now reads "New plan"
+  and starts one from today. A reached plan's "Needed per day" and "per week"
+  read "—" rather than "0.00 kg" beside Home's "Goal reached". And when the
+  catch-up rate has run out of reach, the note says so before comparing paces,
+  because the Plan screen prints that rate as a weight, 4.20 kg a week on the
+  deadline morning of a one-kilo plan, with no energy figure to carry the
+  home screen's "Most likely impossible".
+- **The chart says what its colour says.** Its accessibility description gave the
+  window and today and stopped there, so a reader using a screen reader was told
+  which stretch of the plan was on screen and nothing at all about how the plan
+  was going — which is the one thing the colour is for. It now ends with the
+  verdict in words, "0.4 kg ahead of plan", "on plan", or the ending it has
+  reached, from `Format.planVerdict`, which reads the same fields as the card
+  under it.
+- **The widgets are read aloud as words, not symbols.** A launcher reads type out
+  as it is written, and the headers are written tight: "−0.4 / 7d" was a minus
+  sign, a slash and a letter; "43%" was a percentage of nothing; and the chip's
+  "−0.4 vs plan" means 0.4 kg *ahead*, a sign belonging to the weight rather than
+  to the verdict. Each now carries the fact beside it in words. Two pictures were
+  worse than terse: the 2x2 ring's percentage is painted into its bitmap and
+  appears nowhere else, and both sparklines are the only place their window and
+  status exist, yet all three were marked decorative and said nothing at all.
+- **Nothing is cut off at the reader's largest text size.** Home's "Plan asks 0.34
+  / week" ended at "Plan asks 0.34…", which is the half of the line that says
+  nothing, and the chart's gesture hint ended at "pinch to". Both wrap now.
+- **The palette's two changed colours are derived rather than guessed.**
+  `e2e/contrast_search.py` looks for the colour closest to the designer's own that
+  clears WCAG AA on every surface it is written on, minimising CIEDE2000 with the
+  hue and chroma held. The shipped green and amber are within 0.8 of that optimum,
+  which is below the difference an eye can see, and they carry more contrast
+  headroom — so they stand, and the reasoning is now on the record instead of
+  "darkened until it passed".
+- **The app is checked at the reader's text size, not only at the designer's.**
+  `e2e/text_scale.py` photographs every screen at 1.0x, 1.3x, 1.5x and 2.0x and
+  lays them out side by side, which is what the widgets have had for a while. At
+  2.0x three pairs of text drew over each other rather than wrapping: the Plan
+  screen's Start / Now / Target header ran its three columns and their dates
+  together, Home's daily rate collided with its projected finish, and the log
+  sheet's title collided with its timestamp. All three wrap now, and the ordinary
+  size is unchanged to the pixel.
+- **Google's Accessibility Test Framework runs over every screen.** Attached to
+  the Compose rule, from the root of the tree, on every tap of a walk through the
+  app — an androidTest-only dependency that never reaches the shipped APK. It
+  finds nothing, with one check suppressed: it asks for Material's 48 dp touch
+  targets where §12 of the specification asks for 44, which is what the app is
+  built to and what WCAG 2.1's enhanced criterion asks for.
+- **The light theme's green and amber are dark enough to read.** §6 spends them on
+  the status and §12 spends the green again on every primary control, so they are
+  the palette's most-read colours, and in the light theme they were the only ones
+  under WCAG AA: green at 3.4:1 against the cards it sits on, amber at 3.9:1, and
+  white on the green button at 3.6:1. Both are darkened by about a fifth, keeping
+  the hue, which fixes the button along with the text. `ContrastTest` now holds the
+  whole palette, both themes, to 4.5:1, and pins the widgets' copy of it against
+  the app's so the two cannot drift.
+- **Controls are the size the design says they are.** §12 asks for 44 dp and the
+  height was honoured while the width was left to the label: the chart's "7d" chip
+  was 33 dp across, the Plan screen's "Edit" 29 dp. History rows were 42 dp tall,
+  the Settings segments 41, the steppers 40. Worse, a text field's box is 52 dp
+  tall and only the 18 dp line inside it answered a tap, so most of what looks like
+  the input was inert.
+- **Every control says what it is.** The switches carried a role and a state and no
+  name, so a reader heard "switch, on" with no subject. The steppers were a plus
+  and a minus glyph. The sheet and dialog scrims are real controls — tapping them
+  closes — and said nothing, while the sheet itself held a second, invisible
+  "control" that existed only to swallow taps and is now a gesture rather than a
+  button. The widget gallery reads its size labels as words, and its previews are
+  announced as the pictures they are rather than read out figure by figure.
+- **The app is read out as words too.** The widgets were done first and the app's
+  own screens were written the same way, tight, with figures placed rather than
+  labelled. A history row was announced as "09-08, 79.2, minus 0.2, Manual" — a
+  date with no year, a weight with no unit, a delta as a symbol and a source word
+  with nothing to attach to — and it is now one sentence. The log sheet's
+  backspace key was a control that announced nothing at all, which is the failure
+  of this kind that stops somebody rather than merely puzzling them. Home's chip,
+  energy line, weekly change, percentage, daily rate and weekly pace, the chart's
+  legend and gesture hint, the log sheet's timestamp and the Settings footer all
+  carry the fact beside them in words.
+- **A test that reads the app out.** `ScreenSpeechTest` walks the merged semantics
+  tree an accessibility service walks, over Home, History, Plan, Settings and the
+  log sheet, on the same rule the widgets follow: nothing written as symbols may
+  be read as symbols, every control must say what it is, and a history row must be
+  a sentence. It found the Settings footer on its first run.
+- **A test that reads the widgets out.** `WidgetSpeechTest` composes each widget
+  to the RemoteViews a launcher is handed, inflates them, and walks the view tree
+  an accessibility service would walk: nothing written as symbols may be left to
+  be read as symbols, the three pictures that carry figures of their own must say
+  them, and the status colour must be spoken on every widget, on track and behind.
+  It found the 2x2's own energy line unguarded on its first run.
+- **The E2E runner survives its own copy.** It decoded `adb` output with the
+  console's codepage, so the moment a test's failure message quoted a true minus
+  sign the runner died with the result already in hand. It reads UTF-8 now.
+- **The goal label keeps out of the lines' way.** Up and left of the ring is
+  the corridor both the plan line and the trend arrive through, and the "81.0
+  goal" label drawn there had the dashes running through its digits on every
+  morning of a week. It now sits to the right of the ring, where the plan window
+  keeps a few days of room, falls back to the left only at a window's edge, and
+  carries a halo in the card's own colour so that even there the lines go behind
+  it rather than through it. On the launcher the target's date under the ring had its last digit behind the
+  ring; the dates now start below the ring's lower half.
+- **Home's percentage and pace date wear the status colour.** Section 6 lists
+  both among what turns amber; the widgets and the Plan screen coloured theirs
+  and the home card was the one surface that never did.
+- **Smaller copy.** The start-plan toast prints the weight with its unit like
+  every other weight on the screen, and the Plan screen's note names the home
+  chart when it speaks of the dashed and dotted lines, since the Plan screen has
+  no chart of its own.
+- **The harness owns the widget entitlement.** Section 13 keeps it through
+  Delete-all-data, so one scenario's unlock leaked into every scenario after it
+  and a Settings photograph said "Widgets unlocked" off a seed that asked for
+  nothing of the kind; `resetApp` now sets it explicitly.
+- **Seven-day arcs join the fifteen-day ones**, 82.0 kg to 81.0 kg in a week,
+  one reached on the seventh morning and one 0.6 kg short the morning after.
+  Three of the succeeding week's mornings land within the threshold of the
+  line, which is where "On plan" replaces a word on 0.0 kg.
+- **The fifteen-day scenarios read more of the morning.** The reminder is on
+  through the fortnight and its card is checked every morning, word for word,
+  with the shade photographed on days 1, 3, 5, 10 and the last; the 4x4 widget
+  sits under the 4x2 on the launcher; and the Plan screen is photographed on days
+  5 and 10 and at both endings.
+
 ### Known gaps
+
 
 - Play Billing and AdMob still need IDs from a real account before they do
   anything; the paywall reports that Play is unreachable and the banner shows

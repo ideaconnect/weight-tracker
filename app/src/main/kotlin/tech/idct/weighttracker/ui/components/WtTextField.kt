@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -93,6 +94,10 @@ fun WtTextField(
                 },
                 modifier = Modifier
                     .weight(1f)
+                    // The box is 52 dp tall and the text inside it is 18: without
+                    // this the field only answered a tap on the line itself, and the
+                    // rest of what looks like the input was inert.
+                    .fillMaxHeight()
                     .testTag(label)
                     // The label is a sibling Text, so without this TalkBack announced
                     // an unlabelled edit box.
@@ -128,6 +133,14 @@ fun WtTextField(
                     KeyboardActions(onDone = { onDone() })
                 } else {
                     KeyboardActions.Default
+                },
+                // Filling the height moves the text to the top of the box, so it is
+                // put back in the middle where the design has it.
+                decorationBox = { field ->
+                    Box(
+                        modifier = Modifier.fillMaxHeight(),
+                        contentAlignment = Alignment.CenterStart,
+                    ) { field() }
                 },
             )
             if (password) {

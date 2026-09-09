@@ -375,6 +375,7 @@ fun AccountScreen(
                         WtSwitch(
                             checked = state.settings.backupEnabled,
                             onCheckedChange = viewModel::setBackupEnabled,
+                            label = "Back up to this account",
                             modifier = Modifier.testTag("backupSwitch"),
                         )
                     }

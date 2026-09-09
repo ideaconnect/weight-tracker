@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -137,6 +141,11 @@ fun WtChip(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .height(WtDimens.touchTarget)
+            // As wide as it is tall, at least. §12 asks for 44 dp targets and the
+            // height was honoured while the width was left to the label: the chart's
+            // "7d" chip was 33 dp across. The pill inside keeps its own width, so
+            // this grows the area a thumb has to find and not the design.
+            .widthIn(min = WtDimens.touchTarget)
             .clip(RoundedCornerShape(WtDimens.touchTarget / 2))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -186,6 +195,8 @@ fun SegmentedControl(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    // The padding alone left a segment 41 dp tall.
+                    .heightIn(min = WtDimens.touchTarget)
                     .background(if (on) WtTheme.colors.onSurface else WtTheme.colors.surface)
                     .clickable { onSelect(index) }
                     .padding(vertical = 13.dp, horizontal = 6.dp),
@@ -201,9 +212,20 @@ fun SegmentedControl(
     }
 }
 
-/** A 64x44 hit area holding the 50x30 pill the design draws. */
+/**
+ * A 64x44 hit area holding the 50x30 pill the design draws.
+ *
+ * [label] is what the switch is for. The design puts it in the row beside the
+ * pill rather than on it, so the switch itself announced "switch, on" and nothing
+ * else — a control whose state a reader can hear and whose subject they cannot.
+ */
 @Composable
-fun WtSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun WtSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
@@ -218,7 +240,8 @@ fun WtSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Mod
                 indication = null,
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
-            ),
+            )
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -376,17 +399,23 @@ fun IconTapTarget(
 fun StepperButton(
     label: String,
     onClick: () -> Unit,
+    /** What it does, since the face of it is a single glyph. */
+    description: String,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp,
+    size: Dp = WtDimens.touchTarget,
 ) {
-    val shape = RoundedCornerShape(size / 2)
+    // Never under §12's 44 dp, whatever a caller asks for: the four call sites had
+    // all settled on 40, and a minus sign is a small thing to aim at already.
+    val box = maxOf(size, WtDimens.touchTarget)
+    val shape = RoundedCornerShape(box / 2)
     Box(
         modifier = modifier
-            .size(size)
+            .size(box)
             .clip(shape)
             .background(WtTheme.colors.surfaceAlt)
             .border(WtDimens.hairline, WtTheme.colors.outline, shape)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = TextStyle(fontSize = 21.sp), color = WtTheme.colors.onSurface)

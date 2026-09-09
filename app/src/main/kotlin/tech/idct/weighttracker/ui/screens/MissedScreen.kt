@@ -1,0 +1,217 @@
+package tech.idct.weighttracker.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.PlanStats
+import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.ui.AppUiState
+import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.components.PrimaryButton
+import tech.idct.weighttracker.ui.components.SecondaryButton
+import tech.idct.weighttracker.ui.components.WtCard
+import tech.idct.weighttracker.ui.components.WtIcons
+import tech.idct.weighttracker.ui.theme.WtDimens
+import tech.idct.weighttracker.ui.theme.WtTheme
+
+/**
+ * The other ending: the target date came and went with the goal not reached. Shown
+ * once per plan, on the same terms as [SuccessScreen], and drawn as its counterpart
+ * so the two endings are plainly the same kind of moment.
+ *
+ * §12 says the app never congratulates or scolds, and this is the harder half of
+ * that rule to keep. So the screen states what happened, prints the ground that was
+ * actually covered — which on a missed plan is usually most of it — and offers the
+ * one thing worth offering: the same goal, on a schedule that starts today. Nothing
+ * here calls it a failure, because the weight that was lost was not lost by mistake.
+ */
+@Composable
+fun MissedScreen(
+    state: AppUiState,
+    onDismiss: () -> Unit,
+    onNewPlan: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WtTheme.colors
+    val stats = state.stats ?: return
+    val unit = state.settings.unit
+
+    BackHandler { onDismiss() }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background)
+            // An ending is a takeover, not a layer: the home screen is still
+            // composed underneath it, and without this a tap that misses a button
+            // here lands on whatever happens to be behind — including, since a
+            // lapsed plan puts the same offer on a card down there, a second copy
+            // of this screen's own button.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 26.dp)
+                .padding(top = 64.dp, bottom = 30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(128.dp)
+                    .background(colors.surfaceAlt, CircleShape)
+                    .border(WtDimens.hairline, colors.outline, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Amber, the one colour §6 spends on being behind — and a calendar
+                // with the day struck out, because what ran out was the time.
+                Icon(
+                    WtIcons.DatePassed,
+                    contentDescription = "Target date passed",
+                    modifier = Modifier.size(60.dp),
+                    tint = colors.behind,
+                )
+            }
+            Spacer(Modifier.height(28.dp))
+            Text(
+                "Time is up",
+                style = TextStyle(
+                    fontSize = 34.sp,
+                    lineHeight = 40.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-1).sp,
+                ),
+                color = colors.onSurface,
+            )
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.width(52.dp).height(2.dp).background(colors.behind))
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Your plan ran to ${stats.targetDate?.format(Format.isoDate) ?: "its date"} " +
+                    "and ended ${Units.formatWithUnit(stats.leftKg, unit)} short of " +
+                    "${Units.format(stats.targetKg, unit)} ${unit.label}.",
+                style = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
+                color = colors.muted,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(28.dp))
+            WtCard(contentPadding = 18.dp) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    PlanFigure(
+                        label = "STARTED AT",
+                        value = Units.format(stats.startKg, unit),
+                        suffix = unit.label,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PlanFigure(
+                        label = if (stats.direction < 0f) "GAINED" else "LOST",
+                        value = Units.format(stats.lostKg, unit),
+                        suffix = unit.label,
+                        modifier = Modifier.weight(1f),
+                        valueColor = if (stats.lostKg > 0f) colors.onTrack else colors.behind,
+                    )
+                    PlanFigure(
+                        label = "STILL TO GO",
+                        value = Units.format(stats.leftKg, unit),
+                        suffix = unit.label,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "A new plan keeps the same goal and starts from what you weigh today, " +
+                    "so the ground you covered is not given back.",
+                style = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
+                color = colors.muted,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(28.dp))
+            PrimaryButton(
+                "New plan for ${Units.formatWithUnit(stats.targetKg, unit)}",
+                onClick = onNewPlan,
+                icon = WtIcons.Restart,
+                modifier = Modifier.testTag("missed-new-plan"),
+            )
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton("Keep tracking", onClick = onDismiss)
+        }
+    }
+}
+
+/**
+ * The same fact as [MissedScreen], in a card, for after the screen has been
+ * dismissed: the plan is over and the way on is a new one. It sits on Home and on
+ * the Plan screen because those are where somebody comes back to a lapsed plan,
+ * and without it "Target date has passed" is a statement with nothing to do about it.
+ */
+@Composable
+fun MissedPlanCard(stats: PlanStats, unit: WeightUnit, onNewPlan: () -> Unit) {
+    val colors = WtTheme.colors
+    WtCard(contentPadding = 15.dp) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(
+                WtIcons.DatePassed,
+                contentDescription = null,
+                modifier = Modifier.size(21.dp),
+                tint = colors.behind,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Target date passed",
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                    color = colors.onSurface,
+                )
+                Text(
+                    "The plan ran to ${stats.targetDate?.format(Format.isoDate) ?: "its date"} " +
+                        "and stopped ${Units.formatWithUnit(stats.leftKg, unit)} short. A new plan " +
+                        "keeps the goal and starts from today.",
+                    style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
+                    color = colors.muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(13.dp))
+        PrimaryButton(
+            "New plan for ${Units.formatWithUnit(stats.targetKg, unit)}",
+            onClick = onNewPlan,
+            icon = WtIcons.Restart,
+            height = 46.dp,
+        )
+    }
+}

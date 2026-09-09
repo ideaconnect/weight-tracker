@@ -121,6 +121,7 @@ fun ReminderScreen(
                 WtSwitch(
                     checked = settings.reminderEnabled,
                     onCheckedChange = onToggle,
+                    label = "Remind me to weigh in",
                     modifier = Modifier.testTag("reminderSwitch"),
                 )
             }
@@ -212,6 +213,7 @@ fun ReminderScreen(
                 WtSwitch(
                     checked = settings.quickLogFromNotification,
                     onCheckedChange = onQuickLog,
+                    label = "Log from the notification",
                     modifier = Modifier.testTag("quickLogSwitch"),
                 )
             }

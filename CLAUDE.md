@@ -41,11 +41,115 @@ win, Health Connect fills gaps, deleted days keep a tombstone.
 Signs: a gain plan uses the same maths with the sign reversed (`direction`), and
 "ahead" always means the good side of the plan line.
 
+A plan has two endings and they are mutually exclusive by construction:
+`PlanStats.reached` is crossing the target, `PlanStats.missed` is the target date
+going by without it. A plan with nothing logged against it has neither — it just
+lapses. Each is shown once, marked off by `celebratedPlanKey` and `missedPlanKey`.
+
+## The energy figure
+
+`neededPerDay` is a catch-up rate, not the plan's pace: what is left divided by the
+days left. A plan somebody has fallen behind on therefore asks for a little more
+every morning, and in the last stretch it diverges — 1.0 kg with three days to go is
+0.33 kg a day, which is 2800 kcal. `PlanStats.kcalOutOfReach` is the one rule that
+says the figure has stopped being advice (over `PlanMath.MAX_ACTIONABLE_KCAL`, 2000),
+and every surface then prints `Format.OUT_OF_REACH` in amber instead. The weight
+figure is deliberately left alone: it is still on the plan card beside the sentence,
+so "Most likely impossible" never appears without the number that explains it.
+
+The amber here is `colors.behind` / `palette.behindColor` used as a warning, not
+`WtTheme.accent` — which would be green on the rare plan that is somehow still on
+track while asking for the impossible.
+
+## Read aloud
+
+The status colour is the message, and a screen reader receives none of it, so
+every surface that carries it says it in words too. `Format.planVerdict` is that
+clause — "0.4 kg ahead of plan", "on plan", "goal reached", "target date passed,
+4.2 kg to go" — and it reads the same `PlanStats` fields as `Format.aheadLine`,
+so a chart can never say "behind" under a card saying "on plan". The two endings
+are named there and not in `aheadLine` because a drawing shows them and its
+colour alone cannot.
+
+A picture that carries a number is not decorative. The 2x2 ring's percentage is
+painted into its bitmap and appears nowhere else on that widget, so
+`contentDescription = null` left the whole thing saying only how much was left to
+go; both sparklines are likewise the only place their window and their status
+exist. `Format.chartDescription` is the sentence all three use, and the widgets
+ask `WidgetPainter.xMaxDays` for the far end — the same function the painter
+draws with — so the words can never describe a window the widget is not showing.
+
+Type on a launcher is read out as it is written and the headers are written
+tight, so each figure carries the fact beside it: `Format.spokenWeekChange` for
+"−0.4 / 7d", `spokenGoal` for "81.0 goal", `spokenProgress` for a bare "43%",
+`spokenKcal` for "−370 kcal / day". The chip is the sharpest case: "−0.4 vs plan"
+is 0.4 kg *ahead*, a sign belonging to the weight and not to the verdict.
+
+The app's own screens are written the same way and were read the same way. A
+history row announced four fragments — a date with no year, a weight with no unit,
+a delta as a symbol, a source word — so it is merged into one sentence
+(`Format.spokenEntry`); the log sheet's backspace key announced nothing at all,
+which is the failure of this kind that stops somebody rather than puzzling them.
+The Plan screen needed nothing: its rows are label-and-value pairs already.
+
+Two tests keep all of it true, and both test the wiring rather than the wording —
+`FormatPlanCopyTest` pins the words and needs no device. `WidgetSpeechTest`
+composes each widget to the RemoteViews a launcher is handed, inflates them and
+walks the view tree. `ScreenSpeechTest` walks the merged semantics tree of Home,
+History, Plan, Settings and the log sheet. They share one rule, `Speech.readsAsSymbols`:
+any text holding `−`, `≈`, `·`, `±`, `×`, `⌫`, a spaced slash or a bare percentage
+must carry a description. Adding a figure without a spoken form fails them, which
+is how the 2x2's own energy line and the Settings footer were caught.
+
+Google's own framework runs too, in `AccessibilityChecksTest`: attached to the
+Compose rule, from the root of the tree, on every tap of a walk through every
+screen. It is worth having beside this repository's own rules because it says the
+things nobody thought to write down, and because it judges what was rendered
+rather than what the tokens promise. One check is suppressed and only one: it asks
+for Material's 48 dp touch target where §12 asks for 44. Raising the token would
+move every row, chip, switch and stepper in the app against a written contract, so
+it is a decision for whoever owns the specification. The dependency is
+androidTest-only and never reaches the shipped APK.
+
+`e2e/contrast_search.py` is the other half of `ContrastTest`: the test says whether
+a colour can be read, and the search says which colour to pick — the one closest to
+the original that clears the threshold, by CIEDE2000, with the hue held. Run it
+when a palette colour fails or when the surfaces it sits on change, rather than
+darkening by eye.
+
+Type is asked for in sp and the host multiplies it, so the reader's text setting is
+the one variable the design cannot see, and `maxLines = 1` with an ellipsis fails
+silently — the semantics tree still reports the whole string. `e2e/text_scale.py`
+photographs every screen at 1.0x, 1.3x, 1.5x and 2.0x and lays them out side by
+side, the same answer `widget_sizing.py` gives for the widgets. Run it after
+touching a layout. Three pairs of text drew over each other at 2.0x when it was
+first run, all of them a `Row` with `SpaceBetween` holding two texts that fit at
+one size and not at another; a `FlowRow` wraps instead, and lays out identically
+on one line.
+
+Two more things a screen reader needs, and both are measured rather than trusted.
+`ContrastTest` holds every text colour to WCAG AA's 4.5:1 on every surface it is
+written on, in both themes, and pins the widgets' copy of the palette against the
+app's — the light green and amber were under it, which is why they are darker than
+a design tool would suggest. `ScreenSpeechTest.everyControlIsBigEnoughToHit`
+measures every clickable node against §12's 44 dp: the height was honoured
+throughout and the width was left to the label, and a text field's 52 dp box
+answered taps only on the 18 dp line inside it.
+
+Verified through the real thing, not only the tests: `uiautomator dump` on the
+launcher shows the widgets' descriptions in the AccessibilityNodeInfo tree TalkBack
+consumes, and TalkBack itself was run against it. TalkBack does not log its
+utterances at default verbosity, so what is pinned is the tree it derives them
+from.
+
 ## The status colour
 
 Section 6 lists exactly what turns amber when the user is behind: the chart line,
 band, latest dot, scrub dot, all progress bars, both rings, every widget
-sparkline, the percentage labels and the projected finish date. Nothing else.
+sparkline, the percentage labels and the projected finish date. The marker on
+today — the dashed vertical line and its label on the X axis, on both charts —
+was added to that list deliberately: it says where the reader stands against the
+plan, which is the one thing the colour is for. Nothing else.
 
 `WtTheme.accent` is that status colour. `WtTheme.colors.onTrack` is the green
 that section 12 also assigns to *primary actions* — chips, switches, the log
@@ -105,7 +209,11 @@ wrong.
   close enough to the floor's label to smudge it. Whatever lands on that floor is a
   point — the goal ring, the dot on the lowest reading — and points are drawn under
   a clip of their own that reaches a few dp past the axis. Both charts learned that
-  the same way: a clip stopping at the axis draws them as half moons. Neither `computeYDomain` nor the widget
+  the same way: a clip stopping at the axis draws them as half moons. The goal
+  label sits to the right of the ring, where the plan window keeps a few days of
+  room: up and left of it is the corridor both the plan line and the trend arrive
+  through, and a label there had the dashes drawn through its digits every morning
+  of a week. Neither `computeYDomain` nor the widget
   sparkline pads below that floor — padding there is what left the plan line
   ending in mid-air — and the tolerance band, which reaches TOLERANCE_KG lower, is
   clipped to the plot instead of being allowed to push the floor down. Both charts
@@ -136,6 +244,47 @@ wrong.
 - The 2x1 strip is the one widget whose type size is decided by width rather than
   height: the caption sits in what the ring leaves, and a taller cell grows the
   type without growing that column.
+- "Now" is the last reading **on or before today**, not the last row in the table.
+  Entries carry the device's own date, so a phone that boots in 2036 before NTP
+  catches it, or a backup restored onto a phone whose clock is behind, leaves rows
+  in the future — and `entries.last()` then reported one of them as the current
+  weight, with ahead/behind, progress, the trend and `reached` all measured against
+  it. `PlanMath.stats` filters to `counted` for exactly this; the chart and the
+  widget sparkline stop their frames at today for the same reason. The rows are
+  never dropped, only ignored until the calendar reaches them.
+- `TemporalTest#fifteenDaysThatReachTheGoal` and `#fifteenDaysThatRunOutOfTime` are
+  the closest thing here to watching somebody use the app: fifteen mornings, the
+  clock moved on by one each time, the weight typed in on the keypad, and both the
+  chart and a 4x2 widget on the launcher photographed as the line comes down. They
+  are slow — about four minutes each — and they are the only scenarios that show
+  the two endings arrived at rather than seeded. Look at their screenshots in the
+  report before believing any change to the chart, the widgets or the endings.
+- `PlanTimelineTest` walks the worked example a day at a time, from the morning it
+  was created to a month past its deadline, and asserts what must hold on *all* of
+  them. It is where the future-reading bug turned up, and where three "invariants"
+  turned out to be encoding it: the margin, the daily rate and `reached` are only
+  monotone over a stretch with no weigh-in in it, because a weigh-in is the one
+  thing allowed to move them the other way. Scope a temporal invariant to a stretch
+  with no reading in it, or it is asserting the wrong thing.
+- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` has failed about one run
+  in three, and had since before any of this: the same signature on `main` (2 of 6
+  runs) as on a working tree (2 of 9). After the clock jumps a fortnight, the
+  overdue alarm sometimes never reaches the receiver at all, so the chain never
+  re-arms and `awaitReminderOn` waits for a day that never comes. It is a stall,
+  not slowness — raising the wait from 30 s to 120 s only makes the failure take
+  four times as long — and it is an emulator-side alarm-delivery flake rather than
+  anything the app does, because a real phone repairs the chain from
+  `PlanRefreshWorker`, `BootReceiver` and `Application.onCreate` anyway. Re-run the
+  scenario before believing it. The scenario had a second way to fail, and that
+  one was its own: when the overdue alarm *does* fire on arrival, so does the
+  overdue midnight refresh — from `DayChange`'s alarm and again from
+  `PlanRefreshWorker`, which WorkManager runs the moment it is overdue — and each
+  rebuilds a showing reminder once the widgets are redrawn, a second or two after
+  the catch-up card. `awaitReminderOn` cleared the shade once and asserted it
+  stayed empty for two seconds, and a rebuild landed in that window three runs in
+  a row late in a long session (logcat: "Cannot find enqueued record" for the
+  reminder's key — the cancel racing the enqueue). It now clears the shade until
+  it stays clear, bounded, before asserting that nothing arrives before 08:00.
 - `e2e/widget_sizing.py` is the harness for all of this — every connected device,
   several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
   A bug that appears at 420 dpi and not at 480 is invisible to any number of
@@ -146,15 +295,19 @@ wrong.
   that pair and the next tap on Settings restored it, opening Widgets instead.
   The bar also calls `systemGestureExclusion`, or the back-swipe strip at the
   screen edge eats taps on the leftmost tab.
-- The home chart opens on the road ahead — `planWindow`, from today or the last
-  weigh-in, whichever is older, to the far end of the bounds — while `chartBounds`
-  still reaches back to the plan's first day, so the history is a pan away rather
-  than gone. The "or the last weigh-in" half is not optional: anchored on today
-  alone, a reader who misses three days opens a chart with no line in it (the path
-  needs two points and `entriesAround` can only find one), no latest dot, and a
-  projection starting off the left edge at a weight `computeYDomain` never saw. The widget sparklines
-  keep drawing the whole plan: they cannot be panned, so a window starting at today
-  would leave them with no weighed-in line at all.
+- The home chart opens on the plan itself — `planWindow`, from two days before the
+  start to the target date, extended when today or the last reading has run past it
+  — while `chartBounds` still reaches back past the plan's first day, so pre-plan
+  history is a pan away rather than gone. It opened on the road ahead before, today
+  at the left edge, and that is what made it look as though it never advanced: the
+  drawing was the same every morning because the window walked along with the day.
+  With the window fixed on the plan, the mark on today is the thing that moves, and
+  the chart is legibly a chart of *this plan* rather than of the next fortnight.
+  `ChartWindowTest` pins that — the window is the same on day 10 and day 100, today
+  is inside it on every day of the plan, and a lapsed plan still keeps today in
+  view. The widget sparklines always drew the whole plan (they cannot be panned) and
+  now carry the same coloured today line, because the two are meant to be one
+  drawing.
 - A type size is judged in dp, never in the pixels it was computed from. The ring's
   caption gate read `captionPaint.textSize >= 7f` against a size derived from the
   bitmap's pixel width, so the threshold moved with the screen — kept at 3x where it
@@ -165,7 +318,11 @@ wrong.
   calendar fills in below them — and takes the first itself when no landing is in
   view, which is every 7d, 30d and 90d window and every undated plan. A row with no
   room left below the axis is not offered at all: the strip is a fixed share of the
-  plot, the figures in it are sp, and a Canvas does not clip.
+  plot, the figures in it are sp, and a Canvas does not clip. A day is named once,
+  on both charts: the trend can land on the target date, and the calendar can fall
+  on a landing, and each printed the same date twice in two colours, one row under
+  the other. The trend's landing goes first and is the label kept, because it
+  carries the dot that would otherwise sit on the axis unexplained.
 - Widgets is reached two ways and they are not the same navigation. From the Settings
   row it is a drill-down (`navigateSingle`), so back returns to Settings. From an
   intent — a widget's own tap, the paywall — it is a bar-carrying screen arriving
@@ -183,12 +340,84 @@ wrong.
   whole period can be pushed out for ever on a phone that is picked up often.
   Renaming a worker is not enough to retire it — unique work is addressed by name,
   so `HealthSyncWorker.enable` also cancels `daily-health-sync` by name.
+- "Already logged today" is a claim about the *user*, not about the database. Sync
+  fills gaps with whatever Health Connect holds — a scale reading from this
+  morning, or another app writing out a profile weight it has been carrying for
+  weeks — and the reminder syncs before it posts, so any entry for today used to
+  make the card say the weight had been provided on a morning when it had not.
+  `Format.loggedByHandToday` is the rule: only a MANUAL entry is the user's own
+  answer. A synced one is attributed ("Health Connect has 79.2 kg for today") and
+  keeps the inline Log field, so the real number can go in over it. The in-app
+  preview reads the same function, or the two drift.
+- A plan is not started until today has a weight. §3 pins startDate and startKg at
+  creation, so the whole plan line hangs off what the user weighs that day; from a
+  reading taken last week the line is drawn through a number that is no longer true
+  and day one can already be behind. `PlanMath.startWeightNeed` is the gate and
+  `Overlay.StartPlan` carries the draft to the dialog that answers it. A synced
+  weight is CONFIRM_SYNCED, not READY, for the same reason the reminder does not
+  claim it. `AppViewModel.startPlan` writes the confirmed weight as today's entry
+  *and* as the plan's origin, so the two cannot disagree; `savePlan` remains the
+  edit path and leaves a running plan's origin alone.
+- A finished plan is not a plan to edit. Both endings — the trophy and the missed
+  deadline — route to `Routes.PLAN_RESTART`, which is the same screen with
+  `restart = true`: the old plan supplies the goal to aim at again, and everything
+  else begins today. Reopening the plain editor instead kept the old pinned origin,
+  so the next plan's line started at a weight two months old and was behind on its
+  first day. The route is an optional argument (`planEdit?restart={restart}`) so
+  `Routes.PLAN_EDIT` still names the same destination — but `currentRoute` is then
+  the *pattern*, so never compare it to `PLAN_EDIT`.
+- An ending screen is a takeover, not a layer: Home is still composed underneath it
+  and still hit-testable. `MissedScreen` and `SuccessScreen` therefore consume
+  touches on their root. Without it a tap that missed a button reached whatever was
+  behind — and since a lapsed plan puts the same offer on a card down there, that
+  included a second copy of the screen's own button.
+- Every database migration is replayed in `MigrationTest` against a database the
+  older schema really wrote, and the rows are read back. Room validates the
+  resulting schema itself; what it cannot check is whether the data survived, and
+  this database holds a diet's whole history. Add a migration to
+  `AppDatabase.MIGRATIONS` — the list `get()` applies and the test walks — or it is
+  a migration nothing tests.
 - Whether a phone can read health data in the background is asked of Health
   Connect (`HealthConnectFeatures.getFeatureStatus`), never inferred from
   `SDK_INT`. The feature ships in the Health Connect module, not the platform: its
   version map puts it at API 34 with U extension 13, so an Android 14 phone with an
   updated module has it. The SDK check survives only as `backgroundReadLikely`, the
   guess used for the frame before the real answer arrives.
+- An overlay is dismissed on the write it was for, not after everything that
+  follows it. `saveWeight` used to write to Health Connect and redraw every widget
+  before closing the log sheet, so a tap on Save left the keypad standing, number
+  typed, for as long as Glance took — long enough to read as a tap that had not
+  landed, and long enough for two of the fifteen-day scenario's photographs to
+  catch it. Editing, deleting and starting a plan follow the same order. The toast
+  is the one thing that still waits, because it says the widgets are updated.
+- A widget is pinned by the launcher's dialog, and the dialog takes a moment. The
+  E2E placement helper polled for its button by label with the gallery's own "Add
+  to home screen" among the candidates, and until the dialog was up that button
+  was still on screen underneath and matched first — so the launcher was asked
+  twice, and a second ring sat beside the first through the rest of
+  `temporal-widgets`. In one run the copy kept the colour it was pinned with, and
+  the pixel count read it as a widget that had not noticed the day.
+  `tapSystemButton` now skips anything drawn by this package.
+- The margin within `BEHIND_THRESHOLD_KG` of the line, on either side, is not a
+  verdict. It prints as 0.0, and every sentence built around it — the reminder's
+  "You're 0.0 kg behind plan.", the home card's "0.0 kg behind" in green — was the
+  wrong word over a number that says nothing; a well-run fortnight read that way
+  ten mornings out of fourteen. `PlanStats.onPlan` is the rule and every surface
+  prints "on plan" from it. A finished plan's note is the other copy that has to
+  follow the ending: "edit the plan" on a missed plan is exactly the path the
+  new-plan card replaces, and a reached plan is not compared to a pace it beat.
+  The Plan screen's header action follows it too — "New plan" on a finished
+  plan, into the restart flow, never the plain editor — its rates read "—" on a
+  reached plan, and its note carries the out-of-reach caveat when the catch-up
+  rate has run away, because that screen prints the rate as a weight only and
+  had no way to say what the home screen's energy line says.
+- Google Password Manager's save-password sheet is a GMS window that outlives the
+  app: after the sign-up scenario it stayed on screen into the next one, where a
+  back press dismissed the sheet instead of leaving the Account screen, and the
+  backup scenario failed only when it ran after sign-up. `e2e/run.py` switches the
+  emulator's autofill service off at the start of every run. When a scenario
+  fails on a tap that "has no node", `device.dumpWindowHierarchy` before the tap
+  says whose window is really on top.
 
 ## Testing on a device
 

@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8"><title>44 dp or 48</title>
+<style>
+ body { font: 14px/1.6 system-ui, sans-serif; margin: 24px; color: #121212; }
+ h1 { font-size: 20px; margin: 0 0 6px; }
+ p { color: #6b6b6b; max-width: 62em; }
+ table { border-collapse: collapse; margin-top: 18px; }
+ th, td { border: 1px solid #e4e4e4; padding: 8px; vertical-align: top; }
+ th.screen { position: sticky; left: 0; background: #fafafa; white-space: nowrap; text-align: left; }
+ img { display: block; width: 380px; height: auto; border-radius: 6px; }
+</style>
+<h1>44&nbsp;dp or 48</h1>
+<p>Section 12 of the specification asks for 44&nbsp;dp touch targets, and the app is
+built to it. Google's Accessibility Test Framework asks for Material's 48, and
+finds fourteen controls between 44 and 46&nbsp;dp — the range chips, the Plan
+header's action, the History rows, the Settings segments, the steppers and the
+switches. WCAG 2.1's enhanced criterion 2.5.5 asks for 44; its AA criterion 2.5.8
+asks for 24. So nothing is failing a legal threshold; what is open is whether this
+app would rather follow the platform.</p>
+<p>Both columns are the same build at the same text size, with
+<code>WtDimens.touchTarget</code> the only difference. Left is what ships. If the
+right is preferred it is a one-line change, and
+<code>AccessibilityChecksTest</code>'s single suppression can be deleted with it.
+Generated once by hand; the left column is reproducible with
+<code>python e2e/text_scale.py 1.0</code>.</p>
+<table><tr><th class=screen>screen</th><th>44&nbsp;dp (ships)</th><th>48&nbsp;dp (Material)</th></tr>
+<tr><th class=screen>home</th><td><img src='44dp/01-home.png' loading=lazy></td><td><img src='48dp/01-home.png' loading=lazy></td></tr><tr><th class=screen>history</th><td><img src='44dp/02-history.png' loading=lazy></td><td><img src='48dp/02-history.png' loading=lazy></td></tr><tr><th class=screen>plan</th><td><img src='44dp/03-plan.png' loading=lazy></td><td><img src='48dp/03-plan.png' loading=lazy></td></tr><tr><th class=screen>settings</th><td><img src='44dp/04-settings.png' loading=lazy></td><td><img src='48dp/04-settings.png' loading=lazy></td></tr><tr><th class=screen>reminder</th><td><img src='44dp/05-reminder.png' loading=lazy></td><td><img src='48dp/05-reminder.png' loading=lazy></td></tr><tr><th class=screen>account</th><td><img src='44dp/06-account.png' loading=lazy></td><td><img src='48dp/06-account.png' loading=lazy></td></tr><tr><th class=screen>widget-gallery</th><td><img src='44dp/07-widget-gallery.png' loading=lazy></td><td><img src='48dp/07-widget-gallery.png' loading=lazy></td></tr><tr><th class=screen>plan-editor</th><td><img src='44dp/08-plan-editor.png' loading=lazy></td><td><img src='48dp/08-plan-editor.png' loading=lazy></td></tr><tr><th class=screen>log-sheet</th><td><img src='44dp/09-log-sheet.png' loading=lazy></td><td><img src='48dp/09-log-sheet.png' loading=lazy></td></tr><tr><th class=screen>missed</th><td><img src='44dp/10-missed.png' loading=lazy></td><td><img src='48dp/10-missed.png' loading=lazy></td></tr><tr><th class=screen>onboarding</th><td><img src='44dp/11-onboarding.png' loading=lazy></td><td><img src='48dp/11-onboarding.png' loading=lazy></td></tr>
+</table>
