@@ -173,4 +173,61 @@ class ChartScaleTest {
         assertTrue(ticks.size in 1..4)
         assertTrue(ticks.all { it.dayOfMonth == 1 && it.monthValue == 1 })
     }
+
+    // ---- how far a chart reaches for the trend's landing ---------------------
+
+    /** Nothing to reach for: no projection, or one that lands inside the plan. */
+    @Test
+    fun `a landing within the plan does not move the frame`() {
+        assertEquals(152, ChartScale.framedEnd(152, null))
+        assertEquals(152, ChartScale.framedEnd(152, 140))
+        assertEquals(152, ChartScale.framedEnd(152, 152))
+    }
+
+    /** Up to three weeks past it the frame follows the landing, day for day. */
+    @Test
+    fun `a landing within three weeks is framed`() {
+        assertEquals(153, ChartScale.framedEnd(152, 153))
+        assertEquals(166, ChartScale.framedEnd(152, 166))
+        assertEquals(173, ChartScale.framedEnd(152, 152 + ChartScale.PROJECTION_LEAD_DAYS))
+    }
+
+    /**
+     * One day further and the frame stays on the plan: a projection that far out is
+     * the plan card's warning rather than a date to read off an axis, and reaching
+     * for it would squash the plan into the left of the plot.
+     */
+    @Test
+    fun `a landing beyond three weeks is not`() {
+        assertEquals(152, ChartScale.framedEnd(152, 152 + ChartScale.PROJECTION_LEAD_DAYS + 1))
+        assertEquals(152, ChartScale.framedEnd(152, 400))
+    }
+
+    /**
+     * And a short plan gets a shorter reach: never further past its end than the
+     * plan is long, so whatever the projection says, the plan fills at least half
+     * of the picture. A three-week plan projected to land in December was the whole
+     * reason the widget needed a cap at all.
+     */
+    @Test
+    fun `a short plan reaches no further than its own length`() {
+        assertEquals(28, ChartScale.framedEnd(14, 28))
+        assertEquals(14, ChartScale.framedEnd(14, 29))
+        assertEquals(7, ChartScale.framedEnd(7, 30))
+        for (planEnd in 1..200) {
+            for (finish in planEnd..(planEnd + 400)) {
+                val end = ChartScale.framedEnd(planEnd, finish)
+                assertTrue(
+                    "plan $planEnd, landing $finish framed to $end",
+                    end == planEnd || end <= 2 * planEnd,
+                )
+            }
+        }
+    }
+
+    /** A plan that has not started has nothing to be half of. */
+    @Test
+    fun `a zero-length plan does not reach at all`() {
+        assertEquals(0, ChartScale.framedEnd(0, 12))
+    }
 }

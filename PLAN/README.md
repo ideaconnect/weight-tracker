@@ -16,7 +16,7 @@ work through. Ordered by how much a real user is likely to notice.
 | 07 | [A locked widget still shows something](07-locked-widget-degradation.md) | small | a blank 4x4 after the entitlement lapses |
 | 08 | [One word for the pace](08-unify-pace-wording.md) | trivial | three labels for one date |
 | 09 | [Audit History](09-history-audit.md) | medium | never photographed, and it holds the tombstone rule |
-| 10 | [The widget window and the app window](10-widget-window-vs-app-window.md) | decision | the launcher names a landing the app does not |
+| 10 | [The widget window and the app window](10-widget-window-vs-app-window.md) | decision | done — one rule frames the landing on both |
 | 11 | [The chart announces its verdict](11-chart-accessibility-verdict.md) | small | screen readers get the window but not the colour |
 
 ## Working a ticket

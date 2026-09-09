@@ -1,6 +1,6 @@
 # 10 · The widget window and the app window
 
-**Status:** open · **Effort:** decision, then small · **Priority:** low
+**Status:** done (2026-09-09) · **Effort:** decision, then small · **Priority:** low
 
 ## What was seen
 
@@ -37,21 +37,67 @@ same drawing.
 Recommended: 1, with the cap, so both charts name the landing whenever it is
 near enough to be a plan rather than a warning.
 
+## Decision
+
+Option 1, with the cap, as recommended — and the cap is one function both
+surfaces ask, `ChartScale.framedEnd`, because the acceptance criterion is
+agreement and two rules that happen to agree today will not tomorrow.
+
+Three weeks is the cap, and it needed a second half the ticket did not
+anticipate. On the §5 example three weeks is 14% of the plan; on the failing
+fortnight's thirteen-day plan it is 160%, and framing a landing that far out
+would draw the plan as a stub in the left of the plot — which is the very fault
+the widget half of this ticket exists to fix. So the reach is also never further
+past the plan's end than the plan is long, which keeps the plan at half the
+picture or better whatever the projection says. On a plan of any real length the
+three weeks is what binds; on a short one its own length is.
+
+The frame therefore does follow the landing day by day while it is in reach, and
+snaps back to the plan on the morning the landing goes out of reach. That is the
+right edge only. The left edge is still the plan's first day, which is what
+`planWindow` was rewritten for and what makes today's marker the thing that
+moves, so `ChartWindowTest`'s "the window does not move while the plan runs"
+still holds for a plan whose projection is not framed.
+
 ## Tasks
 
-- [ ] Decide, and write the rule into CLAUDE.md's chart section either way.
-- [ ] If 1: change `planWindow` to include `finishDay` when it is within the
-      cap; `ChartWindowTest` gets cases for a landing inside and outside the
-      cap and for a lapsed plan; the fortnight's day-8 to day-12 charts should
-      then show the blue landing.
-- [ ] If 1: apply the same cap in `WidgetPainter` so a projection years out
-      does not squash the widget's plot (a ten-year projection is already
-      hidden by `PlanMath`, but a six-month one is not).
-- [ ] Run `chart-frames-the-plan`, `chart-gestures`, `fifteen-days-missed`,
-      `widget-charts`, `e2e/widget_sizing.py`.
-- [ ] CHANGELOG.
+- [x] Decided, and written into CLAUDE.md's chart section beside the
+      `planWindow` paragraph it amends.
+- [x] `planWindow` and `chartBounds` both take the landing — the bounds too, or
+      a framed landing would be clamped straight back off the edge, since the
+      bounds are the pan limits the window is clamped into. `ChartWindowTest`
+      has cases for a landing inside the cap, one past it, a short plan that
+      cannot afford three weeks, a lapsed plan whose reach is measured from
+      today, the bounds holding every framed landing, and the day chips being
+      unmoved by any of it. `ChartScaleTest` pins the rule itself.
+- [x] The same rule in `WidgetPainter.xMaxDays`, which had no cap at all. Its
+      projection line is now clamped to the frame the way the home chart's is,
+      so a landing out of reach runs off the edge at the slope it really has
+      rather than into the padding.
+- [x] `LandingFrameTest` is the acceptance criterion as a test: it walks a plan
+      morning by morning and asserts the two surfaces frame the landing or drop
+      it together — on the §5 example for 200 days, and on the failing
+      fortnight day by day including the morning after the deadline.
+- [x] Ran `chart-frames-the-plan`, `chart-gestures`, `widget-charts`,
+      `fifteen-days-missed`, `e2e/widget_sizing.py`, the unit suite and
+      `assembleRelease`; then the whole E2E suite.
+
+## Found while doing it
+
+- `WidgetPainter` could not be read from a plain JVM test: `mediumFace` called
+  `Typeface.create` in the object's initialiser, which returns null against the
+  stubbed `android.jar` and took the whole object down with it. It is `by lazy`
+  now, as `mono` already was and for the same reason — nothing here should ask
+  the platform for a face until something draws with it — which is what lets
+  `LandingFrameTest` compare the two windows in a unit test rather than on a
+  device.
+- The `mono` doc block had drifted onto `xMaxDays`, so the function documenting
+  the window was headed by a paragraph about a font. Put back.
 
 ## Acceptance
 
 - On any morning, the home chart and the launcher widget either both name
-  the trend's landing or both let it run off the edge.
+  the trend's landing or both let it run off the edge. *Met: pinned in
+  `LandingFrameTest` over a 200-day walk and the failing fortnight, and
+  photographed on the fortnight's day 10, day 13 and day 14, where the two now
+  print 07-21, 07-25 and 07-26 together.*

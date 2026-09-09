@@ -164,24 +164,33 @@ object WidgetPainter {
     class Axes(val unit: WeightUnit, val textSp: Float, val typeface: Typeface)
 
     /**
+     * The last day the sparkline draws: the plan's span, or today, whichever is
+     * further out, reaching on to the trend's landing while [ChartScale.framedEnd]
+     * holds that near enough to be compared with the target date. A widget cannot be
+     * panned, so its window has to hold everything it means to show — but it used to
+     * hold the landing whatever the distance, and a projection half a year past a
+     * three-week plan drew the plan as a stub in the left of the cell. It is also the
+     * rule the home chart's own window asks for, so the launcher and the app name that
+     * landing on the same mornings and let it run off the edge on the same mornings.
+     *
+     * Shared with the composable that describes the picture aloud, so the words and
+     * the drawing cannot disagree.
+     */
+    fun xMaxDays(stats: PlanStats): Int {
+        val span = max(1, stats.spanDays)
+        val lastDay = max(stats.daysSinceStart, 0)
+        val finishDay = stats.projectedFinish
+            ?.takeIf { stats.dated }
+            ?.let { PlanMath.dayIndex(stats.startDate, it) }
+        return ChartScale.framedEnd(max(span, lastDay), finishDay)
+    }
+
+    /**
      * §12's Roboto Mono, the face the home screen's chart sets its figures in. The
      * widget used Typeface.MONOSPACE, which is whatever the platform calls monospace
      * and is not that font — the single biggest reason the two charts did not look
      * like each other. Cached because a widget redraw should not read a font file.
      */
-    /**
-     * The last day the sparkline draws: the plan's span, or today, or the trend's
-     * landing, whichever is furthest out. A widget cannot be panned, so its window
-     * has to hold everything it means to show. Shared with the composable that
-     * describes the picture aloud, so the words and the drawing cannot disagree.
-     */
-    fun xMaxDays(stats: PlanStats): Int {
-        val span = max(1, stats.spanDays)
-        val lastDay = max(stats.daysSinceStart, 0)
-        val finishDay = stats.projectedFinish?.let { PlanMath.dayIndex(stats.startDate, it) } ?: 0
-        return max(max(span, lastDay), finishDay)
-    }
-
     @Volatile
     private var mono: Typeface? = null
 
@@ -212,8 +221,13 @@ object WidgetPainter {
         return paint.measureText(text) / metrics.density
     }
 
-    /** Glance's [androidx.glance.text.FontWeight.Medium] is the system's sans-serif-medium. */
-    private val mediumFace: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    /**
+     * Glance's [androidx.glance.text.FontWeight.Medium] is the system's
+     * sans-serif-medium. Resolved on first use, as [mono] is: nothing in this object
+     * should ask the platform for a face until something actually draws with it, and
+     * the arithmetic here — [xMaxDays] above — is then readable off a plain JVM.
+     */
+    private val mediumFace: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
 
     /**
      * The 4x2 and 4x4 sparklines: the same layers as the home screen's chart, in the
@@ -481,12 +495,17 @@ object WidgetPainter {
         }
 
         // §13's projection, in blue: never the status colour, and never mistakable for
-        // the grey plan line it exists to be compared with.
+        // the grey plan line it exists to be compared with. Clamped to the right edge,
+        // as on the home screen: a landing too far out to be framed is one the dotted
+        // line runs off the edge towards, at the slope it really has.
         val last = plotted.lastOrNull()
         if (stats.dated && finishDay > 0 && last != null) {
             val from = PlanMath.dayIndex(plan.startDate, last.date).toFloat()
+            val xEnd = min(finishDay.toFloat(), xMax)
+            val f = if (finishDay > from) ((xEnd - from) / (finishDay - from)).coerceIn(0f, 1f) else 1f
+            val yEnd = stats.currentKg + (plan.targetKg - stats.currentKg) * f
             canvas.drawLine(
-                x(from), y(stats.currentKg), x(finishDay.toFloat()), y(plan.targetKg),
+                x(from), y(stats.currentKg), x(xEnd), y(yEnd),
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 1.6f * density

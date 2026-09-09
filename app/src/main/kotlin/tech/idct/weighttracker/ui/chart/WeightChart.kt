@@ -142,10 +142,19 @@ fun WeightChart(
     val dated = plan.mode != PlanMode.NO_DEADLINE
     val span = stats.spanDays
 
-    val bounds = remember(span, firstDay, lastDay) { chartBounds(span, firstDay, lastDay) }
+    // The trend's landing, where the plan has a date to compare it with. It is the
+    // frame's business and not only the label's: a window stopping at the target date
+    // drew the dotted line off its own right edge, unnamed, on the very mornings the
+    // launcher's sparkline was printing the date.
+    val finishDay = if (dated) {
+        stats.projectedFinish?.let { PlanMath.dayIndex(startDate, it) }
+    } else null
+    val bounds = remember(span, firstDay, lastDay, finishDay) {
+        chartBounds(span, firstDay, lastDay, finishDay)
+    }
     val lastEntryDay = lastReading ?: todayIndex
-    val presetWin = remember(range, bounds, span, todayIndex, lastEntryDay) {
-        defaultWindow(range, bounds, span, todayIndex, lastEntryDay)
+    val presetWin = remember(range, bounds, span, todayIndex, lastEntryDay, finishDay) {
+        defaultWindow(range, bounds, span, todayIndex, lastEntryDay, finishDay)
     }
     val win = remember(presetWin, custom, bounds) { custom?.let { clampWindow(it, bounds) } ?: presetWin }
     val zoom = presetWin.width / win.width
@@ -399,10 +408,10 @@ fun WeightChart(
                     //    Clamped to the right edge.
                     val finish = stats.projectedFinish
                     if (dated && finish != null) {
-                        val finishDay = PlanMath.dayIndex(startDate, finish).toFloat()
-                        val xEnd = min(finishDay, win.x1)
-                        val f = if (finishDay > lastDay) {
-                            ((xEnd - lastDay) / (finishDay - lastDay)).coerceIn(0f, 1f)
+                        val landing = PlanMath.dayIndex(startDate, finish).toFloat()
+                        val xEnd = min(landing, win.x1)
+                        val f = if (landing > lastDay) {
+                            ((xEnd - lastDay) / (landing - lastDay)).coerceIn(0f, 1f)
                         } else 1f
                         val yEnd = stats.currentKg + (plan.targetKg - stats.currentKg) * f
                         val trendFrom = entryDays.lastOrNull()?.first?.toFloat() ?: lastDay.toFloat()
@@ -586,9 +595,9 @@ fun WeightChart(
                     // the dot that would otherwise sit on the axis unexplained, while
                     // the ring already says where the goal is.
                     stats.projectedFinish?.let { finish ->
-                        val finishDay = PlanMath.dayIndex(startDate, finish).toFloat()
-                        if (finishDay in win.x0..win.x1) {
-                            placeDate(finishDay, finish.format(Format.monthDay), colors.trend, 0..1, true)
+                        val landing = PlanMath.dayIndex(startDate, finish).toFloat()
+                        if (landing in win.x0..win.x1) {
+                            placeDate(landing, finish.format(Format.monthDay), colors.trend, 0..1, true)
                         }
                     }
                     if (span > 0 && span.toFloat() in win.x0..win.x1) {
@@ -787,10 +796,15 @@ private fun Modifier.offsetPx(x: Float, y: Float) =
 /**
  * How far the window may ever be panned or zoomed out: from a little before the
  * plan (or the oldest entry, when there is history from before it) to a little
- * after the target date, or after the newest entry when the plan has no date.
+ * after the target date, or after the newest entry when the plan has no date. Never
+ * short of what the window itself shows, or a framed landing would be clamped back
+ * off the edge the moment it was reached for.
  */
-internal fun chartBounds(span: Int, firstDay: Int, lastDay: Int): Win =
-    Win(min(-2f, firstDay - 2f), max(span, lastDay + 4) + 6f)
+internal fun chartBounds(span: Int, firstDay: Int, lastDay: Int, finishDay: Int? = null): Win =
+    Win(
+        min(-2f, firstDay - 2f),
+        max(max(span, lastDay + 4), ChartScale.framedEnd(max(span, lastDay), finishDay)) + 6f,
+    )
 
 /**
  * The window a range chip shows: the whole plan, or the last N days up to today
@@ -803,8 +817,9 @@ internal fun defaultWindow(
     span: Int,
     todayIndex: Int,
     lastEntryDay: Int = todayIndex,
+    finishDay: Int? = null,
 ): Win {
-    val days = range.days ?: return planWindow(bounds, span, todayIndex, lastEntryDay)
+    val days = range.days ?: return planWindow(bounds, span, todayIndex, lastEntryDay, finishDay)
     val lead = max(1f, (days * 0.12f).roundToInt().toFloat())
     val x1 = min(bounds.x1, todayIndex + lead)
     val x0 = max(bounds.x0, x1 - days)
@@ -824,15 +839,26 @@ internal fun defaultWindow(
  * a chart that visibly advances and answers "where am I in this" as well.
  *
  * The right edge follows whichever runs latest: the target date, today, or the last
- * reading — a plan whose deadline has gone by still shows where it got to. Undated
- * plans have no finish to reach, so they keep the bounds' own right edge, which is
- * what the goal marker hangs off.
+ * reading — a plan whose deadline has gone by still shows where it got to — and
+ * reaches on to the trend's landing while [ChartScale.framedEnd] holds that near
+ * enough to be compared with the target date. The widget sparkline asks the same
+ * function, so the launcher and the app name that landing on the same mornings and
+ * let it run off the edge on the same mornings. Undated plans have no finish to
+ * reach, so they keep the bounds' own right edge, which is what the goal marker
+ * hangs off.
  *
  * Nothing is thrown away: [chartBounds] still reaches back past the plan's first day,
  * so a pan or a pinch-out walks into whatever history came before it.
  */
-private fun planWindow(bounds: Win, span: Int, todayIndex: Int, lastEntryDay: Int): Win {
-    val end = max(span, max(todayIndex, lastEntryDay)) + 4f
+private fun planWindow(
+    bounds: Win,
+    span: Int,
+    todayIndex: Int,
+    lastEntryDay: Int,
+    finishDay: Int?,
+): Win {
+    val planEnd = max(span, max(todayIndex, lastEntryDay))
+    val end = ChartScale.framedEnd(planEnd, finishDay) + 4f
     val x1 = if (span > 0) min(bounds.x1, end) else bounds.x1
     return clampWindow(Win(-2f, x1), bounds)
 }

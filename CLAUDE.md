@@ -308,6 +308,24 @@ wrong.
   view. The widget sparklines always drew the whole plan (they cannot be panned) and
   now carry the same coloured today line, because the two are meant to be one
   drawing.
+- How far past the plan either drawing reaches for the trend's landing is one rule,
+  `ChartScale.framedEnd`, and it has to be, or the two disagree about the same
+  morning. They did: a widget cannot be panned, so it stretched its window to
+  whatever day the projection landed on, while the home chart framed the plan and
+  let the dotted line run off its right edge — the launcher named 07-21 as the
+  finish on a morning the app named no date at all. Neither rule was right alone. A
+  landing a few days past the target is the answer to "will I make it" and belongs
+  on both; a landing months out is a warning the plan card already gives in words,
+  and reaching for it squashes the plan into the left of the plot. So a chart
+  reaches to the landing while it is within three weeks of the plan's end and never
+  further past that end than the plan is long — the plan keeps at least half the
+  picture — and past that both stay on the plan and let the trend run off the edge.
+  `LandingFrameTest` walks a plan morning by morning and asserts the two surfaces
+  frame it or drop it together, which is the property; `ChartScaleTest` pins the
+  rule itself. The frame therefore does follow the landing day by day while it is
+  in reach, and snaps back to the plan on the morning it goes out of reach: that is
+  the right edge only, and the left edge is still the plan's first day, which is
+  what makes today's marker the thing that moves.
 - A type size is judged in dp, never in the pixels it was computed from. The ring's
   caption gate read `captionPaint.textSize >= 7f` against a size derived from the
   bitmap's pixel width, so the threshold moved with the screen — kept at 3x where it

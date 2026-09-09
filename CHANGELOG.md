@@ -733,6 +733,18 @@ Five things asked for after living with the app on a phone.
   with the shade photographed on days 1, 3, 5, 10 and the last; the 4x4 widget
   sits under the 4x2 on the launcher; and the Plan screen is photographed on days
   5 and 10 and at both endings.
+- **The launcher and the app name the trend's landing on the same mornings.**
+  The widget sparkline cannot be panned, so it stretched its window to whatever
+  day the projection lands on; the home chart framed the plan and let the dotted
+  line run off its right edge. On the failing fortnight the 4x2 printed 07-21 as
+  the finish on a morning the app printed no date at all. Both now ask
+  `ChartScale.framedEnd`: a chart reaches past the plan to the landing while that
+  is within three weeks of the plan's end and no further past it than the plan is
+  long, so the plan always keeps at least half the picture. A projection beyond
+  that is the plan card's warning rather than a date to read off an axis, and the
+  trend runs off the edge — on both. It also caps the widget, which had no cap at
+  all: a three-week plan projecting six months out drew the plan as a stub in the
+  left of the cell.
 
 ### Known gaps
 
