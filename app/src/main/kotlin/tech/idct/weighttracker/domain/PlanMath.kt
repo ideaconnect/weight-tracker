@@ -48,6 +48,27 @@ data class PlanStats(
     val targetDatePassed: Boolean,
     /** The logged weight has crossed the target, in the plan's own direction. */
     val reached: Boolean,
+
+    /**
+     * Where the reader stands against the goal itself: positive is over it, on the
+     * wrong side, negative is under it with room to spare.
+     *
+     * Meaningful only once [reached] — before that the number to watch is the
+     * margin from the plan line, which is what [aheadKg] carries. Afterwards it is
+     * the other way round: the journey is over and what is left is a level to hold.
+     */
+    val overGoalKg: Float,
+
+    /**
+     * The day the goal was first met, or null on a plan that never has been.
+     *
+     * The *first* crossing, not the latest, so a fortnight of holding is not
+     * restarted by one good morning in the middle of it.
+     */
+    val reachedOn: LocalDate?,
+
+    /** The day everything here was computed against. [heldDays] counts from it. */
+    val todayDate: LocalDate,
     /**
      * The deadline has gone by and the target was not reached: the plan is over,
      * the other way. Nothing is left for the daily rate to ask for, so the app says
@@ -130,6 +151,47 @@ data class PlanStats(
 
     /** How hard this plan asks somebody to work. See [PlanPace]. */
     val pace: PlanPace get() = PlanMath.pace(planKcalRounded)
+
+    // ---- after the goal ----------------------------------------------------
+    //
+    // A plan does not end when it is reached; it becomes a plan to hold. The app
+    // used to keep the finished one on screen unchanged — "0.0 kg to go · 100%",
+    // "Goal reached", and a projected finish of the day it happened, for ever —
+    // so a week later it was still reporting a race that was over.
+
+    /**
+     * The level to show as today's, which is the goal itself once it is reached.
+     *
+     * [planKgToday] is a point on a line drawn to somewhere the reader has already
+     * arrived: reach 75.0 on day 57 of a 152-day plan and the line still says 79.6
+     * that morning, which is not a number anybody is being asked to hit.
+     */
+    val todaysLevelKg: Float get() = if (reached) targetKg else planKgToday
+
+    /**
+     * Within the same threshold of the goal that [onPlan] allows around the plan
+     * line, on either side. Neither over nor under is a verdict at 0.0 kg.
+     */
+    val holdingSteady: Boolean get() = reached && abs(overGoalKg) <= PlanMath.BEHIND_THRESHOLD_KG
+
+    /** Back over the goal by enough to say so. The amber case; see [behind]. */
+    val overGoal: Boolean get() = reached && overGoalKg > PlanMath.BEHIND_THRESHOLD_KG
+
+    /** Under the goal by enough to say so. Further progress, and green. */
+    val underGoal: Boolean get() = reached && overGoalKg < -PlanMath.BEHIND_THRESHOLD_KG
+
+    /**
+     * How long the goal has been held, in days since it was first met.
+     *
+     * Not "held well" — the reader may be over it today — just how long ago the
+     * plan stopped being a journey. [PlanMath.HOLD_BEFORE_NEW_GOAL_DAYS] is where
+     * the app takes that as long enough to offer a new one.
+     */
+    val heldDays: Int get() = reachedOn?.let { PlanMath.dayIndex(it, todayDate) } ?: 0
+
+    /** Long enough that a new goal is worth offering rather than waiting to be asked for. */
+    val readyForANewGoal: Boolean
+        get() = reached && heldDays >= PlanMath.HOLD_BEFORE_NEW_GOAL_DAYS
 }
 
 /**
@@ -197,6 +259,17 @@ object PlanMath {
      * worked example is about 370 kcal a day and sits well under it.
      */
     const val STEEP_KCAL = 1000
+
+    /**
+     * How long a reached goal is held before the app offers a new one.
+     *
+     * A fortnight. Long enough that it is not asked of somebody still enjoying
+     * having got there, short enough that a plan does not sit finished for months
+     * with nothing to do about it. The offer is an offer — the plan goes on being
+     * held either way, and §12's rule that the app never nags applies to how often
+     * it is made as much as to how it is worded.
+     */
+    const val HOLD_BEFORE_NEW_GOAL_DAYS = 14
 
     fun dayIndex(startDate: LocalDate, date: LocalDate): Int =
         ChronoUnit.DAYS.between(startDate, date).toInt()
@@ -290,7 +363,35 @@ object PlanMath {
         // behind by one day's worth for every day the plan has existed.
         val scheduleStarted = dated && daysSince > 0 && counted.isNotEmpty()
         val aheadKg = if (scheduleStarted) (planToday - currentKg) * direction else 0f
-        val behind = scheduleStarted && aheadKg < -BEHIND_THRESHOLD_KG
+
+        // Reaching a goal is something that HAPPENED, not a state a heavy morning
+        // can undo. It used to be read off the current weight alone, so logging
+        // 75.4 the day after touching 75.0 took the plan back to "behind plan" —
+        // and, past the target date, all the way to `missed`, turning "You did it"
+        // into "Time is up" over 400 grams. The history is what settles it.
+        val reached = counted.any { (it.kg - plan.targetKg) * direction <= 1e-4f }
+
+        // Where the reader stands against the goal itself: positive is over it, on
+        // the wrong side, and negative is under it with room to spare. It is the
+        // number a plan has left once it has been reached, and the only one — the
+        // margin from the plan line belongs to a journey already finished.
+        val overGoalKg = (currentKg - plan.targetKg) * direction
+
+        // The day the goal was first met, which is what "held for a fortnight" counts
+        // from. The first crossing and not the latest one: a week of holding is not
+        // restarted by a good morning in the middle of it.
+        val reachedOn = counted.firstOrNull { (it.kg - plan.targetKg) * direction <= 1e-4f }?.date
+
+        // §6's amber, and on a reached plan it is the margin over the goal that
+        // decides it rather than the margin from a plan line the reader has already
+        // left behind. The threshold is the same one, deliberately: one rule governs
+        // the colour everywhere, so a bounce that reads as "over" reads as amber for
+        // exactly the reason it reads as "behind" on a plan still running.
+        val behind = if (reached) {
+            overGoalKg > BEHIND_THRESHOLD_KG
+        } else {
+            scheduleStarted && aheadKg < -BEHIND_THRESHOLD_KG
+        }
 
         val lostKg = (plan.startKg - currentKg) * direction
         val leftKg = max(0f, (currentKg - plan.targetKg) * direction)
@@ -303,7 +404,10 @@ object PlanMath {
         val planRatePerDay = if (dated && span > 0) (plan.startKg - plan.targetKg) * direction / span else 0f
         val neededPerDay = if (dated && !targetDatePassed) leftKg / daysLeft else 0f
 
-        val trend = trendPerDay(counted, direction, since = plan.startDate)
+        // Nothing to project towards on a plan already reached: the date it would
+        // give is today, for ever, which is what PLAN/04 found on the home screen
+        // and on the 4x4's tile weeks after the trophy.
+        val trend = if (reached) 0f else trendPerDay(counted, direction, since = plan.startDate)
         val projected = if (trend > 0.001f && leftKg > 0f) {
             val daysToGo = (leftKg / trend).roundToLong()
             // A projection more than ten years out is not information, it is noise.
@@ -315,9 +419,15 @@ object PlanMath {
         }
 
         val denom = (plan.startKg - plan.targetKg) * direction
-        val progress = if (denom <= 0.05f) 0f else min(1f, max(0f, lostKg / denom))
 
-        val reached = counted.isNotEmpty() && (currentKg - plan.targetKg) * direction <= 1e-4f
+        // A reached plan's bar is full and stays full: the journey to the goal was
+        // made. What happens afterwards is a margin above or below that goal, which
+        // is a weight rather than a percentage, and [overGoalKg] carries it.
+        val progress = when {
+            reached -> 1f
+            denom <= 0.05f -> 0f
+            else -> min(1f, max(0f, lostKg / denom))
+        }
 
         // "Last 7 days" has to span roughly seven days and end near today. The
         // reference was previously bounded only from above, so the newest entry older
@@ -347,6 +457,9 @@ object PlanMath {
             lostKg = lostKg,
             leftKg = leftKg,
             reached = reached,
+            overGoalKg = overGoalKg,
+            reachedOn = reachedOn,
+            todayDate = today,
             missed = targetDatePassed && !reached && counted.isNotEmpty(),
             planRatePerDay = planRatePerDay,
             neededPerDay = neededPerDay,

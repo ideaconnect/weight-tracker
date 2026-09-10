@@ -41,12 +41,26 @@ object Format {
 
     /** "−0.4 vs plan" when ahead, "+0.4 vs plan" when behind, "0.0 vs plan" on the line. */
     fun aheadChip(stats: PlanStats, unit: WeightUnit): String {
+        // A reached plan is measured against its goal, not against a line drawn to
+        // somewhere already arrived at. The sign belongs to the weight either way:
+        // "+0.4 vs goal" is 0.4 kg over it, which is the wrong side.
+        if (stats.reached) {
+            if (stats.holdingSteady) return Units.format(0f, unit) + " vs goal"
+            val sign = if (stats.overGoalKg > 0) "+" else "−"
+            return sign + Units.format(abs(stats.overGoalKg), unit) + " vs goal"
+        }
         if (stats.onPlan) return Units.format(0f, unit) + " vs plan"
         val prefix = if (stats.aheadKg >= 0) "−" else "+"
         return prefix + Units.format(abs(stats.aheadKg), unit) + " vs plan"
     }
 
     fun aheadLine(stats: PlanStats, unit: WeightUnit): String = when {
+        // Reached: the goal is a level to hold, and the only number is the margin
+        // above or below it. Checked first, because a reached plan is no longer
+        // described by its deadline or by how it is doing against the line.
+        stats.holdingSteady -> "On target"
+        stats.overGoal -> "${Units.formatWithUnit(stats.overGoalKg, unit)} over"
+        stats.underGoal -> "${Units.formatWithUnit(-stats.overGoalKg, unit)} under"
         !stats.dated -> "No deadline set"
         // Day zero: the plan is taking today's weight as its baseline.
         !stats.scheduleStarted -> "Starts from today"
@@ -75,7 +89,11 @@ object Format {
      * because a drawing shows them and its colour alone cannot.
      */
     fun planVerdict(stats: PlanStats, unit: WeightUnit): String = when {
-        stats.reached -> "goal reached"
+        stats.holdingSteady -> "goal reached, holding ${Units.formatWithUnit(stats.targetKg, unit)}"
+        stats.overGoal ->
+            "goal reached, ${Units.formatWithUnit(stats.overGoalKg, unit)} over it"
+        stats.underGoal ->
+            "goal reached, ${Units.formatWithUnit(-stats.overGoalKg, unit)} under it"
         stats.missed -> "target date passed, ${Units.formatWithUnit(stats.leftKg, unit)} to go"
         !stats.dated -> "${Units.formatWithUnit(stats.leftKg, unit)} to the goal"
         !stats.scheduleStarted -> "starting from today"
@@ -142,7 +160,7 @@ object Format {
 
     /** [rateNeeded] said aloud: the slash is read out as a slash. */
     fun spokenRateNeeded(stats: PlanStats, unit: WeightUnit): String = when {
-        stats.reached -> "goal reached"
+        stats.reached -> "holding ${Units.formatWithUnit(stats.targetKg, unit)}"
         !stats.dated -> "no daily rate, no date set"
         stats.targetDatePassed -> "target date has passed"
         else -> "${Units.format(stats.neededPerDay, unit, 2)} ${unit.label} a day needed"
@@ -190,16 +208,22 @@ object Format {
         if (stats.dated) "Plan asks ${Units.format(stats.planRatePerDay * 7f, unit, 2)} / week"
         else "Open-ended goal"
 
-    fun planHeadline(stats: PlanStats, unit: WeightUnit): String =
-        if (stats.dated) "${Units.formatWithUnit(stats.leftKg, unit)} to go"
-        else "Target ${Units.formatWithUnit(stats.targetKg, unit)}"
+    fun planHeadline(stats: PlanStats, unit: WeightUnit): String = when {
+        // Nothing is "to go" on a plan already reached, and "0.6 kg to go" beside a
+        // full bar reading 100% is two answers to the same question. The goal is the
+        // headline once it has been met; how far off it the reader is today is the
+        // line under the bar, which [rateNeeded] carries.
+        stats.reached -> "Goal ${Units.formatWithUnit(stats.targetKg, unit)}"
+        stats.dated -> "${Units.formatWithUnit(stats.leftKg, unit)} to go"
+        else -> "Target ${Units.formatWithUnit(stats.targetKg, unit)}"
+    }
 
     fun percent(stats: PlanStats): String = "${(stats.progress * 100).roundToInt()}%"
 
     fun rateNeeded(stats: PlanStats, unit: WeightUnit): String = when {
         // Before the date: a reached plan asks for nothing, and "0.00 kg / day
         // needed" — or "Target date has passed", the morning after — said so badly.
-        stats.reached -> "Goal reached"
+        stats.reached -> "Holding ${Units.formatWithUnit(stats.targetKg, unit)}"
         !stats.dated -> "No daily rate — no date set"
         stats.targetDatePassed -> "Target date has passed"
         else -> "${Units.format(stats.neededPerDay, unit, 2)} ${unit.label} / day needed"
@@ -365,7 +389,13 @@ object Format {
         if (plan != null) {
             val stats = PlanMath.stats(plan, entries, today)
             parts += when {
-                stats.reached -> "You've reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)}."
+                // §9's card follows the plan's state, and a reached plan's state is
+                // a level being held rather than a race that was won last month.
+                stats.overGoal ->
+                    "You're ${Units.formatWithUnit(stats.overGoalKg, unit)} over your goal of " +
+                        "${Units.formatWithUnit(stats.targetKg, unit)}."
+                stats.reached ->
+                    "You're holding ${Units.formatWithUnit(stats.targetKg, unit)}."
                 !stats.dated -> "${Units.formatWithUnit(stats.leftKg, unit)} to your goal."
                 !stats.scheduleStarted -> "Your plan starts from today."
                 stats.targetDatePassed ->
@@ -398,6 +428,35 @@ object Format {
     fun rejectedWeight(unit: WeightUnit): String =
         "Not saved — enter a weight ${Units.plausibleRangeLabel(unit)}."
 
+    /**
+     * The heading on the card that offers a new goal, which counts in the units a
+     * person would: weeks while they are round, days otherwise.
+     */
+    fun heldHeadline(stats: PlanStats): String {
+        val days = stats.heldDays
+        val weeks = days / 7
+        val span = when {
+            weeks >= 2 && days % 7 == 0 -> "$weeks weeks"
+            weeks >= 2 -> "over $weeks weeks"
+            else -> "$days days"
+        }
+        return "Held for $span"
+    }
+
+    /** And its sentence: where the goal stands today, then the offer. */
+    fun heldNote(stats: PlanStats, unit: WeightUnit): String {
+        val where = when {
+            stats.overGoal ->
+                "You're ${Units.formatWithUnit(stats.overGoalKg, unit)} over it today."
+            stats.underGoal ->
+                "You're ${Units.formatWithUnit(-stats.overGoalKg, unit)} under it today."
+            else -> "You're right on it today."
+        }
+        return "You reached ${Units.formatWithUnit(stats.targetKg, unit)} on " +
+            "${stats.reachedOn?.format(isoDate) ?: "your target date"}. $where " +
+            "A new goal starts from where you are now."
+    }
+
     /** The closing sentence on the Plan screen, comparing the user's pace to the plan's. */
     fun planNote(stats: PlanStats, unit: WeightUnit): String {
         if (!stats.dated) {
@@ -408,7 +467,15 @@ object Format {
         // the stale origin — and a reached plan is not to be compared to a pace it
         // has already beaten, nor told its date has passed.
         if (stats.reached) {
-            return "You've reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)}. " +
+            val held = when {
+                stats.overGoal ->
+                    "You're ${Units.formatWithUnit(stats.overGoalKg, unit)} over it today."
+                stats.underGoal ->
+                    "You're ${Units.formatWithUnit(-stats.overGoalKg, unit)} under it today."
+                else -> "You're holding it."
+            }
+            return "You reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)} " +
+                "on ${stats.reachedOn?.format(isoDate) ?: "your target"}. $held " +
                 "Set a new goal whenever you're ready."
         }
         if (stats.missed) {

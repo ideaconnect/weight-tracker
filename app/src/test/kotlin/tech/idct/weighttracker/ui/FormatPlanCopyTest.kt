@@ -79,12 +79,13 @@ class FormatPlanCopyTest {
     }
 
     @Test
-    fun `a reached plan says so instead of asking for nothing a day`() {
+    fun `a reached plan is a level to hold, not a race that was won`() {
         val onTheDay = stats(entry(start, 82.4f), entry(day57, 74.9f))
         assertTrue(onTheDay.reached)
-        assertEquals("Goal reached", Format.rateNeeded(onTheDay, kg))
+        assertEquals("Holding 75.0 kg", Format.rateNeeded(onTheDay, kg))
         assertEquals(
-            "You've reached your goal of 75.0 kg. Set a new goal whenever you're ready.",
+            "You reached your goal of 75.0 kg on 2026-08-27. You're 0.1 kg under it today. " +
+                "Set a new goal whenever you're ready.",
             Format.planNote(onTheDay, kg),
         )
 
@@ -92,10 +93,70 @@ class FormatPlanCopyTest {
         val later = stats(entry(start, 82.4f), entry(day57, 74.9f), today = afterTheDate)
         assertTrue(later.reached)
         assertFalse(later.missed)
-        assertEquals("Goal reached", Format.rateNeeded(later, kg))
-        assertEquals(
-            "You've reached your goal of 75.0 kg. Set a new goal whenever you're ready.",
-            Format.planNote(later, kg),
+        assertEquals("Holding 75.0 kg", Format.rateNeeded(later, kg))
+    }
+
+    /**
+     * PLAN/04: the card that used to say "Goal reached" for ever now says where the
+     * goal stands today, and the status colour follows it at the same threshold the
+     * plan line uses. The sign belongs to the weight: "+0.4 vs goal" is 0.4 kg over.
+     */
+    @Test
+    fun `after the goal, the margin is measured against the goal`() {
+        val steady = stats(entry(start, 82.4f), entry(day57, 75.0f))
+        assertTrue(steady.holdingSteady)
+        assertEquals("On target", Format.aheadLine(steady, kg))
+        assertEquals("0.0 vs goal", Format.aheadChip(steady, kg))
+        assertFalse("holding is not amber", steady.behind)
+
+        // The morning after, one day further on — a reading dated tomorrow is not
+        // today's weight, so the clock has to move with the entry.
+        val over = stats(
+            entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(1), 75.4f),
+            today = day57.plusDays(1),
+        )
+        assertTrue("still reached — it happened", over.reached)
+        assertTrue(over.overGoal)
+        assertEquals("0.4 kg over", Format.aheadLine(over, kg))
+        assertEquals("+0.4 vs goal", Format.aheadChip(over, kg))
+        assertTrue("§6's amber", over.behind)
+
+        val under = stats(
+            entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(1), 74.8f),
+            today = day57.plusDays(1),
+        )
+        assertTrue(under.underGoal)
+        assertEquals("0.2 kg under", Format.aheadLine(under, kg))
+        assertEquals("−0.2 vs goal", Format.aheadChip(under, kg))
+
+        // And the widget says it too. It kept a private copy of this rule — a
+        // function whose own comment said "Mirrors Format.aheadChip" — which drifted
+        // the moment a reached plan started being measured against its goal: the app
+        // read "+0.4 vs goal" and the 4x4 read "+0.4 vs plan" about the same
+        // morning. There is no copy now, and this is the pin that says so.
+        assertEquals("goal", Format.aheadChip(over, kg).substringAfterLast(" "))
+        assertFalse("further progress is not amber", under.behind)
+    }
+
+    /**
+     * The offer of a new goal, which arrives after a fortnight and not before, and
+     * counts in the units a person would.
+     */
+    @Test
+    fun `a held goal is offered a successor after a fortnight`() {
+        fun held(days: Long) = stats(
+            entry(start, 82.4f), entry(day57, 75.0f),
+            today = day57.plusDays(days),
+        )
+        assertFalse(held(0).readyForANewGoal)
+        assertFalse(held(13).readyForANewGoal)
+        assertTrue(held(14).readyForANewGoal)
+        assertEquals("Held for 2 weeks", Format.heldHeadline(held(14)))
+        assertEquals("Held for over 2 weeks", Format.heldHeadline(held(16)))
+        assertEquals("Held for 3 weeks", Format.heldHeadline(held(21)))
+        assertTrue(
+            Format.heldNote(held(14), kg),
+            Format.heldNote(held(14), kg).startsWith("You reached 75.0 kg on 2026-08-27."),
         )
     }
 
@@ -162,7 +223,12 @@ class FormatPlanCopyTest {
     fun `the verdict clause names both endings`() {
         val reached = stats(entry(start, 82.4f), entry(day57, 74.9f))
         assertTrue(reached.reached)
-        assertEquals("goal reached", Format.planVerdict(reached, kg))
+        assertEquals("goal reached, 0.1 kg under it", Format.planVerdict(reached, kg))
+        // A chart cannot show the margin over a goal, so the words carry it.
+        assertEquals(
+            "goal reached, holding 75.0 kg",
+            Format.planVerdict(stats(entry(start, 82.4f), entry(day57, 75.0f)), kg),
+        )
 
         val missed = stats(
             entry(start, 82.4f),

@@ -298,6 +298,74 @@ class PlanTimelineTest {
         assertTrue("still reached a month past the deadline", on(past, arrived).reached)
     }
 
+    // ---- what a plan does after it is reached ------------------------------
+
+    /**
+     * PLAN/04. Reaching a goal is something that happened, and a heavy morning
+     * cannot un-happen it. It used to be read off the current weight alone, so a
+     * reading 0.4 kg over the goal the day after touching it took the plan back to
+     * "behind plan" — and, past the target date, all the way to `missed`, turning
+     * "You did it" into "Time is up" over 400 grams.
+     */
+    @Test
+    fun `a bounce over the goal does not un-reach the plan`() {
+        val bounced = history +
+            WeightEntry(start.plusDays(60), 74.8f, EntrySource.MANUAL) +
+            WeightEntry(start.plusDays(61), 75.6f, EntrySource.MANUAL)
+        (61..past).forEach { day ->
+            val stats = on(day, bounced)
+            assertTrue("day $day is still reached", stats.reached)
+            assertFalse("day $day was never missed", stats.missed)
+        }
+    }
+
+    /**
+     * And the margin it is measured by flips to the goal, at §6's own threshold, so
+     * the colour follows the reader rather than a line they have already left.
+     */
+    @Test
+    fun `the margin flips colour when the weight bounces over the goal`() {
+        val held = history + WeightEntry(start.plusDays(60), 75.0f, EntrySource.MANUAL)
+        val over = held + WeightEntry(start.plusDays(61), 75.4f, EntrySource.MANUAL)
+        val under = held + WeightEntry(start.plusDays(61), 74.6f, EntrySource.MANUAL)
+
+        assertTrue("on the goal is not amber", on(61, held).holdingSteady)
+        assertFalse(on(61, held).behind)
+        assertTrue("over it is", on(61, over).overGoal)
+        assertTrue(on(61, over).behind)
+        assertTrue("under it is not", on(61, under).underGoal)
+        assertFalse(on(61, under).behind)
+    }
+
+    /**
+     * A reached plan has nothing left to project towards, and used to name the day
+     * it was reached as the finish — for ever, on Home and on the 4x4's own tile.
+     */
+    @Test
+    fun `a reached plan projects nothing, on every day after it`() {
+        val arrived = history + WeightEntry(start.plusDays(60), 74.8f, EntrySource.MANUAL)
+        (60..past).forEach { day ->
+            assertNull("day $day still projected a finish", on(day, arrived).projectedFinish)
+        }
+        // And its bar stays full rather than falling back as the weight drifts.
+        val drifted = arrived + WeightEntry(start.plusDays(70), 76.0f, EntrySource.MANUAL)
+        assertEquals("day 70", 1f, on(70, drifted).progress, 0.001f)
+    }
+
+    /**
+     * The offer of a new goal counts from the *first* crossing, so a fortnight of
+     * holding is not restarted by one good morning in the middle of it.
+     */
+    @Test
+    fun `the new-goal offer counts from the day the goal was first met`() {
+        val arrived = history +
+            WeightEntry(start.plusDays(60), 74.8f, EntrySource.MANUAL) +
+            WeightEntry(start.plusDays(68), 74.6f, EntrySource.MANUAL)
+        assertEquals(start.plusDays(60), on(70, arrived).reachedOn)
+        assertFalse("day 73 is thirteen days in", on(73, arrived).readyForANewGoal)
+        assertTrue("day 74 is a fortnight", on(74, arrived).readyForANewGoal)
+    }
+
     /**
      * And a plan with nothing logged against it has no outcome either way: the
      * date can go by without the app declaring anything about a diet that never

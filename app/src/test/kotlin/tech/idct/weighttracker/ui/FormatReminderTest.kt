@@ -158,7 +158,25 @@ class FormatReminderTest {
     @Test
     fun `goal reached`() {
         val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 74.9f))
-        assertEquals("You've reached your goal of 75.0 kg. Yesterday you were 74.9 kg.", body(entries))
+        assertEquals("You're holding 75.0 kg. Yesterday you were 74.9 kg.", body(entries))
+    }
+
+    /**
+     * PLAN/04: §9's card follows the plan's state, and a reached plan's state is a
+     * level being held. Drift back over it and the card says so, in the same words
+     * and at the same threshold the rest of the app uses.
+     */
+    @Test
+    fun `over the goal after reaching it`() {
+        val entries = listOf(
+            entry(start, 82.4f),
+            entry(today.minusDays(2), 74.9f),
+            entry(today.minusDays(1), 75.6f),
+        )
+        assertEquals(
+            "You're 0.6 kg over your goal of 75.0 kg. Yesterday you were 75.6 kg.",
+            body(entries),
+        )
     }
 
     @Test

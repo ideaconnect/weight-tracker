@@ -46,6 +46,24 @@ A plan has two endings and they are mutually exclusive by construction:
 going by without it. A plan with nothing logged against it has neither — it just
 lapses. Each is shown once, marked off by `celebratedPlanKey` and `missedPlanKey`.
 
+Reaching a goal is something that **happened**, and it is read off the history —
+`counted.any { it met the target }` — not off today's weight. Read off today's
+weight it could be undone: logging 75.4 the morning after touching 75.0 took the
+plan back to "behind plan", and past the target date all the way to `missed`,
+turning "You did it" into "Time is up" over 400 grams.
+
+What follows a reached plan is not nothing. It becomes a plan to *hold*, and the
+number that matters changes with it: `overGoalKg` — positive over the goal, negative
+under it — replaces `aheadKg`, which measured a journey that is over. §6's amber
+follows the same swap and at the same threshold, so a bounce back over the goal is
+amber for the reason "behind" is. `todaysLevelKg` is the goal rather than a point on
+a line drawn to somewhere already arrived at; `projectedFinish` is null, because it
+was naming the day the goal was reached as the finish, for ever; `progress` stays at
+1, because the journey was made and the drift since is a weight rather than a
+percentage. After `HOLD_BEFORE_NEW_GOAL_DAYS` (14, counted from the **first**
+crossing so a good morning in the middle does not restart it) `HeldGoalCard` offers a
+successor — an offer, not a nag: ignoring it changes nothing.
+
 ## The energy figure
 
 `neededPerDay` is a catch-up rate, not the plan's pace: what is left divided by the
@@ -370,6 +388,11 @@ wrong.
   `setAdSize` declared, is the whole fix. The test creative names its own size, so
   a screenshot settles it: "This is a 468x60 test ad." before, "This is a 320x50
   test ad." after.
+- Widgets do not keep private copies of `Format`'s rules, and the one that did
+  proved why. `aheadChipLabel` in `WeightWidgets.kt` carried the comment "Mirrors
+  Format.aheadChip" and drifted the moment a reached plan started being measured
+  against its goal: the app read "+0.3 vs goal" and the 4x4 read "+0.3 vs plan"
+  about the same morning. The widget calls `Format.aheadChip` now.
 - Bottom-bar tabs do not save and restore a back stack each. `popUpTo(start) {
   saveState = true }` with `restoreState = true` is the standard recipe and the
   wrong one here: Widgets is pushed on top of Settings, so popping to Home saved

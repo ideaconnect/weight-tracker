@@ -164,15 +164,25 @@ fun HomeScreen(
             // A plan whose date has gone by has no daily rate left to ask for, and the
             // cards below go on reporting one. The way forward goes above them.
             if (stats.missed) MissedPlanCard(stats, unit, onNewPlan)
+            // And the other ending's, once it has been held long enough to be worth
+            // asking about. An offer, not a nag: the plan goes on being held either
+            // way, and nothing about the screen changes if it is ignored.
+            if (stats.readyForANewGoal) HeldGoalCard(stats, unit, onNewPlan)
 
             // Two cards: today's target vs actual, last 7 days with the pace the plan asks.
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 WtCard(modifier = Modifier.weight(1f), contentPadding = 13.dp) {
-                    Text("Today's target", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                    // A reached plan has no target for today: it has a level to hold,
+                    // and the plan line still points at somewhere already arrived at.
+                    Text(
+                        if (stats.reached) "Holding" else "Today's target",
+                        style = TextStyle(fontSize = 11.5.sp),
+                        color = colors.muted,
+                    )
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            Units.format(stats.planKgToday, unit),
+                            Units.format(stats.todaysLevelKg, unit),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = colors.onSurface,
                         )
@@ -182,7 +192,7 @@ fun HomeScreen(
                     Text(
                         Format.aheadLine(stats, unit),
                         style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-                        color = if (stats.dated) WtTheme.accent else colors.muted,
+                        color = if (stats.dated || stats.reached) WtTheme.accent else colors.muted,
                     )
                 }
                 WtCard(modifier = Modifier.weight(1f), contentPadding = 13.dp) {

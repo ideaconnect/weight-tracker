@@ -270,6 +270,16 @@ abstract class E2eTestBase {
         )
     }
 
+    /**
+     * Home is up and has its numbers.
+     *
+     * "Today's target" was the marker, and it stopped being one: a plan that has
+     * been reached has no target for today, it has a level to hold, so that card
+     * says "Holding" instead (PLAN/04). "Last 7 days" is the card beside it and
+     * says the same thing in both states.
+     */
+    protected fun waitForHome() = waitFor("Last 7 days")
+
     protected fun foregroundApp() {
         app.startActivity(
             Intent(app, MainActivity::class.java)

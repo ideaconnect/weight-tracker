@@ -12,6 +12,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -519,7 +520,26 @@ class TemporalTest : E2eTestBase() {
             assertTrue("the goal was reached", stats.reached)
             assertTrue("so the plan was never missed", !stats.missed)
         }
+        // PLAN/04: held this long, the app offers a successor rather than keeping a
+        // finished plan on screen with nothing to do about it.
+        waitFor("Held for", substring = true)
+        waitFor("Set a new goal")
         screenshot("day-160-2026-12-08-reached-stays-reached")
+
+        // And a bounce back over the goal is a margin, not a reversal: the plan is
+        // still reached, still never missed, and the colour follows the reader.
+        tapByDescription("Log weight")
+        logWeightViaKeypad("75.6")
+        waitUntilGone("Log weight")
+        waitFor("0.6 kg over")
+        assertNotVisible("Time is up")
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertTrue("still reached — it happened", stats.reached)
+            assertFalse("and still never missed", stats.missed)
+            assertTrue("but amber, because it is over the goal", stats.behind)
+        }
+        screenshot("day-160-2026-12-08-over-the-goal-is-not-a-missed-plan")
     }
 
     /**
@@ -590,7 +610,7 @@ class TemporalTest : E2eTestBase() {
         screenshot("day-14-2026-07-15-finish-you-did-it")
         tap("Keep tracking")
 
-        waitFor("Today's target")
+        waitForHome()
         screenshot("day-14-2026-07-15-app-chart-finished")
         shootWidget("day-14-2026-07-15-widget-chart-finished")
         shootPlan("day-14-2026-07-15-plan-finished")
@@ -682,7 +702,7 @@ class TemporalTest : E2eTestBase() {
         screenshot("day-07-2026-07-08-finish-you-did-it")
         tap("Keep tracking")
 
-        waitFor("Today's target")
+        waitForHome()
         screenshot("day-07-2026-07-08-app-chart-finished")
         shootWidget("day-07-2026-07-08-widget-chart-finished")
         shootPlan("day-07-2026-07-08-plan-finished")
@@ -692,6 +712,40 @@ class TemporalTest : E2eTestBase() {
             assertEquals("eight mornings, eight entries", 8, repo.entries().size)
             assertTrue("the goal was reached", stats.reached)
             assertTrue("and not behind on the last day", !stats.behind)
+        }
+
+        // PLAN/04: the plan does not stop here, it becomes a plan to hold. Three
+        // more mornings — under the goal, back over it, under again — because the
+        // app used to show the same finished race on all three.
+        listOf(
+            Triple(8L, "80.9", "0.1 kg under"),
+            Triple(9L, "81.3", "0.3 kg over"),
+            Triple(10L, "80.8", "0.2 kg under"),
+        ).forEach { (offset, weight, expected) ->
+            travelAndResume(day(offset))
+            tapByDescription("Log weight")
+            logWeightViaKeypad(weight)
+            waitUntilGone("Log weight")
+            waitFor(expected)
+            waitFor("Holding")
+            assertNotVisible("Time is up")
+            screenshot("day-%02d-%s-holding-%s".format(offset, day(offset), expected.replace(" ", "-")))
+            shootWidget("day-%02d-%s-widget-holding".format(offset, day(offset)))
+        }
+
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertTrue("holding is still reached", stats.reached)
+            assertTrue("and under the goal on the last of them", stats.underGoal)
+            assertFalse("so it is not amber", stats.behind)
+            assertNull("and there is nothing left to project to", stats.projectedFinish)
+        }
+
+        // The morning it went over, §6's colour said so.
+        runBlocking {
+            val over = PlanMath.stats(repo.plan()!!, repo.entries(), day(9))
+            assertTrue("0.3 kg over the goal is amber", over.behind)
+            assertTrue(over.overGoal)
         }
     }
 
@@ -867,7 +921,7 @@ class TemporalTest : E2eTestBase() {
         waitFor("Target")
         screenshot(name)
         tapTab("Home")
-        waitFor("Today's target")
+        waitForHome()
     }
 
     /**

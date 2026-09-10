@@ -814,6 +814,17 @@ Five things asked for after living with the app on a phone.
   gone, and an edit keeps the original origin, so neither is the draft the editor
   saw.
 
+- **A reached plan becomes a plan to hold.** Home used to keep the finished one
+  unchanged for ever — "0.0 kg to go · 100%", "Goal reached", and a projected
+  finish of the day it happened — and the reminder went on congratulating.
+  Reaching a goal is now read off the history rather than off today's weight, so
+  a heavy morning cannot un-reach it (logging 75.4 the day after touching 75.0
+  used to turn "You did it" into "Time is up" over 400 grams). What follows is a
+  level: the card says "Holding 75.0 kg" with the margin above or below it, amber
+  when over at the same threshold the plan line uses, the projection is gone, and
+  after a fortnight — counted from the first crossing — a card offers a new goal
+  rather than leaving a finished plan on screen with nothing to do about it.
+
 ### Known gaps
 
 

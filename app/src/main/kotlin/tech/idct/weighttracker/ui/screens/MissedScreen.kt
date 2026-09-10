@@ -175,6 +175,54 @@ fun MissedScreen(
 }
 
 /**
+ * The plan's other ending, in the same card shape.
+ *
+ * A reached plan is not over — it becomes a plan to hold, and holding it is what
+ * the app then reports. But after a fortnight of that there is a question worth
+ * asking, and nobody was asking it: Home kept "Goal reached" on screen for as long
+ * as the plan existed, with no way on except the Plan screen's header.
+ *
+ * The offer is an offer. Nothing about it is amber, nothing about it says the hold
+ * is finished, and ignoring it changes nothing — §12's rule that the app never
+ * scolds covers being pestered as much as being told off. It lives beside
+ * [MissedPlanCard] because the two are the same shape: an ending, in a sentence,
+ * with the one thing to do about it under it.
+ */
+@Composable
+fun HeldGoalCard(stats: PlanStats, unit: WeightUnit, onNewGoal: () -> Unit) {
+    val colors = WtTheme.colors
+    WtCard(contentPadding = 15.dp) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(
+                WtIcons.Trophy,
+                contentDescription = null,
+                modifier = Modifier.size(21.dp),
+                tint = colors.onTrack,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    Format.heldHeadline(stats),
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                    color = colors.onSurface,
+                )
+                Text(
+                    Format.heldNote(stats, unit),
+                    style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
+                    color = colors.muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(13.dp))
+        PrimaryButton(
+            "Set a new goal",
+            onClick = onNewGoal,
+            icon = WtIcons.Flag,
+            height = 46.dp,
+        )
+    }
+}
+
+/**
  * The same fact as [MissedScreen], in a card, for after the screen has been
  * dismissed: the plan is over and the way on is a new one. It sits on Home and on
  * the Plan screen because those are where somebody comes back to a lapsed plan,

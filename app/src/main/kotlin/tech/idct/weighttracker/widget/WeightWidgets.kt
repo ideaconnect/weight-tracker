@@ -865,7 +865,13 @@ class BigWidget : BaseWeightWidget() {
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            aheadChipLabel(stats, data),
+                            // Format's own, not a copy of it. There was a copy here
+                            // — "Mirrors Format.aheadChip" — and it drifted the
+                            // moment a reached plan started being measured against
+                            // its goal instead of its plan line: the app said
+                            // "+0.3 vs goal" and this widget said "+0.3 vs plan"
+                            // about the same morning.
+                            Format.aheadChip(stats, data.unit),
                             style = TextStyle(
                                 color = ColorProvider(Color(palette.accent)),
                                 fontSize = chipSp.sp,
@@ -1164,13 +1170,6 @@ private fun weekChangeLabel(stats: PlanStats, data: WidgetData): String {
     // weekChangeKg is positive when moving the right way; show it as the weight moved.
     val asWeight = -change * stats.direction
     return Units.formatSigned(asWeight, data.unit)
-}
-
-/** Mirrors Format.aheadChip: signed off the line, an unsigned 0.0 on it. */
-private fun aheadChipLabel(stats: PlanStats, data: WidgetData): String {
-    if (stats.onPlan) return Units.format(0f, data.unit) + " vs plan"
-    val prefix = if (stats.aheadKg >= 0) "−" else "+"
-    return prefix + Units.format(abs(stats.aheadKg), data.unit) + " vs plan"
 }
 
 /**
