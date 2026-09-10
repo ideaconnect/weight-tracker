@@ -70,6 +70,14 @@ sealed interface Overlay {
     data object NotificationPreview : Overlay
     data object ConfirmDeleteAll : Overlay
 
+    /**
+     * Deleting one day, confirmed first. It is one tap on a bin icon and it is
+     * irreversible — and, §4, it leaves a tombstone, so the day stays empty
+     * against Health Connect until it is logged by hand again. Neither of those
+     * was said anywhere.
+     */
+    data class ConfirmDeleteEntry(val entry: WeightEntry) : Overlay
+
     /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
     data class StartPlan(val draft: PlanDraft) : Overlay
 }
@@ -387,6 +395,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The bin on the edit sheet, which now asks before it acts. */
+    fun askToDeleteEntry(entry: WeightEntry) {
+        openOverlay(Overlay.ConfirmDeleteEntry(entry))
+    }
+
+    /**
+     * Answering "no" puts the sheet back rather than closing everything.
+     *
+     * There is one overlay slot, so the confirmation *replaces* the edit sheet it was
+     * opened from — and dismissing it therefore threw the sheet away too. Somebody
+     * who tapped the bin, read what it would cost and decided against it lost the
+     * screen they were on, which is a strange answer to "keep it".
+     */
+    fun keepEntry(entry: WeightEntry) {
+        openOverlay(Overlay.EditEntry(entry))
+    }
+
     fun deleteEntry(date: LocalDate) {
         viewModelScope.launch {
             repo.deleteEntry(date)
@@ -395,7 +420,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // A card saying "Already logged today" would be wrong now, and it has
             // no Log field; rebuild it.
             if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())
-            showToast("Entry removed")
+            // The tombstone is the part worth saying: the row is gone AND the day
+            // is now held empty against the next sync.
+            showToast("Entry removed · the day stays empty until you log it")
         }
     }
 

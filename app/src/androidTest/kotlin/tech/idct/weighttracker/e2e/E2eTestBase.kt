@@ -253,6 +253,14 @@ abstract class E2eTestBase {
      */
     protected fun backgroundApp(pauseMs: Long = 7_000) {
         device.pressHome()
+        // Home is a request, not an event: on a loaded emulator the launcher can
+        // still be arriving a couple of seconds later. Waiting for the app to have
+        // really gone is what lets the check below mean "it came back" rather than
+        // "it had not left yet" — which is how it fired on a two-second pause in an
+        // otherwise green run.
+        pollUntil(timeoutMs = 15_000, intervalMs = 200) {
+            device.currentPackageName != app.packageName
+        }
         SystemClock.sleep(pauseMs)
         // An app that comes back to the front on its own is a bug, and PLAN/05 saw
         // one: MainActivity STOPPED, then RESTARTED and RESUMED four seconds later

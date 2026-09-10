@@ -79,6 +79,7 @@ import tech.idct.weighttracker.ui.screens.AccountScreen
 import tech.idct.weighttracker.ui.screens.BackgroundSyncScreen
 import tech.idct.weighttracker.ui.screens.BottomSheetScaffold
 import tech.idct.weighttracker.ui.screens.ConfirmDeleteDialog
+import tech.idct.weighttracker.ui.screens.ConfirmDeleteEntryDialog
 import tech.idct.weighttracker.ui.screens.DialogScaffold
 import tech.idct.weighttracker.ui.screens.EditEntrySheet
 import tech.idct.weighttracker.ui.screens.EmptyHomeScreen
@@ -563,7 +564,7 @@ fun WeightTrackerApp(
                         entry = current.entry,
                         unit = state.settings.unit,
                         onSave = { viewModel.updateEntry(current.entry.date, it) },
-                        onDelete = { viewModel.deleteEntry(current.entry.date) },
+                        onDelete = { viewModel.askToDeleteEntry(current.entry) },
                     )
                 }
             }
@@ -613,6 +614,22 @@ fun WeightTrackerApp(
                     onConfirm = { viewModel.deleteAllData() },
                     onDismiss = viewModel::dismissOverlay,
                 )
+            }
+
+            val deleting = overlay as? Overlay.ConfirmDeleteEntry
+            DialogScaffold(
+                visible = deleting != null,
+                // Back to the sheet it was opened from, not out of everything.
+                onDismiss = { deleting?.let { viewModel.keepEntry(it.entry) } },
+            ) {
+                deleting?.let { pending ->
+                    ConfirmDeleteEntryDialog(
+                        entry = pending.entry,
+                        unit = state.settings.unit,
+                        onConfirm = { viewModel.deleteEntry(pending.entry.date) },
+                        onDismiss = { viewModel.keepEntry(pending.entry) },
+                    )
+                }
             }
 
             if (overlay is Overlay.NotificationPreview) {

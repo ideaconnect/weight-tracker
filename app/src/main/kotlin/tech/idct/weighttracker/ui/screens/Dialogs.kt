@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.DEFAULT_START_KG
 import tech.idct.weighttracker.ui.Format
@@ -182,6 +183,65 @@ private fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text:
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = colors.muted)
         Text(text, style = TextStyle(fontSize = 12.5.sp, lineHeight = 18.sp), color = colors.onSurface)
+    }
+}
+
+@Composable
+fun ConfirmDeleteEntryDialog(
+    entry: WeightEntry,
+    unit: WeightUnit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = WtTheme.colors
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(colors.surfaceAlt)
+            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(13.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(WtIcons.Delete, contentDescription = null, modifier = Modifier.size(23.dp), tint = colors.behind)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Delete ${entry.date.format(Format.isoDate)}?",
+            style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
+            color = colors.onSurface,
+        )
+        // §4's tombstone, said out loud. Deleting a day does not merely remove a
+        // row: it marks the day as deliberately empty so that the next sync does
+        // not put it back, which is the whole reason the rule exists and is a
+        // thing the reader had no way of knowing. The way to undo it is in the
+        // sentence too, because it is not obvious that logging the day again is
+        // what lifts the mark.
+        Text(
+            "${Units.formatWithUnit(entry.kg, unit)} is removed from this phone and cannot be " +
+                "recovered. The day stays empty — Health Connect will not fill it back in — " +
+                "until you log it by hand again.",
+            style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
+            color = colors.muted,
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        PrimaryButton(
+            label = "Delete this entry",
+            icon = WtIcons.Delete,
+            background = colors.behind,
+            contentColor = colors.background,
+            onClick = onConfirm,
+        )
+        Box(
+            modifier = Modifier.fillMaxWidth().height(46.dp).clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "Keep it",
+                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                color = colors.muted,
+            )
+        }
     }
 }
 

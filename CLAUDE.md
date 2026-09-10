@@ -407,6 +407,19 @@ wrong.
   Format.aheadChip" and drifted the moment a reached plan started being measured
   against its goal: the app read "+0.3 vs goal" and the 4x4 read "+0.3 vs plan"
   about the same morning. The widget calls `Format.aheadChip` now.
+- There is one overlay slot, so a dialog opened from a sheet *replaces* it, and
+  dismissing that dialog therefore threw the sheet away too. Somebody who tapped the
+  bin on the edit sheet, read what deleting would cost and decided against it lost
+  the screen they were on — a strange answer to "keep it". `AppViewModel.keepEntry`
+  reopens the sheet rather than clearing the slot; anything else that stacks an
+  overlay on an overlay needs the same.
+- Deleting a day is not just removing a row: §4 writes a tombstone, so the day is
+  held empty against the next sync until it is logged by hand again. It used to be
+  one tap on a bin icon with a toast saying "Entry removed" — irreversible, with a
+  lasting effect nothing on screen mentioned. It asks first now, and the sentence
+  says both halves. `history-delete-tombstone` walks the whole rule: delete a day
+  Health Connect holds, sync, find it still empty, log it by hand, find it back as
+  MANUAL.
 - Bottom-bar tabs do not save and restore a back stack each. `popUpTo(start) {
   saveState = true }` with `restoreState = true` is the standard recipe and the
   wrong one here: Widgets is pushed on top of Settings, so popping to Home saved

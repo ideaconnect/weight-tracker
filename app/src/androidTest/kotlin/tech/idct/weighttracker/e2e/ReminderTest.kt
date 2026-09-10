@@ -13,6 +13,7 @@ import androidx.core.os.bundleOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.MainActivity
@@ -83,6 +84,58 @@ class ReminderTest : E2eTestBase() {
 
     private fun expectedBody(): String = runBlocking {
         Format.reminderBody(repo.entries(), repo.plan(), repo.settings().unit, LocalDate.now())
+    }
+
+    /**
+     * PLAN/09: deleting today's entry has to reach a card already in the shade.
+     *
+     * "Already logged today" is a claim about the user, and it stops being true the
+     * moment the entry is deleted — but the card is a posted notification, not a
+     * screen, so nothing redraws it unless somebody says so.
+     * `AppViewModel.deleteEntry` calls `Reminder.refreshIfShowing`, and this is the
+     * proof: the sentence goes, and the inline field comes back with it, because a
+     * card that asks for a weigh-in with no way to answer is the worse half of the
+     * bug.
+     */
+    @Test
+    fun deletingTodaysEntryRebuildsAReminderAlreadyInTheShade() {
+        grantNotifications()
+        resetApp(seed = true)
+        val today = LocalDate.now()
+        runBlocking {
+            repo.updateSettings { it.copy(reminderEnabled = true) }
+            Reminder.post(app)
+        }
+        val logged = waitForReminder { it.text().startsWith("Already logged today: 79.2 kg") }
+        assertEquals("nothing to answer, so no field", listOf("Open app", "Snooze 1h"), logged.actionTitles())
+        device.openNotification()
+        SystemClock.sleep(1_200)
+        screenshot("reminder-before-the-delete")
+        device.pressBack()
+
+        launchApp()
+        tapTab("History")
+        waitFor("History")
+        tap(today.format(Format.monthDay))
+        waitFor("Edit entry")
+        tapByDescription("Delete entry")
+        waitFor("Delete $today?")
+        tap("Delete this entry")
+        waitUntilGone("Edit entry")
+        runBlocking { assertNull("today is empty", repo.entry(today)) }
+
+        // The card in the shade, rebuilt: no claim, and the field is back.
+        val asking = waitForReminder { !it.text().contains("Already logged") }
+        assertEquals(expectedBody(), asking.text())
+        assertEquals(
+            "the field comes back with the question",
+            listOf("Log", "Open app", "Snooze 1h"),
+            asking.actionTitles(),
+        )
+        device.openNotification()
+        SystemClock.sleep(1_200)
+        screenshot("reminder-after-the-delete")
+        device.pressBack()
     }
 
     /** Settings → Daily reminder: switch it on, pick 21:00, preview it. */

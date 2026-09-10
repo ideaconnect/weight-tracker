@@ -836,6 +836,23 @@ Five things asked for after living with the app on a phone.
   moves the clock a fortnight and checks the card, the chip and the chart's
   marker; it fails without the change.
 
+- **History is audited, and deleting a day says what it costs.** The screen where
+  entries are edited and deleted had never been photographed, and it holds
+  section 4's tombstone rule. Deleting was one tap on a bin icon — irreversible,
+  with a toast saying "Entry removed" and nothing about the day being held empty
+  against Health Connect from then on. It asks first now, names the weight and
+  the date, says both halves of what happens, and "Keep it" puts the edit sheet
+  back instead of closing everything (one overlay slot, so the dialog had
+  replaced it). Three scenarios: `history-edit`, `history-delete-tombstone` —
+  which walks the whole rule, delete, sync, still empty, log by hand, back as
+  manual — and `reminder-after-delete`, where a card already in the shade stops
+  saying "Already logged today" and gets its inline field back.
+
+- **`backgroundApp` waits for the app to have actually left** before timing its
+  pause. `pressHome()` is a request, not an event, so on a loaded machine the
+  check that the app has not resumed by itself could fire on a two-second pause
+  while the launcher was still arriving.
+
 ### Known gaps
 
 

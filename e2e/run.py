@@ -85,6 +85,13 @@ SCENARIOS = [
      "and the new plan it offers keeps the original goal and starts from today."),
     ("missed-plan-card", "TrackingTest#aMissedPlanKeepsItsWayForward",
      "Dismissing that ending leaves the same offer on Home and on the Plan screen."),
+    ("history-edit", "HistoryTest#editingAnEntryFromTheListMovesEverythingDerivedFromIt",
+     "Correct a weight from the History list: the row, the sheet's source sentence, Home's "
+     "margin and the snapshot the widgets draw from all follow it."),
+    ("history-delete-tombstone", "HistoryTest#aDeletedDayStaysEmptyUntilItIsLoggedByHand",
+     "Section 4's tombstone, on screen: deleting a day Health Connect holds asks first and "
+     "says what it costs, the day is not refilled by the next sync, and logging it by hand "
+     "brings it back as the user's own."),
     ("hc-sync-in", "HealthConnectTest#syncFromHealthConnect",
      "Records written into Health Connect appear after app open; the earliest reading of a day wins."),
     ("hc-sync-out", "HealthConnectTest#syncToHealthConnect",
@@ -123,6 +130,9 @@ SCENARIOS = [
     ("reminder-synced-weight", "ReminderTest#aSyncedWeightIsNotTheUsersOwnWeighIn",
      "A weight Health Connect supplied for today is named as such rather than reported as "
      "the user's own weigh-in, and the inline field stays so the real number can go in."),
+    ("reminder-after-delete", "ReminderTest#deletingTodaysEntryRebuildsAReminderAlreadyInTheShade",
+     "Deleting today's entry reaches a card already in the shade: \"Already logged today\" stops "
+     "being said, and the inline field comes back with the question."),
     ("reminder-inline-log", "ReminderTest#postInlineLogAndSnooze",
      "The reminder posts with real numbers; a bad inline reply is refused in words, a good one saves and confirms; Snooze arms its own alarm without touching the daily one."),
     ("reminder-deep-link", "ReminderTest#notificationTapOpensTheLogSheetOnce",
