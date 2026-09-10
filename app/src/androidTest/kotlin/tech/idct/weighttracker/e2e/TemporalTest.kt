@@ -446,6 +446,39 @@ class TemporalTest : E2eTestBase() {
      * though it had stopped. Read out of the chart's own accessibility description,
      * so this is the window the chart really drew.
      */
+    /**
+     * PLAN/01: the day is not a side effect of having been away long enough.
+     *
+     * `ui` is shared with `WhileSubscribed(5_000)`, and the view model used to keep
+     * its own date flow with a comment saying "re-subscription on resume restarts
+     * the flow". A return inside those five seconds never unsubscribes and never
+     * re-subscribes, so nothing restarted and the screen kept the day it had — which
+     * is a person switching apps for a moment across midnight, and a phone
+     * correcting its clock while the app sits in the recents.
+     *
+     * Two seconds away, and everything on the screen has to have moved on: the
+     * card, the chip, the chart's own marker, and the launcher.
+     */
+    @Test
+    fun aMomentAwayIsLongEnoughToCrossMidnight() {
+        clock.travelTo(day(57))
+        resetApp(seed = true, unlock = true)
+        startAppByIntent()
+        assertHome(target = "79.6", verdict = "0.4 kg ahead", chip = "−0.4 vs plan")
+        assertEquals("the chart starts on day 57", day(57), chartFrame().today)
+        screenshot("day-57-2026-08-27-before-a-moment-away")
+
+        // Not seven seconds, which is the grace the old design needed. Two.
+        backgroundApp(pauseMs = 2_000)
+        clock.travelTo(day(71))
+        foregroundApp()
+
+        // The same rows, a fortnight later: the plan line has crossed the reader.
+        assertHome(target = "78.9", verdict = "0.3 kg behind", chip = "+0.3 vs plan")
+        assertEquals("and the chart's marker moved with it", day(71), chartFrame().today)
+        screenshot("day-71-2026-09-10-a-moment-was-enough")
+    }
+
     @Test
     fun theChartFramesThePlanWhileTodayMovesThroughIt() {
         clock.travelTo(day(57))

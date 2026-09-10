@@ -209,6 +209,20 @@ wrong.
 - The reminder receiver is not exported in release. The debug manifest exports it
   so it can be fired from `adb`; shell broadcasts cannot reach a non-exported
   receiver.
+- What day it is has one answer, `DayChange.today`, and the app reads it rather
+  than keeping its own. The view model used to have a private date flow ticking at
+  midnight, above a comment saying "re-subscription on resume restarts the flow, so
+  a return from the background also picks up the current day". That is the
+  assumption and it is false: `ui` is shared with `WhileSubscribed(5_000)`, so a
+  return inside five seconds never unsubscribes and never re-subscribes — nothing
+  restarts and the screen keeps the day it had. It is a person switching apps for a
+  moment across midnight, a phone correcting its clock while the app sits in the
+  recents, and four temporal scenarios in one full run. Several people now keep the
+  StateFlow honest — the midnight alarm, `PlanRefreshWorker`, `BootReceiver` on
+  TIME_SET and TIMEZONE_CHANGED, `onAppResumed`, and a tick in the view model's
+  `init` for a screen left open — and it conflates, so saying the same day twice
+  costs nothing. `temporal-quick-return` is the test: two seconds away, a fortnight
+  on the clock, and the card, the chip and the chart's marker have all moved.
 - Redrawing a widget does not move it on to a new day. Glance recomposes a
   running session instead of calling `provideGlance` again, and `WidgetData.flow`
   is a combine over Room flows that emit nothing merely because it is tomorrow.

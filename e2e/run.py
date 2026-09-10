@@ -150,6 +150,10 @@ SCENARIOS = [
     ("temporal-deadline", "TemporalTest#theDeadlineTurnsOverOnItsOwnDayAndTheEndingIsShownOnce",
      "The target date has not passed on the target date. The morning after, it has: the rate is "
      "gone, the ending is shown once, and the day after that it is only a card."),
+    ("temporal-quick-return", "TemporalTest#aMomentAwayIsLongEnoughToCrossMidnight",
+     "Two seconds in the background is long enough to cross midnight: the app comes back "
+     "inside the five-second grace that used to be the only thing restarting the date, and "
+     "the card, the chip and the chart's marker have all moved on regardless."),
     ("temporal-chart", "TemporalTest#theChartFramesThePlanWhileTodayMovesThroughIt",
      "Three days, one plan: the frame does not move and the marker on today does, read out of the "
      "chart's own accessibility description."),

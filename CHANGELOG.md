@@ -825,6 +825,17 @@ Five things asked for after living with the app on a phone.
   after a fortnight — counted from the first crossing — a card offers a new goal
   rather than leaving a finished plan on screen with nothing to do about it.
 
+- **A moment away is long enough to cross midnight.** The view model kept its
+  own date flow and assumed a resume would restart it; `ui` is shared with
+  `WhileSubscribed(5_000)`, so a return inside five seconds never re-subscribes
+  and the screen kept yesterday — which is switching apps for a moment across
+  midnight, or a phone correcting its clock while the app sits in the recents.
+  The app and the widgets now read one `DayChange.today`, kept honest by the
+  midnight alarm, the hourly worker, `BootReceiver`, every resume, and a tick for
+  a screen left open. `temporal-quick-return` backgrounds the app for two seconds,
+  moves the clock a fortnight and checks the card, the chip and the chart's
+  marker; it fails without the change.
+
 ### Known gaps
 
 

@@ -41,6 +41,7 @@ import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetUpdater
+import tech.idct.weighttracker.work.DayChange
 import tech.idct.weighttracker.work.HealthSyncWorker
 import tech.idct.weighttracker.work.Reminder
 import java.time.LocalDate
@@ -134,21 +135,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val backup = BackupService(app, supabase, auth, repo)
 
     /**
-     * Today's date, re-emitted just after each local midnight. Every derived number
-     * — the plan's target for today, ahead/behind, the day index the chart draws
-     * "today" at — depends on it, and it used to be read only when the database
-     * emitted, so a screen left open across midnight kept yesterday's plan line
-     * until something else changed. Re-subscription on resume restarts the flow,
-     * so a return from the background also picks up the current day.
+     * Today's date, and the same one the widgets use.
+     *
+     * Every derived number — the plan's target for today, ahead/behind, the day
+     * index the chart draws "today" at — hangs off it, and it used to be a private
+     * flow of this view model's own, ticking at midnight, with a comment saying
+     * "re-subscription on resume restarts the flow, so a return from the background
+     * also picks up the current day".
+     *
+     * That was the assumption and it is not true. `ui` is shared with
+     * `WhileSubscribed(5_000)`, so a return inside five seconds never unsubscribes
+     * and never re-subscribes: nothing restarts, and the screen keeps the day it
+     * had. A person switching apps for a moment across midnight sees yesterday's
+     * plan line; so does one whose phone corrects its clock while the app sits in
+     * the recents. It cost four temporal scenarios a full run, where the harness's
+     * seven-second pause was cut short by the app being resumed by something else
+     * (PLAN/05) and the real return landed inside the grace.
+     *
+     * [DayChange.today] is a StateFlow that several people keep honest — the
+     * midnight alarm, `PlanRefreshWorker`'s hourly beat, `BootReceiver` on
+     * TIME_SET and TIMEZONE_CHANGED, [onAppResumed] below, and the tick in `init`
+     * for a screen left open — and it conflates, so saying the same day twice
+     * costs nothing. Reading it here makes the app and the launcher agree about
+     * what day it is by construction rather than by two mechanisms happening to
+     * arrive at the same answer.
      */
-    private val today: Flow<LocalDate> = flow {
-        while (true) {
-            val now = LocalDate.now()
-            emit(now)
-            val midnight = now.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            delay((midnight - System.currentTimeMillis()).coerceAtLeast(1_000L) + 1_000L)
-        }
-    }
+    private val today: Flow<LocalDate> = DayChange.today
 
     val ui: StateFlow<AppUiState> = combine(
         repo.observeEntries(),
@@ -201,6 +213,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshHealthState()
         watchForBackup()
         watchSession()
+        tickOverMidnight()
+    }
+
+    /**
+     * Midnight, for a screen somebody is looking at.
+     *
+     * [DayChange]'s alarm and `PlanRefreshWorker`'s hourly beat both set the day, and
+     * they are what a widget on a launcher depends on — but an alarm can be missed,
+     * and "the app is open at 00:00" is the one case where the app can simply notice
+     * for itself. It writes to the shared StateFlow rather than keeping a date of its
+     * own, so there is still only one answer to what day it is; conflation means the
+     * write is free whenever one of the others got there first.
+     */
+    private fun tickOverMidnight() {
+        viewModelScope.launch {
+            while (true) {
+                DayChange.markToday()
+                val now = LocalDate.now()
+                val midnight = now.plusDays(1)
+                    .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                delay((midnight - System.currentTimeMillis()).coerceAtLeast(1_000L) + 1_000L)
+            }
+        }
     }
 
     /**
@@ -282,6 +317,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Section 4 rule 1: autosync runs on every app open, silently. */
     fun onAppResumed() {
+        // First, and not inside the coroutine below: the day is what every number on
+        // the screen about to be drawn is measured against, and it costs one
+        // comparison when nothing has changed.
+        DayChange.markToday()
         refreshHealthState()
         billing.restorePurchases()
         viewModelScope.launch {

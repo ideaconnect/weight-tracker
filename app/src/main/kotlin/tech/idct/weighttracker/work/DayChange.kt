@@ -74,6 +74,18 @@ object DayChange {
     private val _today = MutableStateFlow(LocalDate.now())
     val today: StateFlow<LocalDate> = _today.asStateFlow()
 
+    /**
+     * Say what day it is, and nothing else.
+     *
+     * The whole of [refresh] minus the redraw, for callers that only need the app's
+     * idea of the date brought up to now: the view model on every resume, and its
+     * own midnight tick. A StateFlow conflates equal values, so calling this on a
+     * day that has not changed costs nothing and wakes nobody.
+     */
+    fun markToday() {
+        _today.value = LocalDate.now()
+    }
+
     /** Everything that shows "today" outside the app: the widgets and a posted reminder. */
     suspend fun refresh(context: Context) {
         // First, and here rather than in the worker below: this is the source
