@@ -3,6 +3,7 @@ package tech.idct.weighttracker.domain
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -106,6 +107,47 @@ data class PlanStats(
      * number that only reads as a demand.
      */
     val kcalOutOfReach: Boolean get() = hasKcal && neededKcalRounded > PlanMath.MAX_ACTIONABLE_KCAL
+
+    /**
+     * The *plan's own* pace as energy, which is not [neededKcalPerDay].
+     *
+     * That one is a catch-up rate — what is left over the days left — so it only
+     * exists once there is something to catch up on, and it says nothing about
+     * whether the plan was reasonable to begin with. This is what the plan asks for
+     * every day of its life, from the morning it is drawn: the same figure on day
+     * one and on day one hundred, because [planRatePerDay] does not move.
+     *
+     * It is what a draft can be judged on, and judging a draft is the point. A
+     * one-kilo week asks for about 1200 kcal a day from its first morning, and the
+     * app used to accept it without comment and only speak up on day five, when the
+     * catch-up rate had climbed past [PlanMath.MAX_ACTIONABLE_KCAL]. By then the
+     * person has had five bad mornings to learn it from.
+     */
+    val planKcalPerDay: Float get() = planRatePerDay * PlanMath.KCAL_PER_KG
+
+    /** To the nearest 10 kcal, as [neededKcalRounded] is, and for the same reason. */
+    val planKcalRounded: Int get() = (planKcalPerDay / 10f).roundToInt() * 10
+
+    /** How hard this plan asks somebody to work. See [PlanPace]. */
+    val pace: PlanPace get() = PlanMath.pace(planKcalRounded)
+}
+
+/**
+ * How hard a plan asks somebody to work, by its own daily energy figure.
+ *
+ * The two thresholds are [PlanMath.STEEP_KCAL] and [PlanMath.MAX_ACTIONABLE_KCAL],
+ * and they live in [PlanMath] rather than in a screen so the editor, the home screen
+ * and the widgets can never grade the same plan differently.
+ */
+enum class PlanPace {
+    /** Nothing to say beyond the number. */
+    STEADY,
+
+    /** More than most guidance suggests; said plainly, in amber, and still allowed. */
+    STEEP,
+
+    /** Past what the app will put a number on at all. Refused. */
+    OUT_OF_REACH,
 }
 
 /** What [PlanMath.startWeightNeed] found: whether today's weight is settled yet. */
@@ -144,6 +186,17 @@ object PlanMath {
      * would be worse than not printing it.
      */
     const val MAX_ACTIONABLE_KCAL = 2000
+
+    /**
+     * Where a plan stops being a steady pace and becomes a hard one.
+     *
+     * About a kilogram a week, which is roughly 1200 kcal a day and more than the
+     * usual guidance of half that. It is not a refusal — people set hard plans on
+     * purpose and the app does not scold (§12) — it is the point at which saying
+     * nothing would be the app knowing something and keeping it to itself. §5's own
+     * worked example is about 370 kcal a day and sits well under it.
+     */
+    const val STEEP_KCAL = 1000
 
     fun dayIndex(startDate: LocalDate, date: LocalDate): Int =
         ChronoUnit.DAYS.between(startDate, date).toInt()
@@ -363,5 +416,54 @@ object PlanMath {
     fun validateTarget(startKg: Float, targetKg: Float): String? = when {
         abs(startKg - targetKg) < 0.05f -> "Target is the same as your starting weight."
         else -> null
+    }
+
+    /** The grade for a daily energy figure. One rule, so no two surfaces differ. */
+    fun pace(kcalPerDay: Int): PlanPace = when {
+        kcalPerDay > MAX_ACTIONABLE_KCAL -> PlanPace.OUT_OF_REACH
+        kcalPerDay > STEEP_KCAL -> PlanPace.STEEP
+        else -> PlanPace.STEADY
+    }
+
+    /**
+     * The grade a draft would have, before it is a plan.
+     *
+     * Built the way the plan really would be and read the way every other surface
+     * reads it — [newPlan], then [stats] on its own first day with nothing logged —
+     * so the editor cannot quote a figure the home screen will not repeat tomorrow.
+     */
+    fun draftStats(
+        today: LocalDate,
+        startKg: Float,
+        targetKg: Float,
+        mode: PlanMode,
+        targetDate: LocalDate?,
+        ratePerWeek: Float?,
+    ): PlanStats = stats(
+        plan = newPlan(today, startKg, targetKg, mode, targetDate, ratePerWeek),
+        entries = emptyList(),
+        today = today,
+    )
+
+    /**
+     * The soonest target date at which this weight change stops being out of reach.
+     *
+     * What the editor offers instead of simply refusing: a plan that asks for more
+     * than [MAX_ACTIONABLE_KCAL] a day needs either a lighter goal or more days, and
+     * this is the fewest days that will do it.
+     *
+     * Rounded up and no further. A day of margin was added at first, on the theory
+     * that landing exactly on the threshold would be refused by the same arithmetic
+     * that suggested it — it is not, because [pace] refuses what is *over* the
+     * threshold, and rounding a figure already at or under it to the nearest 10 kcal
+     * cannot carry it above. The margin only made the suggestion later than it needed
+     * to be, which a test caught: three days is enough for half a kilo, and it was
+     * offering four.
+     */
+    fun earliestActionableDate(startKg: Float, targetKg: Float, from: LocalDate): LocalDate {
+        val kg = abs(startKg - targetKg)
+        if (kg < 0.05f) return from.plusDays(1)
+        val days = ceil(kg * KCAL_PER_KG / MAX_ACTIONABLE_KCAL).toLong()
+        return from.plusDays(max(1L, days))
     }
 }

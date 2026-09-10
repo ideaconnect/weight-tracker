@@ -2,6 +2,7 @@ package tech.idct.weighttracker.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -501,6 +502,138 @@ class PlanMathTest {
         assertEquals("79.2", Units.format(79.2f, WeightUnit.KG))
         assertEquals("174.6", Units.format(79.2f, WeightUnit.LB))
         assertEquals(79.2f, Units.fromDisplay(Units.toDisplay(79.2f, WeightUnit.LB), WeightUnit.LB), 0.01f)
+    }
+
+    // ---- how hard a plan asks somebody to work -----------------------------
+    //
+    // PLAN/03: the app used to accept a one-kilo week without comment and only
+    // speak up on day five, once the *catch-up* rate had run past
+    // MAX_ACTIONABLE_KCAL. The plan's own rate says the same thing on the morning
+    // it is drawn, and does not move afterwards.
+
+    private fun draft(kgToLose: Float, days: Long) = PlanMath.draftStats(
+        today = start,
+        startKg = 82.0f,
+        targetKg = 82.0f - kgToLose,
+        mode = PlanMode.BY_DATE,
+        targetDate = start.plusDays(days),
+        ratePerWeek = null,
+    )
+
+    /**
+     * §5's own example, which must not be scolded. 7.4 kg over 152 days is about
+     * 410 kcal a day — and note that this is *not* the 370 the home screen prints on
+     * day 57. That one is [PlanStats.neededKcalRounded], the catch-up rate over the
+     * 95 days left, and the two figures being different is the whole reason this
+     * grade is measured on the plan's own rate: a draft has no catch-up to do.
+     */
+    @Test
+    fun `the worked example is a steady pace`() {
+        val stats = PlanMath.stats(samplePlan, sampleEntries, today)
+        assertEquals("the plan's own rate", 410, stats.planKcalRounded)
+        assertEquals("the catch-up rate, which Home prints", 370, stats.neededKcalRounded)
+        assertEquals(PlanPace.STEADY, stats.pace)
+    }
+
+    /**
+     * On the morning a plan is created the two figures are the same one, which is
+     * what lets the editor quote a number the home screen will repeat that day:
+     * nothing has been lost yet, so what is left over the days left *is* the plan's
+     * own pace. They part company afterwards, and should.
+     */
+    @Test
+    fun `the editor quotes the figure Home prints that morning`() {
+        val draft = draft(kgToLose = 3f, days = 60)
+        assertEquals(draft.planKcalRounded, draft.neededKcalRounded)
+        assertTrue("and there is a figure to print", draft.hasKcal)
+    }
+
+    /** A kilo a week is about 1200 kcal a day, which is the case the ticket names. */
+    @Test
+    fun `a one-kilo week is steep from its first morning`() {
+        val stats = draft(kgToLose = 1f, days = 7)
+        assertEquals(1200, stats.planKcalRounded)
+        assertEquals(PlanPace.STEEP, stats.pace)
+        // And it says so on day zero, before anything has been logged against it.
+        assertEquals(0, stats.daysSinceStart)
+    }
+
+    /** The plan's own rate does not move; the catch-up rate is what runs away. */
+    @Test
+    fun `the plan rate is the same figure on day one and day one hundred`() {
+        val early = PlanMath.stats(samplePlan, sampleEntries, start.plusDays(1))
+        val late = PlanMath.stats(samplePlan, sampleEntries, start.plusDays(100))
+        assertEquals(early.planKcalRounded, late.planKcalRounded)
+        assertTrue("the catch-up rate does move", late.neededKcalRounded > early.neededKcalRounded)
+    }
+
+    /** Both thresholds, from just under to just over. */
+    @Test
+    fun `the two thresholds are where PlanMath says they are`() {
+        assertEquals(PlanPace.STEADY, PlanMath.pace(PlanMath.STEEP_KCAL))
+        assertEquals(PlanPace.STEEP, PlanMath.pace(PlanMath.STEEP_KCAL + 10))
+        assertEquals(PlanPace.STEEP, PlanMath.pace(PlanMath.MAX_ACTIONABLE_KCAL))
+        assertEquals(PlanPace.OUT_OF_REACH, PlanMath.pace(PlanMath.MAX_ACTIONABLE_KCAL + 10))
+    }
+
+    /** Two kilos in three days is 5600 kcal a day: refused, not merely warned about. */
+    @Test
+    fun `a plan nobody could keep is out of reach`() {
+        assertEquals(PlanPace.OUT_OF_REACH, draft(kgToLose = 2f, days = 3).pace)
+    }
+
+    /** An undated plan asks for no daily rate, so there is nothing to grade. */
+    @Test
+    fun `an open-ended plan is never steep`() {
+        val stats = PlanMath.draftStats(
+            today = start,
+            startKg = 82.0f,
+            targetKg = 70.0f,
+            mode = PlanMode.NO_DEADLINE,
+            targetDate = null,
+            ratePerWeek = 0.5f,
+        )
+        assertEquals(0, stats.planKcalRounded)
+        assertEquals(PlanPace.STEADY, stats.pace)
+    }
+
+    /**
+     * The way out the editor offers has to actually work, or it is worse than no
+     * suggestion at all: taking it must leave the plan inside the threshold.
+     */
+    @Test
+    fun `the earliest workable date really is workable`() {
+        listOf(0.5f, 1f, 2f, 5f, 7.4f, 20f).forEach { kg ->
+            val date = PlanMath.earliestActionableDate(82.0f, 82.0f - kg, start)
+            assertTrue("$kg kg: $date is not after the start", date.isAfter(start))
+            val onIt = PlanMath.draftStats(
+                today = start,
+                startKg = 82.0f,
+                targetKg = 82.0f - kg,
+                mode = PlanMode.BY_DATE,
+                targetDate = date,
+                ratePerWeek = null,
+            )
+            assertNotEquals("$kg kg on $date is still refused", PlanPace.OUT_OF_REACH, onIt.pace)
+            // And it is the *earliest*: a day sooner is not workable. (Where the
+            // suggestion is the very next day the plan was never out of reach at
+            // all, so there is nothing to be earlier than.)
+            if (date.isAfter(start.plusDays(1))) {
+                val dayBefore = PlanMath.draftStats(
+                    today = start,
+                    startKg = 82.0f,
+                    targetKg = 82.0f - kg,
+                    mode = PlanMode.BY_DATE,
+                    targetDate = date.minusDays(1),
+                    ratePerWeek = null,
+                )
+                assertEquals(
+                    "$kg kg: ${date.minusDays(1)} would have done, so the suggestion is late",
+                    PlanPace.OUT_OF_REACH,
+                    dayBefore.pace,
+                )
+            }
+        }
     }
 
     @Test

@@ -4,6 +4,7 @@ import tech.idct.weighttracker.domain.AppSettings
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.PlanPace
 import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
@@ -244,6 +245,59 @@ object Format {
         if (stats.kcalOutOfReach) return OUT_OF_REACH
         val word = if (stats.direction > 0) "deficit" else "surplus"
         return "≈${stats.neededKcalRounded} kcal / day $word needed"
+    }
+
+    /**
+     * What the plan editor says about a draft, before it is a plan.
+     *
+     * The three grades of [PlanPace], in the words the rest of the app already uses
+     * for energy, so that a figure met here is recognised when it turns up on Home
+     * tomorrow. §12: warm but factual, and the app never scolds — a steep plan is a
+     * choice somebody is allowed to make, so it is described and then permitted. The
+     * out-of-reach one is the only refusal, and it carries its own way out rather
+     * than only a problem. The remedy is part of the sentence and not a second line
+     * somewhere else: on screen the refusal belongs beside the target it is about,
+     * and a "soonest date that works" a whole form below it read as an unrelated
+     * remark. It travels with the sentence into the view model's toast too, where
+     * there is nowhere else for it to go.
+     *
+     * Null where there is no figure at all: an undated plan asks for no daily rate,
+     * so there is nothing to grade and nothing to say.
+     */
+    fun draftEnergy(stats: PlanStats): String? {
+        if (!stats.dated || stats.planKcalRounded <= 0) return null
+        val word = if (stats.direction > 0) "deficit" else "surplus"
+        val figure = "≈${stats.planKcalRounded} kcal / day $word"
+        return when (stats.pace) {
+            PlanPace.STEADY -> "$figure — a steady pace."
+            PlanPace.STEEP ->
+                "$figure, which is more than most guidance suggests. " +
+                    "A later date or a lighter goal would ease it."
+            PlanPace.OUT_OF_REACH -> {
+                val earliest = PlanMath.earliestActionableDate(
+                    stats.startKg, stats.targetKg, stats.startDate,
+                )
+                "$OUT_OF_REACH: this asks for $figure. " +
+                    "The soonest date that would work is ${earliest.format(isoDate)}."
+            }
+        }
+    }
+
+    /**
+     * [draftEnergy] said aloud, and null on exactly the same terms.
+     *
+     * The written form spends "≈" and a spaced slash on being short, and a screen
+     * reader gets neither — `ScreenSpeechTest` failed on this line the first time it
+     * shipped, which is what that rule is for. Only the figure needs rewriting; the
+     * sentences after it are already words.
+     */
+    fun spokenDraftEnergy(stats: PlanStats): String? {
+        val written = draftEnergy(stats) ?: return null
+        val word = if (stats.direction > 0) "deficit" else "surplus"
+        return written.replace(
+            "≈${stats.planKcalRounded} kcal / day $word",
+            "about ${stats.planKcalRounded} kcal a day $word",
+        )
     }
 
     /** The widget-sized version: "−370 kcal / day" for a deficit, "+" for a surplus. */

@@ -247,6 +247,61 @@ class TrackingTest : E2eTestBase() {
         screenshot("plan-edited")
     }
 
+    /**
+     * PLAN/03: a plan is graded while it can still be changed.
+     *
+     * The app used to accept a one-kilo week without comment and only speak up on
+     * day five, when the *catch-up* rate had run past what it will put a number on.
+     * The plan's own rate says the same thing on the morning it is drawn, so the
+     * editor says it there: nothing for a steady pace beyond the figure, a plain
+     * amber sentence for a steep one, and a refusal — with the soonest date that
+     * would work — for one nobody could keep.
+     */
+    @Test
+    fun aPlanIsGradedWhileItCanStillBeChanged() {
+        resetApp(seed = true)
+        launchApp()
+        waitFor("79.2", substring = true)
+
+        tapTab("Plan")
+        tap("Edit")
+        waitFor("Your goal")
+        // §5's own worked example: 7.4 kg over 152 days. Nothing to warn about, and
+        // the figure is the plan's own rate rather than Home's catch-up one.
+        waitFor("a steady pace", substring = true)
+        screenshot("plan-draft-steady")
+
+        // Down to a pace more than most guidance suggests, one 0.5 kg step at a time.
+        repeat(26) { tap("−") }
+        waitFor("more than most guidance suggests", substring = true)
+        assertNotVisible("Most likely impossible")
+        screenshot("plan-draft-steep")
+
+        // And past what the app will put a number on at all.
+        repeat(36) { tap("−") }
+        waitFor("Most likely impossible", substring = true)
+        waitFor("The soonest date that would work is", substring = true)
+        screenshot("plan-draft-out-of-reach")
+
+        // Refused: the button is there and does nothing, and the plan is untouched.
+        val before = runBlocking { repo.plan()!! }
+        tapInScroll("Save plan")
+        waitFor("Most likely impossible", substring = true)
+        runBlocking {
+            assertEquals("the plan was not changed", before.targetKg, repo.plan()!!.targetKg, 0.001f)
+        }
+
+        // Back inside the threshold, and it saves.
+        repeat(36) { tap("+") }
+        assertNotVisible("Most likely impossible")
+        tapInScroll("Save plan")
+        waitFor("Lost so far")
+        runBlocking {
+            assertTrue("the steep plan saved", repo.plan()!!.targetKg < before.targetKg)
+        }
+        screenshot("plan-draft-steep-saved")
+    }
+
     @Test
     fun finishPlan() {
         resetApp(seed = true)

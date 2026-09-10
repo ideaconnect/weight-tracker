@@ -73,6 +73,10 @@ SCENARIOS = [
     ("plan-start-synced", "TrackingTest#aSyncedWeightIsConfirmedBeforeItBecomesAPlansOrigin",
      "A weight Health Connect supplied for today is offered for confirmation, not taken: "
      "starting from it makes it the user's own entry."),
+    ("plan-feasibility", "TrackingTest#aPlanIsGradedWhileItCanStillBeChanged",
+     "A plan is graded while it can still be changed: the worked example is a steady pace, "
+     "a steeper draft is told so plainly, and one nobody could keep is refused with the "
+     "soonest date that would work."),
     ("plan-edit", "TrackingTest#editingAPlanKeepsItsOriginAndAsksNothing",
      "Editing a running plan moves the goal and leaves its pinned origin — and its start "
      "weight — exactly where they were."),

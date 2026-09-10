@@ -33,6 +33,7 @@ import tech.idct.weighttracker.domain.AppSettings
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.PlanPace
 import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.Units
@@ -362,6 +363,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- plan --------------------------------------------------------------
 
     /**
+     * PLAN/03's gate, on a plan as it would really be written.
+     *
+     * The editor refuses an out-of-reach draft while it can still be changed, which
+     * is the point of the whole ticket — but the editor grades the weight it
+     * *expects* to start from, and neither of the two paths here is given that. A
+     * new plan is pinned to the weight the user confirms on the dialog after the
+     * editor has gone, and a plan asking a steady 900 kcal against 82.4 kg asks an
+     * impossible 2100 against 84.0. An edit keeps §3's pinned origin, so its pace is
+     * measured from a weight and a date the editor never had either.
+     *
+     * Read the same way every surface reads a plan, on its own first day with
+     * nothing logged, so the sentence returned is the one Home would have printed.
+     */
+    private fun outOfReach(plan: Plan): String? {
+        val stats = PlanMath.stats(plan, emptyList(), plan.startDate)
+        return if (stats.pace == PlanPace.OUT_OF_REACH) Format.draftEnergy(stats) else null
+    }
+
+    /**
      * Section 3: startDate and startKg are pinned when the plan is created and the
      * plan line always begins there, so editing an existing plan leaves them alone.
      */
@@ -392,6 +412,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     targetDate = targetDate,
                     ratePerWeek = ratePerWeek,
                 )
+            }
+            // The same gate as startPlan's, on the plan as it would really be
+            // saved — an edit keeps §3's pinned origin, so the pace is measured from
+            // that weight and that date rather than from today's.
+            outOfReach(plan)?.let { problem ->
+                showToast(problem)
+                return@launch
             }
             repo.savePlan(plan)
             WidgetUpdater.updateAll(getApplication())
@@ -424,6 +451,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // is really pinned to, so §13's rule is checked again against it: a plan that
         // starts where it ends has no line and no progress to report.
         PlanMath.validateTarget(kg, draft.targetKg)?.let { problem ->
+            showToast(problem)
+            return problem
+        }
+        // The editor refused this already — but it graded the weight it *expected*
+        // to start from, and this is the weight the user has just confirmed. A plan
+        // that was steady against 82.4 kg can be out of reach against 84.0 kg, and
+        // the difference arrives on the dialog after the editor has gone.
+        outOfReach(
+            PlanMath.newPlan(today, kg, draft.targetKg, draft.mode, draft.targetDate, draft.ratePerWeek)
+        )?.let { problem ->
             showToast(problem)
             return problem
         }

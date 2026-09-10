@@ -801,6 +801,19 @@ Five things asked for after living with the app on a phone.
   `setAdSize` declares — and the test creative confirms it: "This is a 320x50
   test ad."
 
+- **A plan is graded while it can still be changed.** A one-kilo week asks for
+  about 1200 kcal a day from its first morning, and the app used to accept it
+  without comment and speak up only on day five, once the *catch-up* rate had run
+  past what it will put a number on. The plan's own rate — `planRatePerDay` times
+  8400 — says the same thing on the morning it is drawn and never moves, so the
+  editor prints it under the controls that decide it: nothing beyond the figure
+  for a steady pace, a plain amber sentence above `PlanMath.STEEP_KCAL` (1000),
+  and a refusal above `MAX_ACTIONABLE_KCAL` carrying the soonest date that would
+  work. Refused again in the view model, which grades the plan as it would really
+  be written — a new plan is pinned to the weight confirmed after the editor has
+  gone, and an edit keeps the original origin, so neither is the draft the editor
+  saw.
+
 ### Known gaps
 
 

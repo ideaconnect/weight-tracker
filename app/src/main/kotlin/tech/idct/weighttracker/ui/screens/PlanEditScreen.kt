@@ -30,10 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.PlanPace
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.DEFAULT_START_KG
@@ -118,7 +121,19 @@ fun PlanEditScreen(
     val dateOptions = remember(today, targetDate) {
         (defaultDateOptions(today) + targetDate).distinct().sorted()
     }
+    // What this draft would be if it were saved, read exactly as a saved plan is
+    // read: PlanMath builds it and PlanMath grades it, so the figure quoted here is
+    // the figure Home prints tomorrow morning.
+    val draft = remember(planStart, startKg, targetKg, mode, targetDate, ratePerWeek) {
+        PlanMath.draftStats(planStart, startKg, targetKg, mode, targetDate, ratePerWeek)
+    }
+    val energy = Format.draftEnergy(draft)
+    // §13's rule about the target, and the one PLAN/03 adds: a plan whose own pace
+    // has already run past what the app will put a number on is not a plan, it is a
+    // sentence the home screen would have to print every morning. Refused here, at
+    // the moment it can still be changed, rather than diagnosed on day five.
     val error = PlanMath.validateTarget(startKg, targetKg)
+        ?: if (draft.pace == PlanPace.OUT_OF_REACH) energy else null
 
     // Stepped in the unit on screen, then converted, so half a pound is half a pound
     // rather than whatever survives rounding a converted step.
@@ -185,6 +200,15 @@ fun PlanEditScreen(
                 }
             }
             Text(
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .semantics {
+                        // The refusal is the same sentence, and carries the same "≈"
+                        // and spaced slash into the one place it is printed in red.
+                        if (draft.pace == PlanPace.OUT_OF_REACH) {
+                            Format.spokenDraftEnergy(draft)?.let { contentDescription = it }
+                        }
+                    },
                 text = error ?: if (plan != null) {
                     "Starting from ${Units.formatWithUnit(startKg, unit)} on " +
                         "${plan.startDate.format(Format.isoDate)}."
@@ -195,7 +219,6 @@ fun PlanEditScreen(
                 },
                 style = TextStyle(fontSize = 11.5.sp),
                 color = if (error != null) colors.behind else colors.muted,
-                modifier = Modifier.padding(start = 4.dp),
             )
         }
 
@@ -368,6 +391,22 @@ fun PlanEditScreen(
             }
         }
 
+        // The plan's own daily energy, under the controls that decide it and above the
+        // button that commits it. Amber is colors.behind used as a warning, never
+        // WtTheme.accent — see CLAUDE.md, "The energy figure": accent would be green
+        // on a draft that is somehow on track while asking for the impossible.
+        if (energy != null && error == null) {
+            Text(
+                energy,
+                style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
+                color = if (draft.pace == PlanPace.STEADY) colors.muted else colors.behind,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .semantics {
+                        Format.spokenDraftEnergy(draft)?.let { contentDescription = it }
+                    },
+            )
+        }
         Spacer(Modifier.height(4.dp))
         PrimaryButton(
             label = if (plan == null) "Start this plan" else "Save plan",

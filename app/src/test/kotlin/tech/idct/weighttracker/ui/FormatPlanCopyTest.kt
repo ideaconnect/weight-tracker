@@ -270,6 +270,59 @@ class FormatPlanCopyTest {
         assertEquals("", Format.projection(stats(entry(start, 82.4f))))
     }
 
+    /**
+     * PLAN/03's three grades, in the words the editor prints and the words a screen
+     * reader is given. Both, because the written form spends "≈" and a spaced slash
+     * on being short and `ScreenSpeechTest` refuses to let either be read aloud as
+     * written — which it did, on this very line, the first time it shipped.
+     */
+    @Test
+    fun `a draft is graded in words, and the words can be read out`() {
+        fun draft(kg: Float, days: Long) = PlanMath.draftStats(
+            today = start,
+            startKg = 82.0f,
+            targetKg = 82.0f - kg,
+            mode = PlanMode.BY_DATE,
+            targetDate = start.plusDays(days),
+            ratePerWeek = null,
+        )
+
+        val steady = draft(kg = 3f, days = 90)
+        assertEquals("≈280 kcal / day deficit — a steady pace.", Format.draftEnergy(steady))
+        assertEquals("about 280 kcal a day deficit — a steady pace.", Format.spokenDraftEnergy(steady))
+
+        val steep = draft(kg = 1f, days = 7)
+        assertEquals(
+            "≈1200 kcal / day deficit, which is more than most guidance suggests. " +
+                "A later date or a lighter goal would ease it.",
+            Format.draftEnergy(steep),
+        )
+
+        // The refusal carries its own way out, because it also has to work as a toast.
+        val hopeless = draft(kg = 2f, days = 3)
+        val refusal = Format.draftEnergy(hopeless)!!
+        assertTrue(refusal, refusal.startsWith(Format.OUT_OF_REACH))
+        assertTrue(refusal, refusal.contains("The soonest date that would work is"))
+
+        // A gain plan is the same arithmetic with the other word.
+        val gain = PlanMath.draftStats(
+            today = start,
+            startKg = 60.0f,
+            targetKg = 63.0f,
+            mode = PlanMode.BY_DATE,
+            targetDate = start.plusDays(90),
+            ratePerWeek = null,
+        )
+        assertEquals("≈280 kcal / day surplus — a steady pace.", Format.draftEnergy(gain))
+
+        // Nothing to grade without a deadline, so nothing is said.
+        assertNull(
+            Format.draftEnergy(
+                PlanMath.draftStats(start, 82.0f, 70.0f, PlanMode.NO_DEADLINE, null, 0.5f)
+            )
+        )
+    }
+
     @Test
     fun `a lapsed plan nobody logged against may still be edited`() {
         val s = stats(today = afterTheDate)

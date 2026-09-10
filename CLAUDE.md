@@ -61,6 +61,28 @@ The amber here is `colors.behind` / `palette.behindColor` used as a warning, not
 `WtTheme.accent` — which would be green on the rare plan that is somehow still on
 track while asking for the impossible.
 
+There is a second energy figure and it is not that one. `PlanStats.planKcalPerDay`
+is the plan's *own* rate — `planRatePerDay` × `KCAL_PER_KG` — which is the same
+number on day one and on day one hundred, because the plan line does not move. The
+catch-up rate says nothing about whether a plan was reasonable to begin with, and
+waiting for it to run away means the app diagnoses a hopeless plan on day five, from
+five bad mornings. The plan's own rate says it while the editor is still open.
+
+`PlanMath.pace` grades that figure into `PlanPace`: STEADY, STEEP above
+`PlanMath.STEEP_KCAL` (1000, about a kilo a week), OUT_OF_REACH above
+`MAX_ACTIONABLE_KCAL`. Steep is described and allowed — §12 says the app does not
+scold, and a hard plan is somebody's to choose. Out of reach is refused, in the
+editor where it can still be changed and again in `AppViewModel`, which grades the
+plan as it would really be written: a new plan is pinned to the weight confirmed on
+the dialog *after* the editor has gone, and an edit keeps §3's origin, so neither
+path is graded on what the editor saw. The refusal carries its own way out —
+`PlanMath.earliestActionableDate`, the fewest days that clear the threshold — because
+it also has to work as a toast, where there is nowhere else to put it.
+
+On the morning a plan is created the two figures are the same number, which is what
+lets the editor quote something Home will repeat that day; they part company
+afterwards, and `PlanMathTest` pins both halves of that.
+
 ## Read aloud
 
 The status colour is the message, and a screen reader receives none of it, so

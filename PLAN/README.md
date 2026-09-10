@@ -9,7 +9,7 @@ work through. Ordered by how much a real user is likely to notice.
 |---|--------|--------|----------------|
 | 01 | [Today as an event](01-today-as-an-event.md) | small | the app can reopen on yesterday |
 | 02 | [The morning card's verdict](02-morning-card-verdict.md) | small | steep plans read "behind" every morning |
-| 03 | [Feasibility at plan creation](03-plan-feasibility-at-creation.md) | small | impossible plans are diagnosed on day ten, not day zero |
+| 03 | [Feasibility at plan creation](DONE/03-plan-feasibility-at-creation.md) | small | **done** — graded in the editor, refused if impossible |
 | 04 | [A reached plan's afterlife](04-reached-plan-afterlife.md) | medium | 100% for ever, with a projection of today |
 | 05 | [The ad SDK and the foreground](DONE/05-ad-sdk-foreground-blip.md) | investigation | **done** — blip never reproduced; the banner is fixed anyway |
 | 06 | [Widget rendering off the broadcast path](DONE/06-widget-rendering-off-broadcast.md) | medium | **done** — off the broadcast, and off the main thread |
