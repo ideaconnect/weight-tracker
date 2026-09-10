@@ -17,7 +17,7 @@ work through. Ordered by how much a real user is likely to notice.
 | 08 | [One word for the pace](DONE/08-unify-pace-wording.md) | trivial | **done** — "On pace" on every surface |
 | 09 | [Audit History](DONE/09-history-audit.md) | medium | **done** — three scenarios, and deleting says what it costs |
 | 10 | [The widget window and the app window](DONE/10-widget-window-vs-app-window.md) | decision | **done** — one rule frames the landing on both |
-| 11 | [The chart announces its verdict](11-chart-accessibility-verdict.md) | small | **done** — screen readers get the verdict too |
+| 11 | [The chart announces its verdict](DONE/11-chart-accessibility-verdict.md) | small | **done** — screen readers get the verdict too |
 
 A finished ticket keeps its write-up and moves to [DONE/](DONE/); the row above
 stays, so the table is the whole history rather than only what is left.
