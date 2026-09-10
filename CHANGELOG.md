@@ -770,7 +770,9 @@ Five things asked for after living with the app on a phone.
   the midnight fix is untouched. A repaint whose inputs have not changed is
   skipped for up to ten seconds, which was about half of them. The worst paint in
   a run fell from 1270 ms to 531 ms and the widget-sizing profiles run about 40%
-  faster.
+  faster. The unique work is `APPEND_OR_REPLACE`: `KEEP` drops a request made
+  while a paint is *running*, and a paint in flight has already read its data, so
+  moving the clock at the wrong moment left the launcher on yesterday's colour.
 
 - **A touch target is measured as built, not as currently visible.**
   `ScreenSpeechTest` read `boundsInRoot`, which Compose clips to the screen, so
@@ -778,6 +780,26 @@ Five things asked for after living with the app on a phone.
   and §12's 44 dp rule passed or failed on scroll offset. It reads the node's own
   laid-out size now, which also measures controls scrolled out of view instead of
   skipping them.
+
+- **The ad banner follows the activity, and is the size section 10 asks for.**
+  The `AdView` was never paused, resumed or destroyed, so it kept its WebView and
+  its refresh timer running while the app was in the background and outlived the
+  composition that made it. `MobileAds.initialize` also ran on the main thread
+  inside `Application.onCreate`, against Google's own guidance. Both are fixed,
+  and `backgroundApp` now asserts in every scenario that the app has not come
+  back to the foreground by itself — which is the thing PLAN/05 saw once and
+  which never reproduced afterwards.
+- **A banner does not hold its view in snapshot state.** The first attempt at the
+  above kept the `AdView` in a `mutableStateOf` written from the `AndroidView`
+  factory, which is a snapshot write from inside the layout pass; it crashed the
+  process about one run in three, in `SnapshotStateObserver.sendNotifications`
+  under `ViewRootImpl.doTraversal`, on screens with no banner on them.
+- **A 468x60 ad was being served into a 320x50 slot.** The AdView was stretched
+  to `MATCH_PARENT` inside the box, and the SDK fits a creative to the view it is
+  given, so it fetched the larger one and the layout squeezed it back with a
+  black bar above and below. The view is `WRAP_CONTENT` now — the size
+  `setAdSize` declares — and the test creative confirms it: "This is a 320x50
+  test ad."
 
 ### Known gaps
 

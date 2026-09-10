@@ -21,6 +21,7 @@ import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.data.account.SupabaseAuth
@@ -253,6 +254,20 @@ abstract class E2eTestBase {
     protected fun backgroundApp(pauseMs: Long = 7_000) {
         device.pressHome()
         SystemClock.sleep(pauseMs)
+        // An app that comes back to the front on its own is a bug, and PLAN/05 saw
+        // one: MainActivity STOPPED, then RESTARTED and RESUMED four seconds later
+        // with nobody touching the device, and PAUSED again before the harness had
+        // done anything. Whatever the cause — the ad SDK's unpaused banner was the
+        // best suspect and is now paused with the activity — the way to know it has
+        // not come back is to look, and to look on every scenario that ever leaves
+        // the app rather than once in a log. It also matters to what the app then
+        // reads: a resume restarts the five-second grace that keeps the ui flow
+        // alive, which is the whole reason [pauseMs] exists.
+        assertNotEquals(
+            "the app came back to the foreground on its own during the $pauseMs ms it was away",
+            app.packageName,
+            device.currentPackageName,
+        )
     }
 
     protected fun foregroundApp() {

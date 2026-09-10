@@ -26,10 +26,17 @@ import tech.idct.weighttracker.widget.WidgetUpdater
  * its way out of — the only safe answer is not to be on that clock at all.
  *
  * So the receivers and the cold-start path record that a repaint is wanted and this
- * runs it. Unique and [ExistingWorkPolicy.KEEP], so a burst of triggers is one
- * paint: a request dropped because one is already queued is a request for the same
- * picture, since [WidgetUpdater.updateAll] reads the data at paint time rather than
- * carrying it.
+ * runs it.
+ *
+ * Unique, and [ExistingWorkPolicy.APPEND_OR_REPLACE] rather than `KEEP`. `KEEP` was
+ * the obvious choice and it is wrong, for a reason that only shows up about one run
+ * in three: it drops a request when one is *running*, not only when one is queued,
+ * and a paint already in flight has already read its data. Move the clock forward
+ * while a repaint is running and the new day's request is the one that gets dropped,
+ * so the launcher keeps yesterday's colour until the next hourly beat — which is
+ * exactly what `temporal-widgets` caught, both widgets still green forty seconds
+ * after the day turned. Appending costs a second pass instead, and a second pass
+ * over unchanged data is nearly free: [WidgetUpdater.updateAll] skips it.
  *
  * It does not replace the direct call. Anything already holding a background thread
  * with time to spend — a worker, the view model, the debug fixture loader — still
@@ -57,7 +64,7 @@ class WidgetRefreshWorker(
         fun enqueue(context: Context) {
             val request = OneTimeWorkRequestBuilder<WidgetRefreshWorker>().build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(NAME, ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 }

@@ -105,6 +105,19 @@ an ANR on a bad one, and it had nothing to do with broadcasts at all.
 - **`signup` timed out against Supabase** (`SocketTimeoutException` on the verify
   call) and passed on a re-run. Network, not the app.
 
+## Follow-up (2026-09-10, found while working PLAN/05)
+
+- **`ExistingWorkPolicy.KEEP` was the wrong policy**, and the ticket proposed it.
+  It drops a request when one is *running*, not only when one is queued, and a
+  paint already in flight has already read its data — so moving the clock while a
+  repaint runs drops the new day's request and the launcher keeps yesterday's
+  colour until the hourly beat. `temporal-widgets` failed on it in a full suite run
+  (both widgets still green forty seconds after the day turned) and passed on the
+  next, which is the one-run-in-three shape. It is `APPEND_OR_REPLACE` now: a
+  second pass instead of a dropped one, and a second pass over unchanged data is
+  nearly free because the fingerprint skips it. Four consecutive runs of
+  `temporal-widgets` since, plus the full suite.
+
 ## Acceptance
 
 - No widget update runs on the broadcast thread's clock. *Met: the three broadcast

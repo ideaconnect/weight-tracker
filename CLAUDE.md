@@ -298,11 +298,19 @@ wrong.
   same shape. So `WidgetUpdater` has two doors. `updateAll` paints now and is for a
   caller that must know it has happened, which the view model does because its toast
   says "widgets updated". `requestRefresh` hands the job to `WidgetRefreshWorker`
-  (unique work, `KEEP`, so a burst of triggers is one paint) and is what the
+  (unique work, `APPEND_OR_REPLACE`) and is what the
   reminder's receiver, the midnight alarm and `Application.onCreate` use, the last
   of those because a cold start is very often a widget broadcast's own doing.
   `DayChange.refresh` still sets `DayChange.today` inline before it enqueues, or the
   worker would repaint yesterday.
+- `ExistingWorkPolicy.KEEP` is the obvious policy for that worker and it is wrong,
+  in a way that shows up about one run in three. It drops a request when one is
+  *running*, not only when one is queued — and a paint already in flight has already
+  read its data. Move the clock while a repaint is running and the new day's request
+  is the one dropped, so the launcher keeps yesterday's colour until the next hourly
+  beat. `temporal-widgets` caught it: both widgets still green forty seconds after
+  the day turned. `APPEND_OR_REPLACE` queues a second pass instead, and a second pass
+  over unchanged data is nearly free because of the fingerprint below.
 - The same measurement found something nobody had looked for: `updateAll` was
   running on the **main thread**, because every caller in `AppViewModel` is a
   `viewModelScope.launch` and that is `Dispatchers.Main`. It is
@@ -318,6 +326,28 @@ wrong.
   for exactly that reason, and `WidgetFingerprintTest` pins the day, the readings,
   the plan, the unit, the theme, the entitlement, and the status colour turning while
   nothing is logged.
+- An `AdView` has three lifecycle calls and the app was making none of them.
+  `pause()`, `resume()` and `destroy()` are not optional on that API: an unpaused
+  banner goes on running — its WebView, its refresh timer, its binding to the Play
+  services ads process — for as long as the view exists, whether or not anybody is
+  looking. That is the shape of what PLAN/05 recorded: `MainActivity` STOPPED, then
+  RESTARTED and RESUMED four seconds later with nobody touching the device, with
+  "BoundBrokerSvc onUnbind com.google.android.gms.ads.service.START" a second
+  before it. That signature never reproduced afterwards and so was never pinned on
+  the SDK — but the banner now follows the activity and is destroyed with the
+  composition, and `MobileAds.initialize` runs on IO rather than in the middle of
+  `Application.onCreate`, which is Google's own guidance and the same cold-start
+  clock the widgets were moved off. `E2eTestBase.backgroundApp` asserts the app is
+  not in the foreground after its pause, so every scenario that ever leaves the app
+  is now a test of this.
+- A banner's size is decided by the view, not by the box around it. §10 asks for
+  320x50; the AdView was stretched to MATCH_PARENT inside a 320x50 Compose box on
+  the theory that the box decided, and the SDK — which fits a creative to the view
+  it is given — duly fetched a 468x60 one, which was then squeezed back into the
+  box with a black bar above and below. `WRAP_CONTENT`, so the view is the size
+  `setAdSize` declared, is the whole fix. The test creative names its own size, so
+  a screenshot settles it: "This is a 468x60 test ad." before, "This is a 320x50
+  test ad." after.
 - Bottom-bar tabs do not save and restore a back stack each. `popUpTo(start) {
   saveState = true }` with `restoreState = true` is the standard recipe and the
   wrong one here: Widgets is pushed on top of Settings, so popping to Home saved
