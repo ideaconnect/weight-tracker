@@ -185,7 +185,11 @@ class ReminderTest : E2eTestBase() {
         val posted = waitForReminder { it.actionTitles().isNotEmpty() }
         assertTrue(posted.title(), posted.title().endsWith("weigh-in"))
         assertEquals(expectedBody(), posted.text())
-        assertTrue(posted.text(), posted.text().contains("of plan"))
+        // The card carries the plan and not only the prompt. This scenario deletes
+        // today's entry so the inline field shows, which makes it the *morning* card
+        // — off yesterday's reading, before the scale — and PLAN/02 is why that one
+        // names today's target rather than passing a verdict on it.
+        assertTrue(posted.text(), posted.text().contains("Today's target is "))
         assertEquals(listOf("Log", "Open app", "Snooze 1h"), posted.actionTitles())
         device.openNotification()
         SystemClock.sleep(1_200)

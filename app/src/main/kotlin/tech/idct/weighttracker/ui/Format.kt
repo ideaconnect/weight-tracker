@@ -378,6 +378,10 @@ object Format {
         if (entries.isEmpty()) return "Log today's weight to start the chart."
         val parts = mutableListOf<String>()
         val loggedToday = PlanMath.todaysEntry(entries, today)
+        // Nothing for today yet, and yesterday's reading is the newest there is: the
+        // morning card, before the scale. See the branch it governs below.
+        val pendingWeighIn = loggedToday == null &&
+            entries.lastOrNull { it.date < today }?.date == today.minusDays(1)
         if (loggedToday != null) {
             val weight = Units.formatWithUnit(loggedToday.kg, unit)
             parts += if (loggedToday.source == EntrySource.MANUAL) {
@@ -400,6 +404,21 @@ object Format {
                 !stats.scheduleStarted -> "Your plan starts from today."
                 stats.targetDatePassed ->
                     "The target date has passed — ${Units.formatWithUnit(stats.leftKg, unit)} to your goal."
+                // §12: the app never scolds, and a verdict before the weigh-in is a
+                // scold on a plan of any steepness. The card compares yesterday's
+                // weight with *today's* target, and today's target is always one
+                // day's step lower — so a seven-day plan at 0.14 kg a day read
+                // "You're 0.1 kg behind plan." on all seven mornings, including the
+                // ones after a day that ended exactly on the line. It is not even
+                // wrong, which is what makes it worse: the person has not stepped on
+                // the scale yet, and the only thing being judged is the calendar.
+                //
+                // So before the weigh-in the card states the two numbers and lets
+                // the reader do the arithmetic. Only before it, and only while the
+                // last reading is yesterday's: an older one means the drift itself is
+                // the news, which is what `temporal-reminder` pins on day 71 off a
+                // reading from day 56.
+                pendingWeighIn -> "Today's target is ${Units.formatWithUnit(stats.planKgToday, unit)}."
                 stats.onPlan -> "You're on plan."
                 stats.aheadKg >= 0 -> "You're ${Units.formatWithUnit(stats.aheadKg, unit)} ahead of plan."
                 else -> "You're ${Units.formatWithUnit(-stats.aheadKg, unit)} behind plan."

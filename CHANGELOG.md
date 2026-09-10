@@ -864,6 +864,16 @@ Five things asked for after living with the app on a phone.
   renders both states now, 48 cells a profile instead of 24, so the locked
   layouts are measured at every density and text scale like the paid ones.
 
+- **The morning card states the target instead of a verdict.** Section 9's
+  reminder arrives before the scale and compared yesterday's weight with today's
+  target, which is always one day's step lower — so a seven-day plan at 0.14 kg a
+  day read "You're 0.1 kg behind plan." on all seven mornings, including those
+  after a day that ended exactly on the line, and the fortnight on five of
+  fourteen. Section 12 says the app never scolds. It now reads "Today's target is
+  81.7 kg. Yesterday you were 81.8 kg." and leaves the arithmetic to the reader.
+  The verdict returns the moment there is something to judge: a reading from
+  today, or one older than yesterday, where the drift is the news.
+
 ### Known gaps
 
 

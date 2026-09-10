@@ -577,6 +577,17 @@ wrong.
   reached plan, and its note carries the out-of-reach caveat when the catch-up
   rate has run away, because that screen prints the rate as a weight only and
   had no way to say what the home screen's energy line says.
+- The morning card passes no verdict at all. §9's reminder arrives before the scale
+  and compares yesterday's weight with *today's* target, which is always one day's
+  step lower — so a seven-day plan at 0.14 kg a day read "You're 0.1 kg behind
+  plan." on all seven mornings, including the ones after a day that ended exactly on
+  the line, and the fortnight read that way on five of fourteen. It is not wrong,
+  which is what makes it worse: the only thing being judged is the calendar. Before
+  the weigh-in the card states the two numbers — "Today's target is 81.7 kg.
+  Yesterday you were 81.8 kg." — and the difference is the reader's to make. The
+  verdict comes back the moment there is something to judge: a reading from today,
+  or a reading older than yesterday, where the drift itself is the news. That last
+  is what `temporal-reminder` pins on day 71 off a reading from day 56.
 - Google Password Manager's save-password sheet is a GMS window that outlives the
   app: after the sign-up scenario it stayed on screen into the next one, where a
   back press dismissed the sheet instead of leaving the Account screen, and the

@@ -8,7 +8,7 @@ work through. Ordered by how much a real user is likely to notice.
 | # | Ticket | Effort | Why it matters |
 |---|--------|--------|----------------|
 | 01 | [Today as an event](DONE/01-today-as-an-event.md) | small | **done** — one `DayChange.today` for the app and the widgets |
-| 02 | [The morning card's verdict](02-morning-card-verdict.md) | small | steep plans read "behind" every morning |
+| 02 | [The morning card's verdict](DONE/02-morning-card-verdict.md) | small | **done** — the card states the target and judges nothing |
 | 03 | [Feasibility at plan creation](DONE/03-plan-feasibility-at-creation.md) | small | **done** — graded in the editor, refused if impossible |
 | 04 | [A reached plan's afterlife](DONE/04-reached-plan-afterlife.md) | medium | **done** — a goal reached becomes a goal held |
 | 05 | [The ad SDK and the foreground](DONE/05-ad-sdk-foreground-blip.md) | investigation | **done** — blip never reproduced; the banner is fixed anyway |

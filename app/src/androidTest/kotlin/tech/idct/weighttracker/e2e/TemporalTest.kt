@@ -188,17 +188,20 @@ class TemporalTest : E2eTestBase() {
 
         val first = awaitReminderOn(day(58))
         assertEquals("Morning weigh-in", first.title())
+        // PLAN/02: the morning after a weigh-in, the card states the two numbers
+        // and judges nothing — the scale has not been stepped on yet.
         assertEquals(
-            "You're 0.4 kg ahead of plan. Yesterday you were 79.2 kg.",
+            "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
             first.text(),
         )
         assertEquals(listOf("Log", "Open app", "Snooze 1h"), first.actionTitles())
-        shootTheShade("day-58-2026-08-28-reminder-0.4-kg-ahead")
+        shootTheShade("day-58-2026-08-28-reminder-todays-target")
 
         // The chain armed tomorrow's before it posted today's.
         assertEquals(LocalDateTime.of(day(59), REMINDER_AT), armedDailyAlarm())
 
-        // Day 59: a smaller margin, and the last weigh-in is no longer "yesterday".
+        // Day 59: the last weigh-in is no longer "yesterday", so the verdict comes
+        // back — the drift is now the news rather than the calendar.
         val second = awaitReminderOn(day(59))
         assertEquals(
             "You're 0.3 kg ahead of plan. Last logged 79.2 kg on 2026-08-27.",
@@ -604,7 +607,7 @@ class TemporalTest : E2eTestBase() {
         clock.travelTo(day(58), BEFORE_REMINDER)
         val tomorrow = waitForReminder { !it.text().startsWith("Already logged today") }
         assertEquals(
-            "You're 0.4 kg ahead of plan. Yesterday you were 79.2 kg.",
+            "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
             tomorrow.text(),
         )
         assertTrue(
@@ -938,14 +941,13 @@ class TemporalTest : E2eTestBase() {
         val card = waitForReminder(25_000) { it.actionTitles().isNotEmpty() }
         assertEquals("day $d: the morning's card", "Morning weigh-in", card.title())
         val stats = runBlocking { PlanMath.stats(repo.plan()!!, repo.entries(), day(d.toLong())) }
-        val margin = Units.format(abs(stats.aheadKg), WeightUnit.KG)
-        val verdict = when {
-            stats.onPlan -> "You're on plan."
-            stats.aheadKg >= 0 -> "You're $margin kg ahead of plan."
-            else -> "You're $margin kg behind plan."
-        }
+        // PLAN/02: this is the card *before* the weigh-in, off yesterday's reading,
+        // so it states today's target and passes no verdict. It used to carry one —
+        // and on these arcs, at 0.14 kg a day, that verdict was "behind" on every
+        // morning of a week walked exactly down the line.
+        val target = "Today's target is ${Units.format(stats.planKgToday, WeightUnit.KG)} kg."
         val yesterday = "Yesterday you were ${Units.format(yesterdayKg, WeightUnit.KG)} kg."
-        assertEquals("day $d", "$verdict $yesterday", card.text())
+        assertEquals("day $d", "$target $yesterday", card.text())
     }
 
     /** The Plan tab, photographed, and Home again. */
