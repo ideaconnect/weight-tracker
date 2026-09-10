@@ -31,6 +31,30 @@ data class WidgetData(
     val hasPlan: Boolean get() = plan != null && stats != null
     val behind: Boolean get() = stats?.behind == true
 
+    /**
+     * Everything a widget draws, as one string, so two snapshots can be compared
+     * without comparing two months of weights.
+     *
+     * [WidgetUpdater] uses it to skip a repaint that would draw what is already on
+     * the launcher. It therefore has to name every input the pictures depend on and
+     * nothing that changes on its own: the day is here because every derived number
+     * hangs off it, and `entries` is reduced to its size and its last reading, which
+     * is what the charts' right-hand end and every figure beside them are drawn from.
+     * A change further back in the history arrives with a changed count or a changed
+     * last row in practice, and where it does not, the ten-second window this is
+     * trusted for closes over it.
+     */
+    fun fingerprint(): String {
+        val last = entries.lastOrNull()
+        return listOf(
+            unlocked, unit, dark, today,
+            plan?.startDate, plan?.startKg, plan?.targetKg, plan?.targetDate, plan?.mode,
+            entries.size, last?.date, last?.kg, last?.source,
+            stats?.aheadKg, stats?.behind, stats?.progress, stats?.reached, stats?.missed,
+            stats?.neededPerDay, stats?.projectedFinish, stats?.weekChangeKg,
+        ).joinToString("|")
+    }
+
     companion object {
         /** A one-shot read, for the first frame of a new Glance session. */
         suspend fun load(context: Context): WidgetData {

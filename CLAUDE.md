@@ -289,6 +289,35 @@ wrong.
   several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
   A bug that appears at 420 dpi and not at 480 is invisible to any number of
   looks at one screen, and two have now been that shape.
+- Painting the widgets is not something a broadcast may do, and until it was
+  measured nobody knew what it cost. Six Glance compositions, each painting a chart
+  or a ring into a bitmap at the cell's real pixel size: about 1.3 seconds the first
+  time in a process, 30-150 ms once the sessions are warm. A starved emulator turned
+  that into the system killing the app outright — "Reason: Process ProcessRecord
+  failed to complete startup" — and a slow phone with a full page of widgets is the
+  same shape. So `WidgetUpdater` has two doors. `updateAll` paints now and is for a
+  caller that must know it has happened, which the view model does because its toast
+  says "widgets updated". `requestRefresh` hands the job to `WidgetRefreshWorker`
+  (unique work, `KEEP`, so a burst of triggers is one paint) and is what the
+  reminder's receiver, the midnight alarm and `Application.onCreate` use, the last
+  of those because a cold start is very often a widget broadcast's own doing.
+  `DayChange.refresh` still sets `DayChange.today` inline before it enqueues, or the
+  worker would repaint yesterday.
+- The same measurement found something nobody had looked for: `updateAll` was
+  running on the **main thread**, because every caller in `AppViewModel` is a
+  `viewModelScope.launch` and that is `Dispatchers.Main`. It is
+  `withContext(Dispatchers.Default)` inside `updateAll` itself now — one place, so
+  no caller can get it wrong — and the worst paint in a run fell from 1270 ms to
+  531 ms simply for no longer competing with the UI it was blocking.
+- A repaint whose inputs have not changed draws what is already on the launcher, and
+  §8's triggers overlap enough that half of them are that: a save syncs, a sync backs
+  up, each asks for a repaint, and one run showed six full repaints inside twelve
+  seconds. `WidgetData.fingerprint()` is what `updateAll` compares, and it is trusted
+  for ten seconds and never across a process, so a fingerprint that missed something
+  costs a few seconds of staleness rather than the open-ended kind. The day is in it
+  for exactly that reason, and `WidgetFingerprintTest` pins the day, the readings,
+  the plan, the unit, the theme, the entitlement, and the status colour turning while
+  nothing is logged.
 - Bottom-bar tabs do not save and restore a back stack each. `popUpTo(start) {
   saveState = true }` with `restoreState = true` is the standard recipe and the
   wrong one here: Widgets is pushed on top of Settings, so popping to Home saved

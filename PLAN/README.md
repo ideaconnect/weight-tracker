@@ -12,7 +12,7 @@ work through. Ordered by how much a real user is likely to notice.
 | 03 | [Feasibility at plan creation](03-plan-feasibility-at-creation.md) | small | impossible plans are diagnosed on day ten, not day zero |
 | 04 | [A reached plan's afterlife](04-reached-plan-afterlife.md) | medium | 100% for ever, with a projection of today |
 | 05 | [The ad SDK and the foreground](05-ad-sdk-foreground-blip.md) | investigation | something resumes the app while the user is away |
-| 06 | [Widget rendering off the broadcast path](06-widget-rendering-off-broadcast.md) | medium | a slow phone ANR-kills the app for drawing its widgets |
+| 06 | [Widget rendering off the broadcast path](DONE/06-widget-rendering-off-broadcast.md) | medium | **done** — off the broadcast, and off the main thread |
 | 07 | [A locked widget still shows something](07-locked-widget-degradation.md) | small | a blank 4x4 after the entitlement lapses |
 | 08 | [One word for the pace](DONE/08-unify-pace-wording.md) | trivial | **done** — "On pace" on every surface |
 | 09 | [Audit History](09-history-audit.md) | medium | never photographed, and it holds the tombstone rule |

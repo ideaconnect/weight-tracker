@@ -76,8 +76,12 @@ object DayChange {
 
     /** Everything that shows "today" outside the app: the widgets and a posted reminder. */
     suspend fun refresh(context: Context) {
+        // First, and here rather than in the worker below: this is the source
+        // WidgetData.flow listens to, so setting it is what makes the repaint a
+        // repaint of the new day whenever it runs. The painting itself is asked for
+        // rather than done, because the caller is usually an alarm's broadcast.
         _today.value = LocalDate.now()
-        WidgetUpdater.updateAll(context)
+        WidgetUpdater.requestRefresh(context)
         Reminder.refreshIfShowing(context)
         Log.i(TAG, "Widgets and reminder refreshed for ${LocalDate.now()}")
     }

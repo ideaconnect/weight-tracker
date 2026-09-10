@@ -69,13 +69,19 @@ class ScreenSpeechTest : E2eTestBase() {
         val clickable = node.config.getOrNull(SemanticsActions.OnClick) != null
         val said = description ?: text
         if (said != null || clickable) {
-            val box = node.boundsInRoot
+            // The node's own laid-out size, not `boundsInRoot`, which is clipped to
+            // what is on screen. §12's 44 dp is a question about how big a control
+            // was built, and a scrolling list always has one row straddling its edge:
+            // History's did, at 395x0.4 dp, on a day when the seeded dates happened
+            // to put a row there. Measuring the clipped box makes the rule fail or
+            // pass on scroll offset — and it under-reports, so it could as easily
+            // have hidden a row that really was too small.
             out += Spoken(
                 said = said ?: "",
                 fromDescription = description != null,
                 clickable = clickable,
-                widthDp = box.width / density,
-                heightDp = box.height / density,
+                widthDp = node.size.width / density,
+                heightDp = node.size.height / density,
             )
         }
         node.children.forEach { walk(it, out) }

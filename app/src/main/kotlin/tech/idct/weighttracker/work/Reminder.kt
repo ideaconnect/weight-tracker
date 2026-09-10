@@ -412,7 +412,9 @@ object Reminder {
         postLogged(context, Units.roundKg(kg), settings.unit, today)
         // Section 4: the same optional write-back the in-app log sheet does.
         SyncService(context, repo, HealthConnectManager(context)).writeBack(today, kg)
-        WidgetUpdater.updateAll(context)
+        // A notification action runs inside a receiver. The card above already shows
+        // the new weight, so nothing here is waiting on the launcher.
+        WidgetUpdater.requestRefresh(context)
         // The view model's auto-backup only runs while the app is alive.
         BackupWorker.enqueue(context)
     }

@@ -756,6 +756,29 @@ Five things asked for after living with the app on a phone.
   is unchanged: its blue landing carries the date and its legend names the line
   that reaches it, which is "Trend" in §13 and in `PlanMath` too.
 
+- **Widgets are painted off the broadcast path, and off the main thread.**
+  Placing two widgets on a starved emulator made the system kill the app —
+  "Reason: Process ProcessRecord failed to complete startup" — because the
+  broadcast had to start the process and then compose and paint inside its
+  window. Measuring it first found a second fault nobody had looked for: every
+  call from the view model ran on the **main thread**, since
+  `viewModelScope.launch` is `Dispatchers.Main`, at 1270 ms for the first paint
+  in a process. `WidgetUpdater.updateAll` now does its work on
+  `Dispatchers.Default`, and the reminder's receiver, the midnight alarm and
+  `Application.onCreate` ask for a repaint through `WidgetRefreshWorker` instead
+  of painting inline. `DayChange` still sets the new day before it enqueues, so
+  the midnight fix is untouched. A repaint whose inputs have not changed is
+  skipped for up to ten seconds, which was about half of them. The worst paint in
+  a run fell from 1270 ms to 531 ms and the widget-sizing profiles run about 40%
+  faster.
+
+- **A touch target is measured as built, not as currently visible.**
+  `ScreenSpeechTest` read `boundsInRoot`, which Compose clips to the screen, so
+  the row straddling a scrolling list's edge measured a fraction of its height
+  and §12's 44 dp rule passed or failed on scroll offset. It reads the node's own
+  laid-out size now, which also measures controls scrolled out of view instead of
+  skipping them.
+
 ### Known gaps
 
 
