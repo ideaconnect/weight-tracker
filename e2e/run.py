@@ -100,6 +100,11 @@ SCENARIOS = [
      "Place the ring, the bar and both lock-screen glances from the gallery; all four end up on the launcher."),
     ("widgets-behind", "WidgetsTest#widgetsBehindPlan",
      "The same widgets over the behind fixture: every ring, bar and percentage on the launcher turns amber."),
+    ("widgets-locked", "WidgetsTest#lockedWidgetsKeepTheirShape",
+     "Widgets placed while unlocked, then the entitlement taken away: they keep their shape "
+     "and show the free facts - today's weight, the goal, and what the unlock buys - with no "
+     "chart, no percentage, no energy figure and, read off the launcher's own pixels, no "
+     "status colour."),
     ("widget-charts", "WidgetsTest#chartWidgets",
      "The 4×2 chart and the 4×4 on an empty launcher: both sparklines carry round weights and calendar dates."),
     ("a11y-framework", "AccessibilityChecksTest",

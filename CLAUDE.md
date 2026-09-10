@@ -420,6 +420,23 @@ wrong.
   says both halves. `history-delete-tombstone` walks the whole rule: delete a day
   Health Connect holds, sync, find it still empty, log it by hand, find it back as
   MANUAL.
+- A locked widget is a layout like any other, and for a long time it was not one: a
+  centred "Widgets locked · Tap to unlock" on every size, which is a 4x4 of nothing
+  and what makes somebody remove the widget rather than buy it. It keeps the widget's
+  shape now — today's weight, which is free on the home screen anyway, the goal beside
+  it where there is room, and one line naming what the unlock buys — and it carries
+  nothing §8 sells and no status colour, because §6's amber belongs to a plan being
+  tracked rather than to an advertisement. `widgets-locked` reads that off the
+  launcher's own pixels.
+- `LockedState` picks its type against a *generous* line budget and then decides
+  whether two lines survive against the real one. Sizing and deciding on the same
+  estimate is what clipped the descenders off "Unlock for the glance" on both
+  lock-screen strips: the shrink is `height / need` by construction, so `need × k` is
+  exactly the height available and any error at all overruns it. Where two lines will
+  not fit — a 110x40 dp strip at 1.3x has 32 dp for them — the weight and the note
+  share one row, as two `Text`s with a spacer rather than "79.2 kg · Unlock", because
+  that separator is one of the glyphs `Speech.readsAsSymbols` refuses to let a reader
+  hear spelled out.
 - Bottom-bar tabs do not save and restore a back stack each. `popUpTo(start) {
   saveState = true }` with `restoreState = true` is the standard recipe and the
   wrong one here: Widgets is pushed on top of Settings, so popping to Home saved

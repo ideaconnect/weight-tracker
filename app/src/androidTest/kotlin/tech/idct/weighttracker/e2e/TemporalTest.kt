@@ -1182,36 +1182,6 @@ class TemporalTest : E2eTestBase() {
      * the dock and the search bar, so the wallpaper and the app icons — which carry
      * plenty of yellows of their own — cannot be mistaken for a status colour.
      */
-    private data class StatusPixels(val onTrack: Int, val behind: Int) {
-        override fun toString() = "on-track $onTrack px, behind $behind px"
-    }
-
-    /** Whether the launcher is showing [text] — the widget's own rendered words. */
-    private fun onLauncher(text: String): Boolean =
-        device.wait(Until.hasObject(By.text(text)), 10_000) == true
-
-    private fun statusPixels(): StatusPixels {
-        val palette = WidgetPalette(dark = runBlocking { WidgetData.load(app).dark }, behind = false)
-        val raw = instrumentation.uiAutomation.takeScreenshot()
-            ?: error("could not photograph the launcher")
-        val shot = if (raw.config == Bitmap.Config.HARDWARE) {
-            raw.copy(Bitmap.Config.ARGB_8888, false)
-        } else {
-            raw
-        }
-        val width = shot.width
-        val height = (shot.height * 0.55f).toInt()
-        val pixels = IntArray(width * height)
-        shot.getPixels(pixels, 0, width, 0, 0, width, height)
-        var onTrack = 0
-        var behind = 0
-        for (pixel in pixels) {
-            if (near(pixel, palette.onTrack)) onTrack++
-            if (near(pixel, palette.behindColor)) behind++
-        }
-        return StatusPixels(onTrack, behind)
-    }
-
     /**
      * Photographs the launcher until it shows [what], so nothing has to sleep
      * blind. It never touches the launcher, only looks at it: a press of Home
@@ -1235,8 +1205,4 @@ class TemporalTest : E2eTestBase() {
         return last
     }
 
-    private fun near(pixel: Int, colour: Int): Boolean =
-        abs((pixel shr 16 and 0xFF) - (colour shr 16 and 0xFF)) <= COLOUR_TOLERANCE &&
-            abs((pixel shr 8 and 0xFF) - (colour shr 8 and 0xFF)) <= COLOUR_TOLERANCE &&
-            abs((pixel and 0xFF) - (colour and 0xFF)) <= COLOUR_TOLERANCE
 }

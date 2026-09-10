@@ -13,6 +13,7 @@ import androidx.glance.appwidget.compose
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
+import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.debug.SeedData
 import tech.idct.weighttracker.widget.BarWidget
 import tech.idct.weighttracker.widget.BigWidget
@@ -90,6 +91,11 @@ class WidgetSizingTest {
             "density=$density fontScale=${app.resources.configuration.fontScale}",
         )
 
+        // Both states, because §8's locked widget is a layout like any other and had
+        // never been measured. It used to be a centred "Widgets locked" that could not
+        // overrun anything; it now keeps the widget's shape, and a shape can.
+        listOf(true, false).forEach { unlocked ->
+        runBlocking { WeightRepository.get(app).setUnlocked(unlocked) }
         cases().forEach { case ->
             case.cells.forEach { (wDp, hDp) ->
                 val remoteViews = runBlocking {
@@ -118,12 +124,14 @@ class WidgetSizingTest {
                     }
                 }
 
-                val file = File(outDir, "${case.label}_${wDp}x$hDp.png")
+                val prefix = if (unlocked) "" else "locked-"
+                val file = File(outDir, "$prefix${case.label}_${wDp}x$hDp.png")
                 file.outputStream().use { out ->
                     bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
                 android.util.Log.i("WidgetSizing", "wrote ${file.name}")
             }
+        }
         }
     }
 }

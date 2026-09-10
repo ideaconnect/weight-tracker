@@ -29,6 +29,16 @@ data class WidgetData(
     val today: LocalDate,
 ) {
     val hasPlan: Boolean get() = plan != null && stats != null
+
+    /**
+     * The last reading on or before today, whether or not there is a plan.
+     *
+     * [stats] carries the same figure but only exists when a plan does, and a locked
+     * widget has to be able to say something on a phone that has weights and no goal.
+     * "On or before today" for the reason `PlanMath.stats` filters the same way: a
+     * row stamped 2036 by a phone whose clock was wrong is not today's weight.
+     */
+    val latestKg: Float? get() = entries.lastOrNull { !it.date.isAfter(today) }?.kg
     val behind: Boolean get() = stats?.behind == true
 
     /**

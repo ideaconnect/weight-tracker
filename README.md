@@ -20,6 +20,9 @@ document.
   and a deleted day is never re-imported.
 - **Six widgets**: 2×2 ring, 4×2 bar, 4×2 chart, 4×4 chart + stats, and the
   lock-screen glance in a wide (4×1, with a progress bar) and a compact (2×1) width.
+  Without the unlock they keep their shape and show what is free anyway — today's
+  weight, the goal, and one line naming what the unlock buys — rather than going
+  blank.
 - **A daily reminder** carrying real numbers, with inline logging.
 - **Offline by default.** Everything works with no account and no network;
   Android cloud backup is switched off. An optional email account adds cloud

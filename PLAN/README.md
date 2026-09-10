@@ -13,7 +13,7 @@ work through. Ordered by how much a real user is likely to notice.
 | 04 | [A reached plan's afterlife](DONE/04-reached-plan-afterlife.md) | medium | **done** — a goal reached becomes a goal held |
 | 05 | [The ad SDK and the foreground](DONE/05-ad-sdk-foreground-blip.md) | investigation | **done** — blip never reproduced; the banner is fixed anyway |
 | 06 | [Widget rendering off the broadcast path](DONE/06-widget-rendering-off-broadcast.md) | medium | **done** — off the broadcast, and off the main thread |
-| 07 | [A locked widget still shows something](07-locked-widget-degradation.md) | small | a blank 4x4 after the entitlement lapses |
+| 07 | [A locked widget still shows something](DONE/07-locked-widget-degradation.md) | small | **done** — it keeps its shape and shows the free facts |
 | 08 | [One word for the pace](DONE/08-unify-pace-wording.md) | trivial | **done** — "On pace" on every surface |
 | 09 | [Audit History](DONE/09-history-audit.md) | medium | **done** — three scenarios, and deleting says what it costs |
 | 10 | [The widget window and the app window](DONE/10-widget-window-vs-app-window.md) | decision | **done** — one rule frames the landing on both |

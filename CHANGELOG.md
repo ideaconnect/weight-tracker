@@ -853,6 +853,17 @@ Five things asked for after living with the app on a phone.
   check that the app has not resumed by itself could fire on a two-second pause
   while the launcher was still arriving.
 
+- **A locked widget still shows something.** Without the unlock every placed
+  widget became a blank card reading "Widgets locked · Tap to unlock" — a 4×4 of
+  nothing, which is what somebody whose purchase lapses or who restores a backup
+  onto a new phone was left with. They keep their shape now: today's weight,
+  which is free on the home screen anyway, the goal beside it where there is
+  room, and one line naming what the unlock buys. Nothing section 8 sells appears
+  — no chart, ring, bar, percentage or energy figure — and no status colour,
+  which `widgets-locked` reads off the launcher's own pixels. `widget_sizing.py`
+  renders both states now, 48 cells a profile instead of 24, so the locked
+  layouts are measured at every density and text scale like the paid ones.
+
 ### Known gaps
 
 

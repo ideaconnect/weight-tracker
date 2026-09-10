@@ -242,6 +242,17 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
     @Composable
     abstract fun Content(data: WidgetData, palette: WidgetPalette)
 
+    /**
+     * What a locked widget of this size shows instead of the paid part.
+     *
+     * The design box is the widget's own, not a shared one. A single box was tried
+     * and it typeset a 4x2 as though it were a doubled 2x1: the scale came out at
+     * 2.05, the note at 24 sp effective, and "Unlock for the chart" no longer fitted
+     * across a cell with room to spare for it. Type follows the cell through the
+     * same arithmetic as the unlocked layout or it does not follow it at all.
+     */
+    protected abstract val locked: LockedDesign
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
         provideContent {
@@ -265,7 +276,7 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
-                        !data.unlocked -> LockedState(palette)
+                        !data.unlocked -> LockedState(data, palette, locked)
                         !data.hasPlan -> NoPlanState(palette)
                         else -> Content(data, palette)
                     }
@@ -275,25 +286,160 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
     }
 }
 
+/** What [LockedState] needs of a widget: what it loses, and the box its type scales in. */
+class LockedDesign(
+    val missing: String,
+    val designWidthDp: Float,
+    val designHeightDp: Float,
+    val maxScale: Float = 2.2f,
+)
+
+/**
+ * §8 puts the widgets behind the unlock, and this is what is left when it is not
+ * bought — or when it lapses, or when a backup is restored onto a phone without it.
+ *
+ * It used to be a centred "Widgets locked · Tap to unlock" on every size: a 4x4 of
+ * nothing, a blank white card where a chart had been. That is what makes somebody
+ * remove the widget rather than unlock it, and it tells them nothing at all.
+ *
+ * So it keeps the widget's shape and shows the free facts. Today's weight is free on
+ * the home screen already, so showing it here leaks nothing §8 sells; the goal goes
+ * beside it where there is room; and where the chart or the ring would be there is
+ * one line saying which of them the unlock buys. Nothing paid appears — no chart, no
+ * ring, no bar, no percentage, no energy figure — and nothing carries the status
+ * colour, which is §6's and belongs to a plan being tracked rather than to an advert.
+ *
+ * Every part of it is optional and drops in order of what a cell can spare, the way
+ * the ring's own captions do. The 2x1 lock-screen strip is the case that decides the
+ * rules: "Unlock for the ring" does not fit across it, so a short "Tap to unlock"
+ * stands in — measured with [WidgetPainter.textWidthDp] rather than guessed at in dp,
+ * because type is asked for in sp and the reader's setting multiplies it.
+ */
 @Composable
-private fun LockedState(palette: WidgetPalette) {
+private fun LockedState(data: WidgetData, palette: WidgetPalette, locked: LockedDesign) {
+    val context = LocalContext.current
+    val c = cell(locked.designWidthDp, locked.designHeightDp, locked.maxScale)
+
+    val gap = c.space(5f)
+
+    val weightText = data.latestKg?.let { Units.formatWithUnit(it, data.unit) }
+    val goalText = data.plan?.let { Units.format(it.targetKg, data.unit) + " goal" }
+
+    // Shrink to fit rather than drop a line, which is what the 2x1's own unlocked
+    // layout does with the same two rows in the same 110x40 dp: at a reader's 1.3x
+    // the pair wants about 50 dp and the strip has 32, and a widget that shows a
+    // weight and no way to unlock is worse than one whose type is small.
+    //
+    // The size is chosen against a *generous* line budget and the decision to keep
+    // two lines is then taken against the real one. Sizing and deciding on the same
+    // estimate is what clipped the descenders off "Unlock for the glance" on both
+    // lock-screen strips: k is c.height / need by construction, so need × k is
+    // exactly the height available and any error at all overruns it.
+    val budget = c.lineH(c.text(15f), 1.5f) + c.lineH(c.text(11.5f), 1.5f) + gap
+    val k = (c.height / budget).coerceIn(0.6f, 1f)
+    val weightSp = c.text(15f) * k
+    val noteSp = c.text(11.5f) * k
+    val goalSp = noteSp
+
+    // Two lines unless even the smallest allowed type overruns, which is a cell
+    // shorter than its own provider's minimum — the lock screen does that.
+    val twoLines = weightText != null &&
+        c.lineH(weightSp, 1.35f) + gap + c.lineH(noteSp, 1.35f) <= c.height
+
+    // Room across the row, measured at the size the text will really be: a widget
+    // cannot ask how wide a label is, and every dp budget written here has been
+    // wrong twice over (see WidgetPainter.textWidthDp).
+    val available = c.width - GLANCE_TEXT_SLACK
+    val weightW = weightText?.let {
+        WidgetPainter.textWidthDp(context, it, weightSp, medium = true)
+    } ?: 0f
+    // The longest of these that fits. On one line the weight is beside it and takes
+    // its width out of the budget first.
+    fun noteFor(room: Float) = listOf("Unlock for ${locked.missing}", "Tap to unlock", "Unlock")
+        .firstOrNull { WidgetPainter.textWidthDp(context, it, noteSp) <= room }
+        ?: "Unlock"
+    val note = noteFor(if (twoLines) available else available - weightW - gap)
+    val goal = goalText?.takeIf { g ->
+        twoLines && weightW + gap + WidgetPainter.textWidthDp(context, g, goalSp) <= available
+    }
+
     Column(
         modifier = GlanceModifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // One row where two will not fit — a 110x40 dp lock-screen strip at a
+        // reader's 1.3x has 32 dp for them, and the weight is the half that was
+        // being dropped. Two Text nodes and a spacer rather than "79.2 kg · Unlock":
+        // the separator is one of the glyphs ScreenSpeechTest refuses to let a
+        // reader hear spelled out, and a row needs no separator at all.
+        if (!twoLines && weightText != null) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    weightText,
+                    style = TextStyle(
+                        color = ColorProvider(Color(palette.onSurface)),
+                        fontSize = weightSp.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+                Spacer(GlanceModifier.defaultWeight())
+                Text(
+                    note,
+                    style = TextStyle(
+                        color = ColorProvider(Color(palette.muted)),
+                        fontSize = noteSp.sp,
+                        textAlign = TextAlign.End,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            return@Column
+        }
+        if (twoLines) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    weightText,
+                    style = TextStyle(
+                        color = ColorProvider(Color(palette.onSurface)),
+                        fontSize = weightSp.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+                if (goal != null) {
+                    Spacer(GlanceModifier.defaultWeight())
+                    Text(
+                        goal,
+                        style = TextStyle(
+                            color = ColorProvider(Color(palette.muted)),
+                            fontSize = goalSp.sp,
+                            textAlign = TextAlign.End,
+                        ),
+                        maxLines = 1,
+                        modifier = GlanceModifier.semantics {
+                            contentDescription = "goal " +
+                                Units.formatWithUnit(data.plan!!.targetKg, data.unit)
+                        },
+                    )
+                }
+            }
+            Spacer(GlanceModifier.height(gap.dp))
+        }
         Text(
-            "Widgets locked",
+            note,
             style = TextStyle(
-                color = ColorProvider(Color(palette.onSurface)),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                color = ColorProvider(Color(palette.muted)),
+                fontSize = noteSp.sp,
             ),
-        )
-        Spacer(GlanceModifier.height(4.dp))
-        Text(
-            "Tap to unlock",
-            style = TextStyle(color = ColorProvider(Color(palette.onTrack)), fontSize = 11.sp),
+            maxLines = 1,
         )
     }
 }
@@ -426,6 +572,9 @@ private fun pctLabel(stats: PlanStats) = "${(stats.progress * 100).roundToInt()}
 // ---- 2x2 progress ring -----------------------------------------------------
 
 class RingWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the ring", 96f, 104f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -505,6 +654,9 @@ class RingWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- 4x2 progress bar ------------------------------------------------------
 
 class BarWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the bar", 190f, 78f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -649,6 +801,9 @@ class BarWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- 4x2 chart -------------------------------------------------------------
 
 class ChartWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the chart", 175f, 86f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -800,6 +955,9 @@ class ChartWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- 4x4 chart + stats -----------------------------------------------------
 
 class BigWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the chart", 215f, 238f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -986,6 +1144,9 @@ class BigWidgetReceiver : GlanceAppWidgetReceiver() {
  * than leaving the space empty.
  */
 class GlanceWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the glance", 165f, 44f, maxScale = 1.7f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -1090,6 +1251,9 @@ class GlanceWidgetReceiver : GlanceAppWidgetReceiver() {
  * to it. Ring, weight, percentage — nothing that needs the space the wide one uses.
  */
 class GlanceCompactWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the glance", 122f, 36f, maxScale = 1.7f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
