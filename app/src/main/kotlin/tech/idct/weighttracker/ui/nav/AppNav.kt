@@ -40,6 +40,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -187,7 +188,14 @@ fun WeightTrackerApp(
             contract = viewModel.health.permissionContract(),
         ) { granted ->
             viewModel.onHealthPermissionResult(granted)
-            navController.navigateSingle(Routes.BACKGROUND_SYNC)
+            // Without the read grant there is nothing to do in the background, and this
+            // screen still offers both answers. With it, the next one takes its place,
+            // unless its question is answered already.
+            if (HealthConnectManager.READ_PERMISSION in granted && !state.settings.backgroundSyncEnabled) {
+                navController.navigate(Routes.BACKGROUND_SYNC) {
+                    popUpTo(Routes.HEALTH_CONNECT) { inclusive = true }
+                }
+            }
         }
 
         val backgroundPermissionLauncher = rememberLauncherForActivityResult(
@@ -199,7 +207,8 @@ fun WeightTrackerApp(
             if (HealthConnectManager.PERMISSION_READ_BACKGROUND in granted) {
                 requestBatteryExemption(context)
             }
-            navController.navigateSingle(Routes.HOME, clearFlow = true)
+            if (navController.pastWelcome()) navController.popBackStack()
+            else navController.navigateSingle(Routes.HOME, clearFlow = true)
         }
 
         var notificationAskRefused by remember { mutableStateOf(false) }
@@ -285,7 +294,9 @@ fun WeightTrackerApp(
         val startRoute = remember(state.loading, state.settings.onboardingComplete) {
             if (state.settings.onboardingComplete) Routes.HOME else Routes.ONBOARD
         }
-        var started by remember { mutableStateOf(false) }
+        // Saved with the back stack it belongs to: a change of theme or font size builds this
+        // screen again, and a step of the welcome was thrown back to the first one.
+        var started by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(state.loading, startRoute) {
             if (!state.loading && !started) {
                 started = true
@@ -304,10 +315,11 @@ fun WeightTrackerApp(
             }
         }
 
-        // A plan started from the editor leads to the Plan screen. One started from the
-        // card on Home or Plan leaves the reader where the chart comes back.
+        // A plan started or saved in the editor leads to the Plan screen, and as a tab: the
+        // editor is finished with, and pushed on top of it back went there again. A plan
+        // started from the card on Home or Plan leaves the reader where the chart comes back.
         val leaveEditor = {
-            if (currentRoute == Routes.PLAN_EDIT_ARG) navController.navigateSingle(Routes.PLAN)
+            if (currentRoute == Routes.PLAN_EDIT_ARG) navController.navigateTab(Routes.PLAN)
         }
         // Section 3: a plan cannot start until today has a weight. Where the user
         // entered one by hand there is nothing left to ask, and the plan simply begins.
@@ -380,6 +392,7 @@ fun WeightTrackerApp(
                         composable(Routes.BACKGROUND_SYNC) {
                             BackgroundSyncScreen(
                                 supported = healthState.backgroundSupported && healthState.available,
+                                onBack = if (navController.pastWelcome()) ({ navController.popBackStack(); Unit }) else null,
                                 onAllow = {
                                     viewModel.setOnboardingComplete()
                                     backgroundPermissionLauncher.launch(
@@ -388,7 +401,7 @@ fun WeightTrackerApp(
                                 },
                                 onDecline = {
                                     viewModel.setBackgroundSyncEnabled(false)
-                                    if (state.settings.onboardingComplete) {
+                                    if (navController.pastWelcome()) {
                                         navController.popBackStack()
                                     } else {
                                         viewModel.setOnboardingComplete()
@@ -460,7 +473,7 @@ fun WeightTrackerApp(
                                 onBack = { navController.popBackStack() },
                                 onSave = { target, mode, date, rate ->
                                     viewModel.savePlan(target, mode, date, rate)
-                                    navController.navigateSingle(Routes.PLAN)
+                                    leaveEditor()
                                 },
                                 onStart = startDraft,
                             )
@@ -559,7 +572,11 @@ fun WeightTrackerApp(
             // Sheets and dialogs are drawn in this Box rather than in windows of their
             // own, so back would otherwise sail past them into the NavController — and
             // on Home, where the back stack is empty, straight out of the app.
-            BackHandler(enabled = overlay !is Overlay.None) { viewModel.dismissOverlay() }
+            // On a question it means "keep it", as everywhere else on that dialog.
+            BackHandler(enabled = overlay !is Overlay.None) {
+                if (overlay is Overlay.ConfirmDeleteEntry) viewModel.keepEntry(overlay.entry)
+                else viewModel.dismissOverlay()
+            }
 
             BottomSheetScaffold(
                 visible = overlay is Overlay.LogSheet,
@@ -852,6 +869,14 @@ private fun NavItem(
         Text(label, style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium), color = tint)
     }
 }
+
+/**
+ * Whether the welcome is behind us. It runs on a stack of its own, without Home under it, so
+ * this is the question "is there anywhere to go back to". The setting cannot answer it: it is
+ * written before the last step's permission dialog opens.
+ */
+private fun NavHostController.pastWelcome(): Boolean =
+    runCatching { getBackStackEntry(Routes.HOME) }.isSuccess
 
 /** Single-top navigation, popping the onboarding flow when it is finished with. */
 /**

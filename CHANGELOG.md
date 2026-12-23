@@ -924,6 +924,14 @@ Five things asked for after living with the app on a phone.
 - **A phone without Health Connect is not asked about it.** The step after the welcome,
   the card and the line on Home and the rows in Settings are gone there.
 
+- **Back goes where it came from.** After a plan is saved, back is Home and no longer the
+  editor. Back on "Delete this day?" keeps the edit sheet. Background sync has a back arrow
+  in Settings, where the only way out besides allowing it was to switch it off. Refusing
+  Health Connect in the welcome stays on that step instead of asking about background sync.
+
+- **A change of theme or font size loses nothing.** It used to send the welcome back to its
+  first step and empty the keypad and the plan editor.
+
 - **A goal met before the plan began no longer finishes it.** Anybody who had
   ever weighed the target — last winter, before putting it back on — was shown
   the trophy and a full bar on the first morning of the new plan. Only readings

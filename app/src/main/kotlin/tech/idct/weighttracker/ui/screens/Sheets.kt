@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,7 +146,7 @@ fun LogSheet(
     onSave: (Float) -> Unit,
 ) {
     val colors = WtTheme.colors
-    var typed by remember { mutableStateOf("") }
+    var typed by rememberSaveable { mutableStateOf("") }
     val now = remember { LocalTime.now() }
 
     val parsed = typed.toFloatOrNull()
@@ -272,7 +273,7 @@ fun EditEntrySheet(
     onDelete: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    var kg by remember(entry.date) { mutableFloatStateOf(entry.kg) }
+    var kg by rememberSaveable(entry.date) { mutableFloatStateOf(entry.kg) }
     fun nudge(steps: Float) {
         kg = Units.stepped(kg, steps, unit)
     }

@@ -274,6 +274,8 @@ fun BackgroundSyncScreen(
     supported: Boolean,
     onAllow: () -> Unit,
     onDecline: () -> Unit,
+    /** Null during onboarding. From Settings, back leaves the switch as it was. */
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = WtTheme.colors
@@ -284,9 +286,16 @@ fun BackgroundSyncScreen(
             .padding(horizontal = 26.dp)
             .padding(bottom = 30.dp),
     ) {
-        Spacer(Modifier.height(40.dp))
+        if (onBack != null) {
+            Spacer(Modifier.height(6.dp))
+            IconTapTarget(WtIcons.ArrowBack, onBack, contentDescription = "Back")
+            Spacer(Modifier.height(10.dp))
+        } else {
+            Spacer(Modifier.height(40.dp))
+        }
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The dots count the steps of the welcome, and this is not one from Settings.
+            if (onBack == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Dot(colors.onTrack, 1f)
                 Dot(colors.onTrack, 0.5f)
                 Dot(colors.outline, 1f)
