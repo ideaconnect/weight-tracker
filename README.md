@@ -12,9 +12,9 @@ document.
 
 - **A chart worth opening the app for.** Five layers in order — gridlines,
   tolerance band, dashed plan line, dotted trend projection, and your actual
-  weights — on round-number axes with calendar-aligned dates, framed on the whole
-  plan with today marked in green or amber, with drag-to-scrub, pinch-to-zoom about
-  the fingers, and a two-finger pan.
+  weights — on round-number axes with calendar-aligned dates, opening on as much of
+  the plan as can still be read, with today marked in green or amber, drag-to-scrub,
+  pinch-to-zoom about the fingers, and a two-finger pan.
 - **One plan at a time**, fixed by a date, by a weekly pace, or open-ended.
 - **Health Connect sync** that fills gaps only: your manual entries always win,
   and a deleted day is never re-imported.
@@ -29,6 +29,9 @@ document.
   backup of your plan and history — uploads happen automatically while it is
   on, restore only ever by hand, and one tap clears the cloud copy for a fresh
   start.
+- **A plan that is out of reach makes way.** After a week more than 0.6 kg behind
+  its line it stops, and a suggested one stands where the chart was: the same goal, from
+  today's weight, at your own pace.
 - **Two endings.** Crossing your target weight earns the trophy screen, once per
   plan. A target date that goes by unmet gets its own screen — the calendar struck
   out, the ground you did cover, and the same goal offered on a schedule that
@@ -94,15 +97,10 @@ every test account to Resend's delivery simulator, so it sends nothing real.
   key. Without it a release build falls back to the debug key and says so; Play
   will not accept that APK.
 
-**`app/src/main/AndroidManifest.xml`**
+**`secrets/admob.env`** (optional, never committed)
 
-- `com.google.android.gms.ads.APPLICATION_ID` — currently Google's public test
-  app ID.
-
-**`data/ads/AdBanner.kt`**
-
-- `Ads.BANNER_UNIT_ID` — currently Google's public test banner unit. Swap it and
-  the manifest app ID together.
+- `APP_ID`, `AD_ID` — the real AdMob app and banner IDs, used by release builds.
+  Debug builds, and a checkout without the file, use Google's public test values.
 
 ## Layout
 
@@ -144,7 +142,8 @@ typing in two months of weights. It is never compiled into a release build.
 PKG=tech.idct.weighttracker.debug
 CMP=$PKG/tech.idct.weighttracker.debug.DebugSeedReceiver
 
-# The worked example from section 5: 82.4 kg on 2026-07-01 → 75.0 by 2026-11-30
+# The worked example from section 5, on day 57 of 152: 82.4 kg 57 days ago → 75.0
+# in 95 days. With the clock on 2026-08-27 the dates are the specification's own.
 adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP
 
 adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez behind true
@@ -236,13 +235,13 @@ Seed first and travel afterwards: the fixture anchors itself to whatever the
 device calls today, so seeding on 2026-08-27 gives you the section 5 worked
 example exactly, and every jump from there is a real day of that plan.
 
-The seeded series runs from 2026-07-01 to the device's current date, ending on
+The seeded series runs over the 57 days up to the device's current date, ending on
 the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-Fifty scenarios drive the real UI on an emulator against the real Supabase
-project — accounts (sign-up with the emailed code, login, password reset and
+Sixty-seven scenarios drive the real UI on an emulator, the account ones against
+the real Supabase project — accounts (sign-up with the emailed code, login, password reset and
 change, email change, deletion), the backup round trip, Health Connect in both
 directions, manual logging, widget placement (in both status colours), deleting all data,
 the daily reminder (its screen and preview, the notification with its inline
@@ -250,22 +249,23 @@ reply and snooze, and the tap that opens the log sheet), the chart's ranges and
 gestures read back from its own axis, the two chart-carrying widgets, every
 widget and every main screen read out the way a screen reader reads them, the
 weigh-in a plan has to start from, and the plan verdicts including both endings —
-the trophy and the missed deadline — plus the paths people hit by
-accident: a wrong password, a wrong code, a resend, and signing up with an
-address that already has an account. Each scenario captures screenshots as it
+the trophy and the missed deadline — and a plan that stops and resumes, plus the
+paths people hit by accident: a wrong password, a wrong code, a resend, and signing
+up with an address that already has an account. `busy-server` and `backup-paused`
+use a stand-in server on the phone, for answers the real one cannot be asked for. Each scenario captures screenshots as it
 goes, and every account it creates is deleted afterwards even if it fails.
 
-Twelve of them are temporal: they move the emulator's clock across the life of the
+Thirteen of them are temporal: they move the emulator's clock across the life of the
 plan and then only watch. `temporal-plan` walks day 57 to day 92 without logging
 anything, and the same 79.2 kg goes from 0.4 kg ahead to 1.3 kg behind;
 `temporal-widgets` proves the launcher's widgets turn amber on their own;
 `temporal-reminder` waits four mornings for the alarm to post a reminder nobody
 asked it to; `temporal-pin`, `temporal-deadline`, `temporal-chart`,
-`temporal-reached` and `temporal-already-logged` each pin one rule of the
-calendar — the day a plan is pinned to, the morning the deadline turns over, the
+`temporal-reached`, `temporal-already-logged` and `temporal-quick-return` each pin
+one rule of the calendar — the day a plan is pinned to, the morning the deadline turns over, the
 frame that stays put while the marker on today moves, a goal that stays reached
 however long the clock runs, a reminder that stops saying "already logged" when
-today ends. The two `fifteen-days` scenarios and the two `seven-days` ones
+today ends, a day that turned while the app was away for two seconds. The two `fifteen-days` scenarios and the two `seven-days` ones
 are the closest thing here to watching somebody use the app: a morning at a time,
 the clock moved on by one each time, the reminder read, the weight typed in on
 the keypad, and the chart, the launcher widgets and the Plan screen photographed
@@ -322,9 +322,9 @@ em-dash (house style for the site is plain English without them).
 ## Before a public release
 
 `docs/production-checklist.md` lists what is configured for development
-convenience and has to change first — the testing-only edge functions, real SMTP
-in place of the captured-mail hook, a signing key, and Play's account-deletion
-and privacy requirements.
+convenience and has to change first — the testing-only edge function, the raised
+email rate limits, a signing key, and Play's account-deletion and privacy
+requirements.
 
 ## Still open
 

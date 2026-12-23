@@ -16,9 +16,8 @@ import tech.idct.weighttracker.widget.WidgetUpdater
  * reply, and a cold start whose only reason for existing is one of those. Three of
  * those are a broadcast or a process start, and a broadcast has a clock.
  *
- * What has to happen inside it is not small. Six Glance compositions, each painting
- * a chart or a ring into a bitmap at the cell's real pixel size, measured at about
- * 1.3 seconds the first time in a process and 30-150 ms once the sessions are warm.
+ * What has to happen inside it is not small. Six Glance sessions, each painting
+ * a chart or a ring into a bitmap at the cell's real pixel size.
  * On 2026-09-07, with the host machine starving the emulator, placing two widgets
  * made the system kill the app outright: "ANR in tech.idct.weighttracker.debug,
  * Reason: Process ProcessRecord failed to complete startup". A slow phone with a
@@ -40,8 +39,8 @@ import tech.idct.weighttracker.widget.WidgetUpdater
  *
  * It does not replace the direct call. Anything already holding a background thread
  * with time to spend — a worker, the view model, the debug fixture loader — still
- * calls [WidgetUpdater.updateAll], because the app's own paths need the paint to
- * have happened before they say so ("widgets updated" is in the toast).
+ * calls [WidgetUpdater.updateAll], so that the repaint is under way when the toast says
+ * "widgets updated".
  *
  * It also does not touch the midnight rule. [DayChange.today] is set by
  * [DayChange.refresh] before this is ever enqueued, and it is a source of

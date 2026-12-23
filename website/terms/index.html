@@ -73,7 +73,7 @@ description: >-
       <li>It fills days you did not type. A weight you typed is never overwritten by a synced one.</li>
       <li>A day you deleted in the app is never imported again, however many times other apps write it.</li>
       <li>When several readings exist on one day, the <strong>earliest</strong> one is taken, on the assumption of a morning weigh-in. An evening reading from a scale that syncs twice a day will be discarded.</li>
-      <li>Background sync runs once a day, only on Android 15 or newer, and only with the extra permission. Otherwise the app syncs when you open it.</li>
+      <li>Background sync runs about every half hour, only where Health Connect on the phone supports it, and only with the extra permission. Android may delay it to save battery. Otherwise the app syncs when you open it.</li>
     </ul>
     <p>We do not control what other apps write to Health Connect, nor Health Connect itself, and we are not responsible for readings that arrive wrong, late or not at all from another app or device.</p>
 
@@ -122,7 +122,7 @@ description: >-
     <p>In particular, and for the reasons in <a href="#health">section 3</a>, we are not liable for decisions about your diet, exercise or health that you take on the basis of the app's figures.</p>
 
     <h2 id="termination">12. Ending it</h2>
-    <p>You can stop at any time by uninstalling the app, which takes the database on the phone with it. To be thorough first, <em>Settings → Delete all data</em> wipes it explicitly. To remove what is on our server as well, use <em>Settings → Account &amp; backup → Manage → Delete account</em>, or the <a href="{{ '/delete-account/' | relative_url }}">deletion page</a>, which explains how to do it without the app installed. Deletion is immediate and irreversible, and covers the account, your email address and the backup snapshot.</p>
+    <p>You can stop at any time by uninstalling the app, which takes the database on the phone with it. To be thorough first, <em>Settings → Delete all data</em> wipes your entries, plan and settings explicitly. To remove what is on our server as well, use <em>Settings → Account &amp; backup → Manage → Delete account</em>, or the <a href="{{ '/delete-account/' | relative_url }}">deletion page</a>, which explains how to do it without the app installed. Deletion is immediate and irreversible, and covers the account, your email address and the backup snapshot.</p>
     <p>Deleting your account does not cancel the widget unlock, which belongs to your Google Play account and remains available to you. Records the app wrote into Health Connect stay in Health Connect.</p>
     <p>We may suspend or delete an account that is used to abuse the service, for example to attack the backend. Where we do, we will tell you why if you ask, and you can dispute it through the contact form.</p>
 

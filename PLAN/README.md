@@ -12,7 +12,7 @@ work through. Ordered by how much a real user is likely to notice.
 | 03 | [Feasibility at plan creation](DONE/03-plan-feasibility-at-creation.md) | small | **done** — graded in the editor, refused if impossible |
 | 04 | [A reached plan's afterlife](DONE/04-reached-plan-afterlife.md) | medium | **done** — a goal reached becomes a goal held |
 | 05 | [The ad SDK and the foreground](DONE/05-ad-sdk-foreground-blip.md) | investigation | **done** — blip never reproduced; the banner is fixed anyway |
-| 06 | [Widget rendering off the broadcast path](DONE/06-widget-rendering-off-broadcast.md) | medium | **done** — off the broadcast, and off the main thread |
+| 06 | [Widget rendering off the broadcast path](DONE/06-widget-rendering-off-broadcast.md) | medium | **done** — off the broadcast; painting itself stays on the main thread, where Glance composes |
 | 07 | [A locked widget still shows something](DONE/07-locked-widget-degradation.md) | small | **done** — it keeps its shape and shows the free facts |
 | 08 | [One word for the pace](DONE/08-unify-pace-wording.md) | trivial | **done** — "On pace" on every surface |
 | 09 | [Audit History](DONE/09-history-audit.md) | medium | **done** — three scenarios, and deleting says what it costs |

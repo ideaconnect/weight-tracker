@@ -962,12 +962,11 @@ Five things asked for after living with the app on a phone.
 
 ### Known gaps
 
-
-- Play Billing and AdMob still need IDs from a real account before they do
-  anything; the paywall reports that Play is unreachable and the banner shows
-  Google's test creative.
-- Auth emails are currently captured server-side for testing rather than
-  delivered (see the README); production needs real SMTP and the hook turned
-  off.
+- Play Billing needs a product in a real account before it does anything; until then
+  the paywall says that Google Play cannot be reached or offers nothing.
+- The Supabase project's host name did not resolve on 2026-12-23, so accounts and
+  backup do not work until it is restored (`docs/production-checklist.md`).
+- Syncing with Health Connect below Android 14 is covered by a unit test only: the
+  app comes from the Play Store there and no emulator image carries it.
 - Lock-screen placement for the glance widget depends on the launcher; it is
   declared for both the keyguard and home-screen categories.

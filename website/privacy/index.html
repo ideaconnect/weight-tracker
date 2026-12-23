@@ -54,10 +54,10 @@ description: >-
       <li><strong>Deleted days:</strong> a list of dates you removed, kept so a sync never brings them back.</li>
       <li><strong>Your settings:</strong> unit, theme, the Health Connect and background-sync switches, the reminder time, and the quick-log switch.</li>
       <li><strong>The widget unlock:</strong> whether you own it and when Google Play last confirmed it. Google Play holds the purchase itself.</li>
-      <li><strong>A marker for the plan you have already celebrated,</strong> so the trophy screen shows once.</li>
+      <li><strong>A marker for a plan whose ending you have already seen,</strong> so the trophy or the "time is up" screen shows once.</li>
       <li><strong>Your sign-in session, if you have an account:</strong> the access and refresh tokens and your email address, so the app does not ask you to log in every time.</li>
     </ul>
-    <p>Two things are true of all of it. First, <strong>the app opts out of Android's own cloud backup</strong> (<code>allowBackup</code> is off and the extraction rules exclude the database and the settings file from it), so Google's backup of your phone never carries any of this to your Google account. The one exception is a direct <strong>device-to-device transfer</strong> during the setup of a new phone, cable or local wireless, which does copy the database across: it happens only between two phones in your own hands and never through a server. Short of that, a new phone starts empty unless you use the app's own backup, described in <a href="#backup">section 5</a>. Second, <strong>Settings → Delete all data</strong> erases the whole database, and so does uninstalling the app.</p>
+    <p>Two things are true of all of it. First, <strong>the app opts out of Android's own cloud backup</strong> (<code>allowBackup</code> is off and the extraction rules exclude the database and the settings file from it), so Google's backup of your phone never carries any of this to your Google account. The one exception is a direct <strong>device-to-device transfer</strong> during the setup of a new phone, cable or local wireless, which does copy the database across: it happens only between two phones in your own hands and never through a server. Short of that, a new phone starts empty unless you use the app's own backup, described in <a href="#backup">section 5</a>. Second, <strong>Settings → Delete all data</strong> erases your entries, your plan, the deleted days and your settings. It keeps whether you own the widget unlock, and that you have already seen the welcome screens. Uninstalling the app erases that as well.</p>
     <p>The CSV export in Settings writes a file to wherever you point it. From that moment it is an ordinary file under your control, not something we hold.</p>
     <p>The daily reminder is a local notification built on the phone from that same database. It contacts no server.</p>
 
@@ -139,12 +139,12 @@ description: >-
     <ul>
       <li><strong>Read weight</strong> (<code>READ_WEIGHT</code>), required for any sync at all.</li>
       <li><strong>Write weight</strong> (<code>WRITE_WEIGHT</code>), optional. Lets the app write the entries you type by hand into Health Connect, so other apps see them.</li>
-      <li><strong>Read health data in the background</strong> (<code>READ_HEALTH_DATA_IN_BACKGROUND</code>), optional and Android 15 or newer only. Lets the once-a-day sync run while the app is closed.</li>
+      <li><strong>Read health data in the background</strong> (<code>READ_HEALTH_DATA_IN_BACKGROUND</code>), optional, and offered only where Health Connect on the phone supports it. Lets a sync run about every half hour while the app is closed.</li>
     </ul>
     <p>Weight is the only data type the app reads or writes. It does not request, read or hold steps, heart rate, sleep, body fat, height or anything else.</p>
 
     <h3>What it does with it</h3>
-    <p>Reading fills gaps in your history: for each day you did not type a weight, the app takes the earliest weight record that day from Health Connect and stores it in its own database, together with the record id and the time it was recorded, marked as synced. Three rules never change: a weight you typed is never overwritten by a synced one; a day you deleted in the app is never imported again; and when several records exist on one day, the earliest one counts. Writing, if you allowed it, stores your manual entries as weight records in Health Connect under Weight Tracker's name.</p>
+    <p>Reading fills gaps in your history: for each day you did not type a weight, the app takes the earliest weight record that day from Health Connect and stores it in its own database, together with the record id and the time it was recorded, marked as synced. The first sync reaches back 30 days. Three rules never change: a weight you typed is never overwritten by a synced one; a day you deleted in the app is never imported again; and when several records exist on one day, the earliest one counts. Writing, if you allowed it, stores your manual entries as weight records in Health Connect under Weight Tracker's name, and updates the record when you change the entry.</p>
     <p>That is the whole of it. Health Connect data is <strong>used only to show and chart your weight and to compute the plan figures</strong> derived from it. It is <strong>never used for advertising</strong>, never made available to the advertising SDK, never used to make decisions about you, and <strong>never sold or shared</strong>. It leaves your phone in exactly one case: if you switch on the app's backup, your entries, including the synced ones, are part of the snapshot described in <a href="#backup">section 5</a>, and go only to our backend under your own account. Weight Tracker's use of Health Connect data follows Google's Health Connect permissions policy, including its limited-use requirements.</p>
 
     <h3>Your controls</h3>
@@ -195,7 +195,7 @@ description: >-
     <h2 id="deletion">9. Deleting your data</h2>
     <p>There are three buttons, because there are three places data can be, and each button does exactly what it says.</p>
     <ul>
-      <li><strong>Settings → Delete all data</strong> wipes the database on the phone: entries, plan, deleted days, settings and the widget-unlock record. It signs you out first. It does not touch the cloud copy, and it does not touch Health Connect.</li>
+      <li><strong>Settings → Delete all data</strong> wipes your entries, plan, deleted days and settings from the phone. The widget unlock stays if you bought it. It signs you out first. It does not touch the cloud copy, and it does not touch Health Connect.</li>
       <li><strong>Settings → Account &amp; backup → Manage → Clear backed-up data</strong> deletes the snapshot from our server and keeps the account.</li>
       <li><strong>Settings → Account &amp; backup → Manage → Delete account</strong> deletes the account and its snapshot together: the authentication user, so your email address is gone from our systems, and the backup row. It is immediate and irreversible. There is no deactivated state and no grace period.</li>
     </ul>
