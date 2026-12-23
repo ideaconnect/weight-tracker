@@ -107,9 +107,12 @@ tests drive. It should not be.
 - [ ] **Real Play Billing product ID.** Still a placeholder in
       `app/src/main/res/values/config.xml` (see the README). Settle it before the first
       sale: with another ID in a later version, every earlier buyer looks refunded.
-- [ ] **Refund one purchase for real.** With a licence tester: buy, refund, and see that
-      the widgets lock a week later. A refund given in the Play Console has to revoke the
-      purchase as well, or Google goes on listing it and the app keeps the unlock.
+- [ ] **Refund one purchase for real.** With a licence tester: buy, then refund and revoke.
+      Open the app online once Google Play has stopped listing the purchase, which starts
+      the week, and again 7 days later: the widgets lock, the banner returns and the paywall
+      says why. A refund that does not revoke leaves the purchase listed, and the unlock with it.
+- [ ] **Try a phone with two Google accounts.** Which of them Google Play lists purchases
+      for is not documented, and the paywall advises somebody who paid with the other one.
 
 ## Known residual behaviour
 

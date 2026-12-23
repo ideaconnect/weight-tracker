@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Section 10: one 320x50 banner at the bottom of the home screen only — never over
- * the chart, never on sheets, never interstitial. Removed permanently on purchase.
+ * the chart, never on sheets, never interstitial. Gone for as long as the unlock is owned.
  */
 object Ads {
 

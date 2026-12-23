@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.data.account.SupabaseClient
@@ -224,11 +225,12 @@ class RecoveryTest : E2eTestBase() {
         launchApp()
         waitForHome()
         val now = System.currentTimeMillis()
-        runBlocking { repo.noteFromPlay(owned = false, now = now) }
+        assertFalse("one answer changes nothing", runBlocking { repo.noteFromPlay(owned = false, now = now) })
         tapTab("Settings")
         waitFor("Widgets unlocked")
 
-        runBlocking { repo.noteFromPlay(owned = false, now = now + 7 * 24 * 60 * 60 * 1000L) }
+        val week = 7 * 24 * 60 * 60 * 1000L
+        assertTrue("a second one does", runBlocking { repo.noteFromPlay(owned = false, now = now + week) })
         waitFor("Google Play lists no purchase · widgets locked")
         waitUntilGone("Google Play lists no purchase · widgets locked")
         tap("Widgets & no ads")
@@ -238,7 +240,7 @@ class RecoveryTest : E2eTestBase() {
         screenshot("paywall-taken-back")
 
         // Found again, with the account back on the phone.
-        runBlocking { repo.noteFromPlay(owned = true, now = now) }
+        assertTrue("and so does the purchase", runBlocking { repo.noteFromPlay(owned = true, now = now) })
         waitUntilGone("Keep using the free version")
         waitFor("Widgets unlocked · the ad banner is gone")
         screenshot("unlock-found-again")

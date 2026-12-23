@@ -7,8 +7,9 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 /**
- * §10 and the terms: a refund takes the unlock away, and nothing short of one does. No
- * emulator can buy or refund anything, so this walk is what holds the rule.
+ * §10 and the terms: a purchase that Google Play has not listed for a week loses the unlock,
+ * and nothing shorter does. That is what a refund looks like from here. No emulator can buy
+ * or refund anything, so this walk is what holds the rule.
  */
 class UnlockTest {
 

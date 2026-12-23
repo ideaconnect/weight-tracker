@@ -625,7 +625,7 @@ fun WeightTrackerApp(
                     PaywallSheet(
                         price = billingState.price,
                         unreachable = billingState.unreachable,
-                        takenBack = state.unlock.takenBack,
+                        takenBack = state.unlock.takenBack && !billingState.pending,
                         message = billingState.notice,
                         onBuy = { activity?.let { viewModel.purchase(it) } },
                         onDismiss = viewModel::dismissOverlay,

@@ -15,19 +15,23 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import tech.idct.weighttracker.R
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.widget.WidgetUpdater
+import kotlin.coroutines.resume
 
 /**
  * Section 10: one non-consumable product unlocks every widget and removes the
- * banner permanently. No subscriptions, no tiers.
+ * banner. No subscriptions, no tiers.
  *
  * Section 3: the entitlement is cached locally and re-verified against Play Billing
  * on launch, but a cached true stays true offline. Only Play saying that it does not hold
@@ -48,8 +52,14 @@ class BillingManager(
         private const val PENDING =
             "The payment is pending. Widgets unlock as soon as it goes through."
 
-        /** Google takes a purchase back that nobody acknowledged within three days. */
-        private val ACKNOWLEDGE_AGAIN_MS = listOf(2_000L, 10_000L, 60_000L)
+        private const val OWNED_NOT_LISTED =
+            "Google Play says you already own the unlock, but doesn't list it yet. " +
+                "Nothing was charged. Try again in a few minutes."
+
+        /** How long Play gets to list what it has just said is owned. */
+        private const val LIST_AGAIN_MS = 3_000L
+
+        private val ACKNOWLEDGE_AFTER_MS = listOf(0L, 2_000L, 10_000L, 60_000L)
     }
 
     /** The single non-consumable in-app product, from res/values/oauth.xml. */
@@ -74,6 +84,7 @@ class BillingManager(
 
     private var productDetails: ProductDetails? = null
     private var connecting = false
+    @Volatile private var acknowledging: Job? = null
 
     private val client: BillingClient = BillingClient.newBuilder(context)
         .setListener { result, purchases -> onPurchasesUpdated(result, purchases) }
@@ -179,14 +190,30 @@ class BillingManager(
     /** Re-verify on launch. A failed response leaves the unlock exactly as it was. */
     fun restorePurchases() = queryPurchases(conclusive = false)
 
-    private fun queryPurchases(conclusive: Boolean) {
+    /** [then] learns whether the unlock was in the list, paid for or on its way. */
+    private fun queryPurchases(conclusive: Boolean, then: (listed: Boolean) -> Unit = {}) {
         client.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder()
                 .setProductType(BillingClient.ProductType.INAPP)
                 .build()
         ) { result, purchases ->
-            if (result.responseCode != BillingClient.BillingResponseCode.OK) return@queryPurchasesAsync
-            take(purchases, conclusive)
+            val answered = result.responseCode == BillingClient.BillingResponseCode.OK
+            if (answered) take(purchases, conclusive)
+            then(answered && purchases.any { productId in it.products })
+        }
+    }
+
+    /**
+     * Play says that this account owns the unlock already. Only the purchase itself says
+     * whether it is paid for, and the list it is in may take a moment to agree. Where it
+     * never does, somebody locked out by mistake must not be left without a word.
+     */
+    private fun findOwned() = queryPurchases(conclusive = false) { listed ->
+        if (!listed) scope.launch {
+            delay(LIST_AGAIN_MS)
+            queryPurchases(conclusive = false) { listedNow ->
+                if (!listedNow) _state.value = _state.value.copy(message = OWNED_NOT_LISTED)
+            }
         }
     }
 
@@ -218,8 +245,7 @@ class BillingManager(
 
             BillingClient.BillingResponseCode.USER_CANCELED -> Unit
 
-            // Owned or still being paid for: only the purchase itself says which.
-            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> restorePurchases()
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> findOwned()
 
             else -> purchaseFailed(result)
         }
@@ -232,7 +258,7 @@ class BillingManager(
     private fun take(purchases: List<Purchase>, conclusive: Boolean) {
         val ours = purchases.filter { productId in it.products }
         val paid = ours.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-        paid.forEach { acknowledgeIfNeeded(it) }
+        paid.firstOrNull { !it.isAcknowledged }?.let { acknowledge(it) }
         val unclear = ours.any { it.purchaseState == Purchase.PurchaseState.UNSPECIFIED_STATE }
         if (paid.isNotEmpty() || (conclusive && !unclear)) note(owned = paid.isNotEmpty())
         val pending = paid.isEmpty() && ours.any { it.purchaseState == Purchase.PurchaseState.PENDING }
@@ -252,20 +278,33 @@ class BillingManager(
         )
     }
 
-    private fun acknowledgeIfNeeded(purchase: Purchase, attempt: Int = 0) {
-        if (purchase.isAcknowledged) return
-        client.acknowledgePurchase(
-            AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build()
-        ) { result ->
-            if (result.responseCode == BillingClient.BillingResponseCode.OK) return@acknowledgePurchase
-            Log.w(TAG, "Acknowledging answered ${result.responseCode}: ${result.debugMessage}")
-            // After these it is the next open that tries again.
-            val wait = ACKNOWLEDGE_AGAIN_MS.getOrNull(attempt) ?: return@acknowledgePurchase
-            scope.launch {
+    /**
+     * Google takes back a purchase that nobody acknowledged within three days, and with it
+     * the unlock. So a failure is tried again while the app is open, over a new connection
+     * where the old one is gone. After that it is the next open that finds it.
+     */
+    private fun acknowledge(purchase: Purchase) {
+        if (acknowledging?.isActive == true) return
+        acknowledging = scope.launch {
+            for (wait in ACKNOWLEDGE_AFTER_MS) {
                 delay(wait)
-                acknowledgeIfNeeded(purchase, attempt + 1)
+                if (client.isReady) {
+                    if (acknowledged(purchase)) return@launch
+                } else {
+                    withContext(Dispatchers.Main) { connect() }
+                }
             }
         }
+    }
+
+    private suspend fun acknowledged(purchase: Purchase): Boolean {
+        val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build()
+        val result = suspendCancellableCoroutine { waiting ->
+            client.acknowledgePurchase(params) { waiting.resume(it) }
+        }
+        if (result.responseCode == BillingClient.BillingResponseCode.OK) return true
+        Log.w(TAG, "Acknowledging answered ${result.responseCode}: ${result.debugMessage}")
+        return false
     }
 
     private fun note(owned: Boolean) {
@@ -275,6 +314,7 @@ class BillingManager(
     }
 
     fun release() {
+        acknowledging?.cancel()
         runCatching { client.endConnection() }
     }
 }

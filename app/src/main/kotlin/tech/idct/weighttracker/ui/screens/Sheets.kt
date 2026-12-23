@@ -374,8 +374,9 @@ fun PaywallSheet(
         Text(
             if (takenBack) {
                 "Google Play no longer lists your purchase, which is what a refund does. " +
-                    "If you paid with another Google account, add that account to this phone " +
-                    "and open the app again: you won't need to pay twice."
+                    "If you paid with another Google account, don't pay again yet. Google Play " +
+                    "finds the purchase once it uses that account for this app, so add it to " +
+                    "this phone and open the app again first."
             } else {
                 "One payment, yours for good. It also switches the ad banner off everywhere in the app."
             },
