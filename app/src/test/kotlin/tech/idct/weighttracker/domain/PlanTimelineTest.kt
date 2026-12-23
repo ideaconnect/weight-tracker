@@ -43,6 +43,14 @@ class PlanTimelineTest {
         WeightEntry(start.plusDays(57), 79.2f, EntrySource.MANUAL),
     )
 
+    /**
+     * Weighed every morning, a third of a kilo off the line all the way: inside the
+     * band, so the plan runs to its date, and short on the day.
+     */
+    private val kept = (0..span).map {
+        WeightEntry(start.plusDays(it.toLong()), PlanMath.planKgAt(plan, it) + 0.3f, EntrySource.MANUAL)
+    }
+
     private fun on(day: Int, entries: List<WeightEntry> = history) =
         PlanMath.stats(plan, entries, start.plusDays(day.toLong()))
 
@@ -183,12 +191,12 @@ class PlanTimelineTest {
      */
     @Test
     fun `the deadline turns over the day after the target date`() {
-        days().forEach { (day, stats) ->
+        days(kept).forEach { (day, stats) ->
             assertEquals("day $day", day > span, stats.targetDatePassed)
             assertEquals("day $day", day <= span, stats.hasRate)
         }
-        assertFalse("the target date itself has not passed", on(span).targetDatePassed)
-        assertTrue("the morning after has", on(span + 1).targetDatePassed)
+        assertFalse("the target date itself has not passed", on(span, kept).targetDatePassed)
+        assertTrue("the morning after has", on(span + 1, kept).targetDatePassed)
     }
 
     /** And the rate the plan asks for climbs every day nobody logs, then stops. */
@@ -196,17 +204,18 @@ class PlanTimelineTest {
     fun `the daily rate climbs while the days run out and is gone after`() {
         var previous = 0f
         // Again from the last reading: logging a lower weight rightly lowers the
-        // rate, so only a stretch with no weigh-in in it can be monotone.
-        days().filter { it.first in 57..span }.forEach { (day, stats) ->
+        // rate, so only a stretch with no weigh-in in it can be monotone. It ends
+        // where the plan does, on day 86, after a week outside the band.
+        days().filter { it.first in 57..85 }.forEach { (day, stats) ->
             assertTrue("day $day: the rate fell to ${stats.neededPerDay}", stats.neededPerDay >= previous - 1e-5f)
             previous = stats.neededPerDay
         }
-        days().filter { it.first > span }.forEach { (day, stats) ->
+        days().filter { it.first > 85 }.forEach { (day, stats) ->
             assertEquals("day $day still quotes a rate", 0f, stats.neededPerDay, 1e-6f)
         }
-        // §5's own figures: 0.04 kg a day on day 57, 0.07 by day 92.
-        assertEquals(0.04f, on(57).neededPerDay, 0.005f)
-        assertEquals(0.07f, on(92).neededPerDay, 0.005f)
+        // §5's own figure is 0.044 kg a day on day 57; four weeks of silence make it 0.063.
+        assertEquals(0.044f, on(57).neededPerDay, 0.0005f)
+        assertEquals(0.063f, on(85).neededPerDay, 0.0005f)
     }
 
     /**
@@ -216,7 +225,7 @@ class PlanTimelineTest {
      */
     @Test
     fun `the projected finish slides a day for every day nobody logs`() {
-        val walk = days().filter { it.first >= 57 }
+        val walk = days().filter { it.first in 57..85 }
         var previous: LocalDate? = null
         walk.forEach { (day, stats) ->
             val finish = stats.projectedFinish
@@ -269,18 +278,47 @@ class PlanTimelineTest {
         assertNull(Format.kcalNeeded(day(14)))
     }
 
-    // ---- the two endings ---------------------------------------------------
+    // ---- how a plan ends ----------------------------------------------------
 
     /**
-     * §13: a plan ends one of two ways and never both. Neither can happen before
-     * the deadline unless the target is crossed, and a deadline that goes by unmet
-     * is a missed plan from that morning on.
+     * §13: a deadline that goes by unmet is a missed plan from that morning on, and
+     * not a day before it.
      */
     @Test
-    fun `a plan is missed from the morning after its deadline, and never also reached`() {
-        days().forEach { (day, stats) ->
-            assertFalse("day $day", stats.reached && stats.missed)
-            assertEquals("day $day", day > span, stats.missed)
+    fun `a plan kept to its date is running until the deadline and missed after it`() {
+        days(kept).forEach { (day, stats) ->
+            assertEquals("day $day", if (day > span) PlanState.MISSED else PlanState.RUNNING, stats.state)
+        }
+    }
+
+    /**
+     * The owner's rule: seven days in a row more than 0.6 kg behind the line, on the
+     * last weight known, and the plan stops. Walked over the fixture that logs on day
+     * 0 and on day 57 and never again, the line leaves 82.4 kg behind on day 13 and
+     * 79.2 kg on day 79.
+     */
+    @Test
+    fun `a week outside the band stops the plan, and a weigh-in inside it resumes it`() {
+        val stopped = days().filter { it.second.stopped }.map { it.first }
+        assertEquals("from the morning after the seventh day", 20, stopped.first())
+        assertEquals("day 57's weigh-in is 0.4 kg ahead and picks it up again", 56, stopped[36])
+        assertEquals("then a week outside the band again", 86, stopped[37])
+        assertEquals("and it is still stopped a month past its date, never missed", past, stopped.last())
+        assertEquals((20..56) + (86..past), stopped)
+    }
+
+    /** A stopped plan asks for nothing and projects nothing, on every day of it. */
+    @Test
+    fun `a stopped plan leaves no figure behind that belongs to a running one`() {
+        days().filter { it.second.stopped }.forEach { (day, stats) ->
+            assertFalse("day $day has a rate", stats.hasRate)
+            assertFalse("day $day has an energy figure", stats.hasKcal)
+            assertNull("day $day projects a finish", stats.projectedFinish)
+            assertTrue("day $day is amber", stats.behind)
+            assertNotNull("day $day suggests nothing", stats.suggestion)
+        }
+        days().filter { !it.second.stopped }.forEach { (day, stats) ->
+            assertNull("day $day suggests a plan nobody needs", stats.suggestion)
         }
     }
 

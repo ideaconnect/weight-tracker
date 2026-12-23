@@ -1,0 +1,37 @@
+# Weight Tracker
+
+Following one body weight towards one goal, a day at a time.
+
+## Language
+
+**Plan**:
+A goal weight, the day and weight it starts from, and either a target date, a weekly pace, or no deadline.
+_Avoid_: goal (that is only the weight), diet
+
+**Plan line**:
+The straight line from a plan's start weight to its goal, which says what weight each day asks for.
+_Avoid_: target line, ideal line
+
+**Band**:
+The 0.6 kg on either side of the plan line inside which a weight counts as following the plan.
+_Avoid_: tolerance, margin
+
+**Running**:
+The state of a plan that still asks something of today.
+_Avoid_: active
+
+**Stopped**:
+The state of a plan whose reader has been outside the band, on the wrong side, for seven days in a row. A weight back inside the band makes it running again.
+_Avoid_: failed, paused, lapsed
+
+**Reached**:
+The state of a plan whose goal has been met once, for good. What follows is holding the goal.
+_Avoid_: completed, finished
+
+**Missed**:
+The state of a plan whose target date went by, still followed, without the goal being met.
+_Avoid_: failed, expired
+
+**Suggested plan**:
+The plan offered in place of a stopped one: the same goal, from today's weight, at a pace the reader has shown they can keep.
+_Avoid_: recovery plan, new goal

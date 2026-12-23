@@ -132,6 +132,15 @@ class ScreenSpeechTest : E2eTestBase() {
         waitFor("Log weight")
         check("the log sheet", spoken())
         compose.waitForIdle()
+
+        // A stopped plan replaces the chart on Home and heads the Plan screen.
+        resetApp(seed = true, stopped = true, unlock = true)
+        launchApp()
+        waitFor("Suggested plan")
+        check("Home with a stopped plan", spoken())
+        tapTab("Plan")
+        waitFor("Suggested plan")
+        check("Plan with a stopped plan", spoken())
     }
 
     /** Onboarding is the one screen a first-time user cannot avoid. */

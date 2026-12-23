@@ -41,10 +41,27 @@ win, Health Connect fills gaps, deleted days keep a tombstone.
 Signs: a gain plan uses the same maths with the sign reversed (`direction`), and
 "ahead" always means the good side of the plan line.
 
-A plan has two endings and they are mutually exclusive by construction:
-`PlanStats.reached` is crossing the target, `PlanStats.missed` is the target date
-going by without it. A plan with nothing logged against it has neither — it just
-lapses. Each is shown once, marked off by `celebratedPlanKey` and `missedPlanKey`.
+A plan is in exactly one `PlanState`, and `GLOSSARY.md` says what each means:
+RUNNING, STOPPED, REACHED or MISSED. `reached`, `missed` and `stopped` are readings of
+that one field, so no two can be true together. Reaching outranks everything. A plan
+already stopped when its date comes stays stopped, because one plan gets one ending.
+A plan with nothing logged against it just lapses. The trophy and "Time is up" are
+each shown once, marked off by `celebratedPlanKey` and `missedPlanKey`.
+
+A dated plan stops after `STOP_AFTER_DAYS` (7) days in a row more than `TOLERANCE_KG`
+(0.6) on the wrong side of its line — outside the band the chart draws. A day without a
+weigh-in counts with the last weight known by then, and today counts only once it has a
+weight of its own, so nobody is told it is over on the morning they are about to step on
+the scale. Past the target date the week judged is the last one of the plan. It is read
+off the history every time and not stored, which is what lets a weight back inside the
+band pick the plan up again.
+
+What a stopped plan shows is not a chart. The line has been out of reach for a week and
+drawing it squeezes the readings flat, so `StoppedPlanCard` stands in the chart's place
+on Home and heads the Plan screen, and every widget shows `StoppedState`. All of them
+print the one plan `PlanMath.suggest` works out: the same goal, from today's weight, at
+the reader's own fitted pace, held between 0.25 kg a week and the slower of the old
+plan's pace and `STEEP_KCAL`. "Change it" opens the editor on those figures.
 
 Reaching a goal is something that **happened**, and it is read off the plan's own
 history — the first reading since `startDate` that met the target — not off today's

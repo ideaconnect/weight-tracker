@@ -60,26 +60,26 @@ class LandingFrameTest {
     }
 
     /**
-     * §5's worked example lived through: 82.4 kg towards 75.0 kg in 152 days, weighed
-     * every morning, losing a little less than the plan asks for. The projection walks
-     * out past the target date and, eventually, past the three weeks the frame will
-     * reach for it.
+     * §5's worked example lived through at two paces a little slower than it asks for,
+     * weighed every morning. One lands twelve days late, within the three weeks the
+     * frame will reach for it; the other a month late, which runs off the edge until
+     * the plan stops.
      */
     @Test
     fun `the app and the widget agree on every morning of a long plan`() {
         val p = plan(span = 152, startKg = 82.4f, targetKg = 75.0f)
-        val entries = mutableListOf(WeightEntry(start, 82.4f, EntrySource.MANUAL))
-        var seenFramed = false
-        var seenUnframed = false
-        for (day in 1..200) {
-            entries.add(WeightEntry(start.plusDays(day.toLong()), 82.4f - day * 0.035f, EntrySource.MANUAL))
-            val stats = PlanMath.stats(p, entries, start.plusDays(day.toLong()))
-            val app = appFramesLanding(stats)
-            assertEquals("day $day: app $app, widget ${widgetFramesLanding(stats)}", app, widgetFramesLanding(stats))
-            if (app) seenFramed = true else if (stats.projectedFinish != null) seenUnframed = true
+        val framed = listOf(0.045f, 0.040f).map { perDay ->
+            val entries = mutableListOf(WeightEntry(start, 82.4f, EntrySource.MANUAL))
+            (1..152).mapNotNull { day ->
+                entries.add(WeightEntry(start.plusDays(day.toLong()), 82.4f - day * perDay, EntrySource.MANUAL))
+                val stats = PlanMath.stats(p, entries, start.plusDays(day.toLong()))
+                val app = appFramesLanding(stats)
+                assertEquals("$perDay, day $day", app, widgetFramesLanding(stats))
+                app.takeIf { stats.projectedFinish != null }
+            }
         }
-        assertTrue("some morning framed the landing", seenFramed)
-        assertTrue("and some morning let it run off the edge", seenUnframed)
+        assertTrue("twelve days late is framed every morning", framed[0].isNotEmpty() && framed[0].all { it })
+        assertTrue("a month late never is", framed[1].isNotEmpty() && framed[1].none { it })
     }
 
     /**
@@ -125,11 +125,12 @@ class LandingFrameTest {
         val p = plan(span = 21, startKg = 90.0f, targetKg = 85.0f)
         val entries = listOf(
             WeightEntry(start, 90.0f, EntrySource.MANUAL),
-            WeightEntry(start.plusDays(10), 89.8f, EntrySource.MANUAL),
+            WeightEntry(start.plusDays(7), 89.8f, EntrySource.MANUAL),
         )
-        val stats = PlanMath.stats(p, entries, start.plusDays(10))
+        // Day seven: far behind, but not yet for the week that stops a plan.
+        val stats = PlanMath.stats(p, entries, start.plusDays(7))
         val landing = PlanMath.dayIndex(start, stats.projectedFinish!!)
-        assertTrue("the projection is months out: day $landing", landing > 200)
+        assertTrue("the projection is months out: day $landing", landing > 150)
         assertEquals("the widget frames the plan, not the projection", 21, WidgetPainter.xMaxDays(stats))
         assertTrue(!appFramesLanding(stats) && !widgetFramesLanding(stats))
     }

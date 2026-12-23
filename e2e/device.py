@@ -10,10 +10,12 @@ import contextlib
 import os
 import pathlib
 import queue
+import re
 import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PKG = "tech.idct.weighttracker.debug"
@@ -63,8 +65,10 @@ class Device:
         args = [x for k, v in extras.items() for x in ("-e", k, str(v))]
         out = self.shell("am", "instrument", "-w", "-e", "class", test, *args, RUNNER,
                          timeout=timeout)
-        # JUnit prints "OK (3 tests)" only when every one of them passed.
-        return "\nOK (" in out and "FAILURES" not in out, out
+        # JUnit prints "OK (3 tests)" only when every one of them passed, and "OK (0
+        # tests)" when the installed APK holds no such test: an old APK is not a pass.
+        ran = re.search(r"\nOK \((\d+) test", out)
+        return bool(ran and int(ran.group(1))) and "FAILURES" not in out, out
 
     @contextlib.contextmanager
     def test_settings(self):
@@ -108,14 +112,21 @@ def build_and_install(targets):
         print(r.stdout[-4000:])
         print(r.stderr[-4000:])
         sys.exit("build failed")
-    for device in targets:
+
+    def install(device):
         for apk in APKS:
             r = subprocess.run(
                 ["adb", "-s", device.serial, "install", "-r", "-t", str(apk)],
                 capture_output=True, text=True, timeout=600,
             )
             if r.returncode != 0:
-                sys.exit(f"install failed on {device.serial}: {r.stdout}{r.stderr}")
+                return f"install failed on {device.serial}: {r.stdout}{r.stderr}"
+        return None
+
+    with ThreadPoolExecutor(len(targets)) as pool:
+        failures = [f for f in pool.map(install, targets) if f]
+    if failures:
+        sys.exit("\n".join(failures))
     print(f"installed on {', '.join(d.serial for d in targets)}")
 
 

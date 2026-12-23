@@ -74,6 +74,8 @@ import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.ui.AppViewModel
 import tech.idct.weighttracker.ui.Overlay
+import tech.idct.weighttracker.ui.PlanDraft
+import tech.idct.weighttracker.ui.toDraft
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.screens.AccountScreen
 import tech.idct.weighttracker.ui.screens.BackgroundSyncScreen
@@ -291,6 +293,23 @@ fun WeightTrackerApp(
             }
         }
 
+        // A plan started from the editor leads to the Plan screen. One started from the
+        // card on Home or Plan leaves the reader where the chart comes back.
+        val leaveEditor = {
+            if (currentRoute == Routes.PLAN_EDIT_ARG) navController.navigateSingle(Routes.PLAN)
+        }
+        // Section 3: a plan cannot start until today has a weight. Where the user
+        // entered one by hand there is nothing left to ask, and the plan simply begins.
+        val startDraft: (PlanDraft) -> Unit = { draft ->
+            val todays = PlanMath.todaysEntry(state.entries, state.today)
+            val need = PlanMath.startWeightNeed(state.entries, state.today)
+            if (need == StartWeightNeed.READY && todays != null) {
+                if (viewModel.startPlan(draft, todays.kg) == null) leaveEditor()
+            } else {
+                viewModel.openOverlay(Overlay.StartPlan(draft))
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -381,6 +400,7 @@ fun WeightTrackerApp(
                                     onPlan = { navController.navigateSingle(Routes.PLAN) },
                                     onPlanEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
                                     onNewPlan = { navController.navigateSingle(Routes.PLAN_RESTART) },
+                                    onStartSuggested = { startDraft(it.toDraft()) },
                                     onHealthConnect = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
                                     onLog = { viewModel.openOverlay(Overlay.LogSheet) },
                                     onSyncNow = { viewModel.syncNow() },
@@ -408,6 +428,7 @@ fun WeightTrackerApp(
                                 state = state,
                                 onEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
                                 onNewPlan = { navController.navigateSingle(Routes.PLAN_RESTART) },
+                                onStartSuggested = { startDraft(it.toDraft()) },
                             )
                         }
 
@@ -428,20 +449,7 @@ fun WeightTrackerApp(
                                     viewModel.savePlan(target, mode, date, rate, start)
                                     navController.navigateSingle(Routes.PLAN)
                                 },
-                                // Section 3: a plan cannot start until today has a
-                                // weight. Where the user entered one by hand there is
-                                // nothing left to ask, and the plan simply begins.
-                                onStart = { draft ->
-                                    val todays = PlanMath.todaysEntry(state.entries, state.today)
-                                    val need = PlanMath.startWeightNeed(state.entries, state.today)
-                                    if (need == StartWeightNeed.READY && todays != null) {
-                                        if (viewModel.startPlan(draft, todays.kg) == null) {
-                                            navController.navigateSingle(Routes.PLAN)
-                                        }
-                                    } else {
-                                        viewModel.openOverlay(Overlay.StartPlan(draft))
-                                    }
-                                },
+                                onStart = startDraft,
                             )
                         }
 
@@ -667,9 +675,7 @@ fun WeightTrackerApp(
                         onConfirm = { kg ->
                             // Only on a plan that really started: a weight the target
                             // rules out leaves the dialog up with the reason on screen.
-                            if (viewModel.startPlan(pending.draft, kg) == null) {
-                                navController.navigateSingle(Routes.PLAN)
-                            }
+                            if (viewModel.startPlan(pending.draft, kg) == null) leaveEditor()
                         },
                         onDismiss = viewModel::dismissOverlay,
                     )

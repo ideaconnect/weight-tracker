@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
@@ -58,6 +59,8 @@ fun HomeScreen(
     onPlan: () -> Unit,
     onPlanEdit: () -> Unit,
     onNewPlan: () -> Unit,
+    /** Start the plan suggested in place of one that has stopped. */
+    onStartSuggested: (SuggestedPlan) -> Unit,
     onHealthConnect: () -> Unit,
     onLog: () -> Unit,
     onSyncNow: () -> Unit,
@@ -131,32 +134,40 @@ fun HomeScreen(
         }
 
         if (stats != null && state.plan != null) {
-            WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 8.dp) {
-                Spacer(Modifier.height(4.dp))
-                WeightChart(
-                    entries = state.entries,
-                    plan = state.plan,
-                    stats = stats,
-                    unit = unit,
-                    today = state.today,
-                )
-                // The energy version of the daily rate, under the chart it belongs to.
-                // Amber when it is the out-of-reach sentence rather than a figure:
-                // `colors.behind` as a warning colour, not `WtTheme.accent`, which
-                // would be green on a plan that is somehow still on track.
-                Format.kcalNeeded(stats)?.let { line ->
-                    val spoken = Format.spokenKcal(stats) ?: line
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        line,
-                        style = TextStyle(fontSize = 11.5.sp),
-                        color = if (stats.kcalOutOfReach) colors.behind else colors.muted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 4.dp)
-                            .semantics { contentDescription = spoken },
+            // A plan lost for a week has a chart with nothing left to say: the line it
+            // measures against is out of reach, and drawing it squeezes the readings
+            // flat. The plan to start instead stands in its place.
+            val suggested = stats.suggestion
+            if (suggested != null) {
+                StoppedPlanCard(stats, suggested, unit, onStart = onStartSuggested, onChange = onNewPlan)
+            } else {
+                WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 8.dp) {
+                    Spacer(Modifier.height(4.dp))
+                    WeightChart(
+                        entries = state.entries,
+                        plan = state.plan,
+                        stats = stats,
+                        unit = unit,
+                        today = state.today,
                     )
+                    // The energy version of the daily rate, under the chart it belongs to.
+                    // Amber when it is the out-of-reach sentence rather than a figure:
+                    // `colors.behind` as a warning colour, not `WtTheme.accent`, which
+                    // would be green on a plan that is somehow still on track.
+                    Format.kcalNeeded(stats)?.let { line ->
+                        val spoken = Format.spokenKcal(stats) ?: line
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            line,
+                            style = TextStyle(fontSize = 11.5.sp),
+                            color = if (stats.kcalOutOfReach) colors.behind else colors.muted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp)
+                                .semantics { contentDescription = spoken },
+                        )
+                    }
                 }
             }
 
@@ -174,14 +185,19 @@ fun HomeScreen(
                     // A reached plan has no target for today: it has a level to hold,
                     // and the plan line still points at somewhere already arrived at.
                     Text(
-                        if (stats.reached) "Holding" else "Today's target",
+                        when {
+                            stats.reached -> "Holding"
+                            // Nor has a stopped one: what is left is the distance.
+                            stats.stopped -> "To the goal"
+                            else -> "Today's target"
+                        },
                         style = TextStyle(fontSize = 11.5.sp),
                         color = colors.muted,
                     )
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            Units.format(stats.todaysLevelKg, unit),
+                            Units.format(if (stats.stopped) stats.leftKg else stats.todaysLevelKg, unit),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = colors.onSurface,
                         )

@@ -46,8 +46,8 @@ data class PlanStats(
     val weekChangeKg: Float?,
     /** §13: target date in the past suppresses the daily rate and invites an edit. */
     val targetDatePassed: Boolean,
-    /** The logged weight has crossed the target, in the plan's own direction. */
-    val reached: Boolean,
+    /** Where the plan is in its life. Exactly one of the four, see [PlanState]. */
+    val state: PlanState,
 
     /**
      * Where the reader stands against the goal itself: positive is over it, on the
@@ -70,13 +70,6 @@ data class PlanStats(
     /** The day everything here was computed against. [heldDays] counts from it. */
     val todayDate: LocalDate,
     /**
-     * The deadline has gone by and the target was not reached: the plan is over,
-     * the other way. Nothing is left for the daily rate to ask for, so the app says
-     * so once and offers the same goal on a new schedule. A plan with nothing
-     * logged against it has no outcome either way and simply lapses.
-     */
-    val missed: Boolean,
-    /**
      * Whether the schedule has actually run. False on the day the plan is created:
      * the start weight is that day's weight, so there is nothing yet to be ahead or
      * behind of.
@@ -85,8 +78,21 @@ data class PlanStats(
 ) {
     val targetKg: Float get() = plan.targetKg
     val startKg: Float get() = plan.startKg
-    /** Whether a daily rate is meaningful at all. */
-    val hasRate: Boolean get() = dated && !targetDatePassed
+
+    /** The logged weight has crossed the target, in the plan's own direction. */
+    val reached: Boolean get() = state == PlanState.REACHED
+    val missed: Boolean get() = state == PlanState.MISSED
+    val stopped: Boolean get() = state == PlanState.STOPPED
+
+    /** What to do instead, on a plan that has stopped. See [PlanMath.suggest]. */
+    val suggestion: SuggestedPlan? get() = if (stopped) PlanMath.suggest(this) else null
+
+    /**
+     * Whether a daily rate is meaningful at all: only a plan still running asks for
+     * one. A reached plan has nothing left to ask, and a stopped or missed one has
+     * lost the right to.
+     */
+    val hasRate: Boolean get() = dated && state == PlanState.RUNNING && !targetDatePassed
 
     /**
      * Neither behind nor measurably ahead: within the same 0.05 kg that decides
@@ -212,6 +218,44 @@ enum class PlanPace {
     OUT_OF_REACH,
 }
 
+/**
+ * Where a plan is in its life. One value and not three flags, so that no plan can be
+ * two of these at once and every surface asks the same question.
+ */
+enum class PlanState {
+    /** Under way, or created today, or undated, or lapsed with nothing ever logged. */
+    RUNNING,
+
+    /**
+     * Lost before its date: more than [PlanMath.TOLERANCE_KG] behind the line on
+     * [PlanMath.STOP_AFTER_DAYS] days in a row. Its numbers stop asking for anything
+     * and a new plan is suggested where the chart was. Not final: a weight back
+     * inside the band picks the plan up again.
+     */
+    STOPPED,
+
+    /** The goal was met, on some day since the plan began. Never undone. */
+    REACHED,
+
+    /** The date went by with the goal not met, on a plan that was still running. */
+    MISSED,
+}
+
+/** The plan offered in place of a stopped one: the same goal, from today's weight. */
+data class SuggestedPlan(val plan: Plan, val basis: PaceBasis)
+
+/** Where the pace of a [SuggestedPlan] came from, so the card can say. */
+enum class PaceBasis {
+    /** What the reader has really been losing (or gaining) since the old plan began. */
+    OWN,
+
+    /** That was worth too little to plan on, so slower than the old plan asked. */
+    GENTLER,
+
+    /** The old plan was already as slow as a plan is worth being. */
+    SAME,
+}
+
 /** What [PlanMath.startWeightNeed] found: whether today's weight is settled yet. */
 enum class StartWeightNeed {
     /** The user entered a weight today; the plan can start from it. */
@@ -242,6 +286,21 @@ object PlanMath {
      * prescription.
      */
     const val KCAL_PER_KG = 8400f
+
+    /**
+     * How many days in a row outside the band, on the wrong side, stop a plan.
+     *
+     * A week. One bad morning is water and three are a weekend, but a line that has
+     * been out of reach for seven days is no longer describing anybody's diet, and a
+     * chart of it is mostly the distance between the two.
+     */
+    const val STOP_AFTER_DAYS = 7
+
+    /**
+     * The slowest pace a suggested plan will ask for, in kg a week. Below it a week's
+     * progress is smaller than a day's noise and the finish is years away.
+     */
+    const val GENTLE_KG_PER_WEEK = 0.25f
 
     /** §5: behind the plan line by more than 0.05 kg turns everything amber. */
     const val BEHIND_THRESHOLD_KG = 0.05f
@@ -450,17 +509,6 @@ object PlanMath {
         // margin from the plan line belongs to a journey already finished.
         val overGoalKg = (currentKg - plan.targetKg) * direction
 
-        // §6's amber, and on a reached plan it is the margin over the goal that
-        // decides it rather than the margin from a plan line the reader has already
-        // left behind. The threshold is the same one, deliberately: one rule governs
-        // the colour everywhere, so a bounce that reads as "over" reads as amber for
-        // exactly the reason it reads as "behind" on a plan still running.
-        val behind = if (reached) {
-            overGoalKg > BEHIND_THRESHOLD_KG
-        } else {
-            scheduleStarted && aheadKg < -BEHIND_THRESHOLD_KG
-        }
-
         val lostKg = (plan.startKg - currentKg) * direction
         val leftKg = max(0f, (currentKg - plan.targetKg) * direction)
 
@@ -469,15 +517,42 @@ object PlanMath {
         // an edit on the deadline morning.
         val targetDatePassed = dated && span > 0 && daysSince > span
         val daysLeft = max(1, span - daysSince)
+
+        // One state, in this order. Reaching the goal outranks everything, because it
+        // happened. A plan already lost when its date came round stays stopped rather
+        // than being declared missed on top of it: the reader has been told once, and
+        // a second ending for the same plan is the app repeating itself.
+        val state = when {
+            reached -> PlanState.REACHED
+            dated && lostForAWeek(plan, counted, direction, today) -> PlanState.STOPPED
+            targetDatePassed && counted.isNotEmpty() -> PlanState.MISSED
+            else -> PlanState.RUNNING
+        }
+        val running = state == PlanState.RUNNING
+
+        // §6's amber, and on a reached plan it is the margin over the goal that
+        // decides it rather than the margin from a plan line the reader has already
+        // left behind. The threshold is the same one, deliberately: one rule governs
+        // the colour everywhere, so a bounce that reads as "over" reads as amber for
+        // exactly the reason it reads as "behind" on a plan still running. A stopped
+        // plan stopped for being behind, whatever this morning's margin is.
+        val behind = when (state) {
+            PlanState.REACHED -> overGoalKg > BEHIND_THRESHOLD_KG
+            PlanState.STOPPED -> true
+            else -> scheduleStarted && aheadKg < -BEHIND_THRESHOLD_KG
+        }
+
         val planRatePerDay = if (dated && span > 0) (plan.startKg - plan.targetKg) * direction / span else 0f
-        val neededPerDay = if (dated && !targetDatePassed) leftKg / daysLeft else 0f
+        val neededPerDay = if (dated && running && !targetDatePassed) leftKg / daysLeft else 0f
 
         // Nothing to project towards on a plan already reached: the date it would
         // give is today, for ever, which is what PLAN/04 found on the home screen
         // and on the 4x4's tile weeks after the trophy.
         val trend = if (reached) null
         else trend(counted, direction, since = plan.startDate, minDays = trendMinDays(plan))
-        val projected = trend?.takeIf { it.perDay > 0.001f }?.let {
+        // A stopped plan does not project either: the suggestion in its place carries
+        // the date worth reading, and two dates for one goal is one too many.
+        val projected = trend?.takeIf { it.perDay > 0.001f && state != PlanState.STOPPED }?.let {
             // From where the fitted line stands rather than from this morning's
             // reading, so one heavy breakfast does not move the finish by a week. A
             // line that has crossed ahead of the readings lands tomorrow, not today:
@@ -514,11 +589,10 @@ object PlanMath {
             behind = behind,
             lostKg = lostKg,
             leftKg = leftKg,
-            reached = reached,
+            state = state,
             overGoalKg = overGoalKg,
             reachedOn = reachedOn,
             todayDate = today,
-            missed = targetDatePassed && !reached && counted.isNotEmpty(),
             planRatePerDay = planRatePerDay,
             neededPerDay = neededPerDay,
             neededPerWeek = neededPerDay * 7f,
@@ -528,6 +602,73 @@ object PlanMath {
             weekChangeKg = weekChange(counted, direction, today),
             targetDatePassed = targetDatePassed,
             scheduleStarted = scheduleStarted,
+        )
+    }
+
+    /**
+     * Whether the last [STOP_AFTER_DAYS] days were all more than [TOLERANCE_KG] on the
+     * wrong side of the line.
+     *
+     * A day without a weigh-in is judged on the last weight known by then, so walking
+     * away from the scale stops a plan as surely as the scale does. Today is judged
+     * only once it has a weight of its own; before that the seven days end yesterday,
+     * because the morning of the weigh-in that would bring somebody back is no moment
+     * to tell them it is over. And after the target date it is the last week *of the
+     * plan* that counts: the line is flat from there on, and every plan that ended
+     * short would drift into this a week later.
+     */
+    private fun lostForAWeek(
+        plan: Plan,
+        counted: List<WeightEntry>,
+        direction: Float,
+        today: LocalDate,
+    ): Boolean {
+        val own = counted.filter { !it.date.isBefore(plan.startDate) }
+        if (own.isEmpty()) return false
+        val deadline = targetDate(plan)
+        val end = when {
+            deadline != null && today.isAfter(deadline) -> deadline
+            own.last().date == today -> today
+            else -> today.minusDays(1)
+        }
+        // Day zero is the baseline and is never judged, so the week has to fit after it.
+        if (dayIndex(plan.startDate, end) < STOP_AFTER_DAYS) return false
+        return (0L until STOP_AFTER_DAYS).all { back ->
+            val day = end.minusDays(back)
+            val kg = own.lastOrNull { !it.date.isAfter(day) }?.kg ?: plan.startKg
+            (kg - planKgAt(plan, dayIndex(plan.startDate, day))) * direction > TOLERANCE_KG + 1e-3f
+        }
+    }
+
+    /**
+     * The plan to offer in place of one that has stopped: the same goal, starting from
+     * the weight the reader is at, at a pace they have shown they can keep.
+     *
+     * That pace is their own since the old plan began, when it is worth anything. It is
+     * never slower than [GENTLE_KG_PER_WEEK], never steep ([STEEP_KCAL]), and never
+     * faster than the plan that has just been lost. The date moves; the goal is theirs
+     * and is left alone.
+     */
+    fun suggest(stats: PlanStats): SuggestedPlan {
+        val fastest = min(stats.planRatePerDay, STEEP_KCAL / KCAL_PER_KG) * 7f
+        val slowest = min(GENTLE_KG_PER_WEEK, fastest)
+        val own = stats.trendPerDay * 7f
+        val perWeek = max(0.01f, (own.coerceIn(slowest, fastest) * 100).roundToInt() / 100f)
+        val days = ceil(stats.leftKg / perWeek * 7f).toLong()
+        return SuggestedPlan(
+            plan = newPlan(
+                today = stats.todayDate,
+                startKg = stats.currentKg,
+                targetKg = stats.targetKg,
+                mode = stats.plan.mode,
+                targetDate = stats.todayDate.plusDays(max(1L, days)),
+                ratePerWeek = perWeek,
+            ),
+            basis = when {
+                own in slowest..fastest -> PaceBasis.OWN
+                perWeek < stats.planRatePerDay * 7f - 0.01f -> PaceBasis.GENTLER
+                else -> PaceBasis.SAME
+            },
         )
     }
 

@@ -35,6 +35,7 @@ import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanPace
 import tech.idct.weighttracker.domain.PlanStats
+import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
@@ -59,6 +60,10 @@ data class PlanDraft(
     val targetDate: LocalDate?,
     val ratePerWeek: Float?,
 )
+
+/** The plan suggested in place of a stopped one, as something the start flow can take. */
+fun SuggestedPlan.toDraft(): PlanDraft =
+    PlanDraft(plan.targetKg, plan.mode, plan.targetDate, plan.ratePerWeek)
 
 /** Overlays: sheets, dialogs and the notification preview. */
 sealed interface Overlay {
