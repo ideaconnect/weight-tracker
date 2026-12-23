@@ -32,9 +32,9 @@ stays, so the table is the whole history rather than only what is left.
   one of those two files and is pinned in `PlanMathTest`, `PlanTimelineTest`,
   `FormatReminderTest` or `FormatPlanCopyTest` before any screen is touched.
 - Verify on the emulator, never from previews. The relevant scenarios are
-  named in each ticket; `python e2e/run.py --skip-build <names>` runs a subset
-  and overwrites `e2e/report/report.html`, so restore the report from a full
-  run afterwards or finish with `python e2e/run.py`.
+  named in each ticket; `python3 e2e/run.py --skip-build <names>` runs a subset
+  and reports under `e2e/report/.subset/`; finish with `python3 e2e/run.py`,
+  which is what rewrites the committed report.
 - The temporal scenarios move the emulator's clock; `TemporalTest` seeds on
   2026-08-27 and the seven- and fifteen-day arcs start on 2026-07-01. Their
   expected figures are worked out by hand before the run, not read off the
@@ -47,7 +47,7 @@ stays, so the table is the whole history rather than only what is left.
 ```
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleRelease
-python e2e/run.py --skip-build <scenarios named in the ticket>
-python e2e/widget_sizing.py      # after any widget change
-python e2e/run.py                # before calling it done
+python3 e2e/run.py --skip-build <scenarios named in the ticket>
+python3 e2e/widget_sizing.py      # after any widget change
+python3 e2e/run.py                # before calling it done
 ```

@@ -2,14 +2,12 @@ package tech.idct.weighttracker.e2e
 
 import android.app.Notification
 import android.app.NotificationManager
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,13 +20,11 @@ import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.widget.WidgetData
-import tech.idct.weighttracker.widget.WidgetPalette
 import tech.idct.weighttracker.work.DayChange
 import tech.idct.weighttracker.work.Reminder
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import kotlin.math.abs
 
 /**
  * What the calendar does to this app, proved by moving the emulator's own clock.

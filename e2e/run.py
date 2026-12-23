@@ -1,35 +1,35 @@
-"""Runs the E2E suite on the connected emulator and writes the report.
+"""Runs the E2E suite on the running emulators and writes the report.
 
-    python e2e/run.py                # build, install, run everything
-    python e2e/run.py --skip-build   # reuse the APKs already installed
-    python e2e/run.py backup restore # just these scenarios
-    python e2e/run.py --generated-codes  # as if the mail-capture hook were off
+    python3 e2e/run.py                # build, install, run everything
+    python3 e2e/run.py --skip-build   # reuse the APKs already installed
+    python3 e2e/run.py backup restore # just these scenarios
+    python3 e2e/run.py --out=/tmp/e2e # report somewhere else
+
+With more than one emulator up the scenarios are shared out between them.
 
 Every scenario is one instrumented test driving the real UI against the real
 Supabase project. Screenshots land in e2e/report/screenshots/<scenario>/ and
-e2e/report/report.html tells the whole story.
+e2e/report/report.html tells the whole story. A subset writes the same two under
+e2e/report/.subset/ instead, which is not committed.
 """
 
+import contextlib
 import pathlib
 import re
 import shutil
-import subprocess
 import sys
 import time
 
 import supa
+from device import (FILES, PKG, ROOT, build_and_install, devices, downscale,
+                    restore_clock, share_out)
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
 REPORT = ROOT / "e2e" / "report"
-PKG = "tech.idct.weighttracker.debug"
-RUNNER = f"{PKG}.test/androidx.test.runner.AndroidJUnitRunner"
-DEVICE_SHOTS = f"/storage/emulated/0/Android/data/{PKG}/files/e2e"
+SUBSET = REPORT / ".subset"
+DEVICE_SHOTS = f"{FILES}/e2e"
 # Every account this run creates carries it, so two runs never collide and no
 # scenario can read a verification code left behind by an earlier one.
 RUN_ID = str(int(time.time()) % 1_000_000)
-# --generated-codes runs as though the mail-capture hook did not exist, which is
-# how a project holding real users should be configured.
-CODE_SOURCE = "generate" if "--generated-codes" in sys.argv else "auto"
 
 SCENARIOS = [
     ("signup", "AccountTest#signup",
@@ -190,71 +190,33 @@ SCENARIOS = [
 ]
 
 
-def sh(*args, timeout=600):
-    # UTF-8, and never the console's codepage: a test whose failure message quotes
-    # the app's own copy sends back a true minus sign or an ellipsis, and decoding
-    # that as cp1250 killed the runner mid-suite with the result already in hand.
-    return subprocess.run(
-        args, capture_output=True, text=True, timeout=timeout,
-        encoding="utf-8", errors="replace",
-    ).stdout
-
-
-def adb(*args, timeout=600):
-    return sh("adb", *args, timeout=timeout)
-
-
-def build_and_install():
-    print("building and installing app + test APKs …")
-    gradle = str(ROOT / ("gradlew.bat" if sys.platform == "win32" else "gradlew"))
-    r = subprocess.run(
-        [gradle, ":app:installDebug", ":app:installDebugAndroidTest", "-q"],
-        cwd=ROOT, capture_output=True, text=True, timeout=1200,
-    )
-    if r.returncode != 0:
-        print(r.stdout[-4000:])
-        print(r.stderr[-4000:])
-        sys.exit("install failed")
-
-
-def restore_clock():
-    """The temporal scenarios move the emulator's clock and put it back themselves,
-    but only if their process lives long enough to. Doing it again here means a
-    crash mid-time-travel cannot leave the next scenario — or the developer's
-    emulator — living three weeks in the future."""
-    adb("shell", "cmd", "alarm", "set-time", str(int(time.time() * 1000)), timeout=60)
-    adb("shell", "settings", "put", "global", "auto_time", "1", timeout=60)
-
-
-def run_scenario(name, target, description):
-    adb("shell", "rm", "-rf", DEVICE_SHOTS)
-    adb("shell", "am", "force-stop", PKG)
+def run_scenario(device, scenario, report):
+    name, target, description = scenario
+    device.shell("rm", "-rf", DEVICE_SHOTS)
+    device.shell("am", "force-stop", PKG)
     started = time.time()
-    out = adb(
-        "shell", "am", "instrument", "-w",
-        "-e", "class", f"tech.idct.weighttracker.e2e.{target.replace('#', '#')}",
-        "-e", "runId", RUN_ID,
-        "-e", "codeSource", CODE_SOURCE,
-        "-e", "supabaseUrl", supa.URL,
-        "-e", "adminSecret", supa.ADMIN_SECRET,
-        RUNNER,
-        timeout=900,
+    ok, out = device.instrument(
+        f"tech.idct.weighttracker.e2e.{target}",
+        runId=RUN_ID, supabaseUrl=supa.URL, adminSecret=supa.ADMIN_SECRET,
     )
     duration = time.time() - started
-    restore_clock()
-    ok = bool(re.search(r"OK \(\d+ test", out)) and "FAILURES" not in out
+    restore_clock(device)
 
-    shots_dir = REPORT / "screenshots" / name
-    shots_dir.mkdir(parents=True, exist_ok=True)
-    adb("pull", DEVICE_SHOTS + "/.", str(shots_dir))
+    shots_dir = report / "screenshots" / name
+    if shots_dir.exists():
+        shutil.rmtree(shots_dir)
+    shots_dir.mkdir(parents=True)
+    device.adb("pull", DEVICE_SHOTS + "/.", str(shots_dir))
     if not ok:
         # whatever was on screen when it died is the best clue there is
-        png = adb_exec_screencap()
+        png = device.screenshot()
         if png:
             (shots_dir / "99-at-failure.png").write_bytes(png)
     for png in shots_dir.glob("*.png"):
         downscale(png)
     shots = sorted(p.name for p in shots_dir.glob("*.png"))
+    print(f"{name:26s} {'PASS' if ok else 'FAIL'}  {duration:4.0f}s  {len(shots):2d} shots"
+          f"  {device.serial}", flush=True)
     return {
         "name": name, "target": target, "description": description,
         "ok": ok, "duration": duration, "shots": shots,
@@ -279,30 +241,6 @@ def caption(filename):
     return "".join(out).strip()
 
 
-def downscale(path, width=540):
-    """A full-resolution phone screenshot is ~500 KB and the report holds sixty of
-    them; every committed run used to add megabytes to the repository forever.
-    Half width is still comfortably readable in the report."""
-    try:
-        from PIL import Image
-    except ImportError:
-        return
-    try:
-        with Image.open(path) as im:
-            if im.width <= width:
-                return
-            im = im.convert("RGB")
-            im.thumbnail((width, width * 4), Image.LANCZOS)
-            im.save(path, "PNG", optimize=True)
-    except Exception:
-        pass
-
-
-def adb_exec_screencap():
-    r = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60)
-    return r.stdout if r.returncode == 0 else None
-
-
 def tail_failure(out):
     lines = out.splitlines()
     for i, line in enumerate(lines):
@@ -311,7 +249,7 @@ def tail_failure(out):
     return "\n".join(lines[-40:])
 
 
-def render(results, fingerprint):
+def render(results, fingerprint, report):
     total = len(results)
     passed = sum(1 for r in results if r["ok"])
     stamp = time.strftime("%Y-%m-%d %H:%M")
@@ -360,45 +298,45 @@ below is the date the device believed in when the shot was taken.</p>
 <table><tr><th>Scenario</th><th>Result</th><th>Time</th><th>What it proves</th></tr>{rows}</table>
 {sections}
 """
-    (REPORT / "report.html").write_text(html, encoding="utf-8")
+    (report / "report.html").write_text(html, encoding="utf-8")
+
+
+def run_on(targets, chosen, report, full):
+    with contextlib.ExitStack() as settings:
+        for device in targets:
+            settings.enter_context(device.test_settings())
+            if full:
+                # A full run starts from a clean home screen, or every past run's
+                # pinned widgets pile up in the launcher screenshots.
+                device.shell("pm", "clear", "com.google.android.apps.nexuslauncher")
+                device.shell("input", "keyevent", "KEYCODE_HOME")
+        return share_out(targets, chosen, lambda d, s: run_scenario(d, s, report))
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    skip_build = "--skip-build" in sys.argv
+    unknown = [a for a in args if a not in {s[0] for s in SCENARIOS}]
+    if unknown:
+        sys.exit(f"no such scenario: {', '.join(unknown)}")
     chosen = [s for s in SCENARIOS if not args or s[0] in args]
-    if not chosen:
-        sys.exit(f"no scenario matches {args}")
 
-    if not skip_build:
-        build_and_install()
-    for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
-        adb("shell", "settings", "put", "global", setting, "0")
-    # Google Password Manager offers to save every password the account scenarios
-    # submit, in a system sheet that outlives the app: it stayed on screen into
-    # the next scenario, where a back press dismissed it instead of leaving the
-    # Account screen. The emulator is a test device; it keeps no passwords.
-    adb("shell", "settings", "put", "secure", "autofill_service", "null")
+    targets = devices()
+    if "--skip-build" not in sys.argv:
+        build_and_install(targets)
+    out = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--out=")]
+    report = pathlib.Path(out[0]).resolve() if out else SUBSET if args else REPORT
+    if (report / "screenshots").exists():
+        shutil.rmtree(report / "screenshots")
 
-    if not args:
-        if (REPORT / "screenshots").exists():
-            shutil.rmtree(REPORT / "screenshots")
-        # A full run starts from a clean home screen, or every past run's pinned
-        # widgets pile up in the launcher screenshots.
-        adb("shell", "pm", "clear", "com.google.android.apps.nexuslauncher")
-        adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    fingerprint = adb("shell", "getprop", "ro.build.fingerprint").strip()
+    results = run_on(targets, chosen, report, full=not args)
+    render(results, ", ".join(
+        d.shell("getprop", "ro.build.fingerprint").strip() for d in targets), report)
 
-    results = []
-    for name, target, description in chosen:
-        print(f"{name:16s} … ", end="", flush=True)
-        r = run_scenario(name, target, description)
-        results.append(r)
-        print(("PASS" if r["ok"] else "FAIL") + f"  {r['duration']:.0f}s  {len(r['shots'])} shots")
-
-    render(results, fingerprint)
     passed = sum(1 for r in results if r["ok"])
-    print(f"\n{passed}/{len(results)} passed · report: e2e/report/report.html")
+    for r in results:
+        if not r["ok"]:
+            print(f"\n--- {r['name']}\n{r['log'][:2500]}")
+    print(f"\n{passed}/{len(results)} passed · report: {report / 'report.html'}")
     sys.exit(0 if passed == len(results) else 1)
 
 

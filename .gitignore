@@ -24,3 +24,9 @@ website/.sass-cache/
 # Full-resolution widget renders the sizing matrix pulls off the device. The
 # contact sheet beside them keeps downscaled copies; these are the working ones.
 e2e/report/.raw/
+
+# A run of a few scenarios reports here, so the committed report stays the one from
+# the latest full run.
+e2e/report/.subset/
+
+__pycache__/

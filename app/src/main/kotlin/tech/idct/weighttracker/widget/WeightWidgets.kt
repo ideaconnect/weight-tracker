@@ -48,7 +48,6 @@ import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.Format
 import java.time.format.DateTimeFormatter
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 

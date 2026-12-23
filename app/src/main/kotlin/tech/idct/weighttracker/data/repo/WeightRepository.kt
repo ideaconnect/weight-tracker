@@ -33,8 +33,6 @@ class WeightRepository(private val db: AppDatabase) {
 
     suspend fun entry(date: LocalDate): WeightEntry? = db.entries().byDate(date.toEpochDay())?.toDomain()
 
-    fun observeEntryCount(): Flow<Int> = db.entries().observeCount()
-
     /**
      * §13: one entry per day — logging twice on the same day replaces the value.
      * Saving by hand also lifts any tombstone, since the user has clearly changed

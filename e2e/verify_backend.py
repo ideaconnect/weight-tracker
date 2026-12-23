@@ -2,7 +2,7 @@
 
 Run before touching app code, and any time the backend is in doubt:
 
-    python e2e/verify_backend.py
+    python3 e2e/verify_backend.py
 
 Each step prints PASS/FAIL; a non-zero exit means the backend contract the app
 relies on does not hold.

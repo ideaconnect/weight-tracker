@@ -225,12 +225,6 @@ class BackupService(
         }
     }
 
-    /** What is stored for this account, for the screen to describe. */
-    suspend fun describeRemote(): Pair<Long?, Int>? {
-        val token = auth.accessToken() ?: return null
-        return (remote(token) as? Remote.Present)?.let { it.at to it.entryCount }
-    }
-
     // ---- download ----------------------------------------------------------
 
     /** Replaces everything local with the snapshot. Only ever user-initiated. */
