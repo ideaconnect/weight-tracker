@@ -117,47 +117,48 @@ fun SettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionLabel("DATA")
             WtRowGroup {
-                WtRow(onClick = onHealthConnect) {
-                    Icon(WtIcons.EcgHeart, null, Modifier.size(21.dp), tint = colors.muted)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                        Text("Health Connect", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
-                        Text(
-                            "Autosync on app open",
-                            style = TextStyle(fontSize = 11.5.sp),
-                            color = colors.muted,
-                        )
-                    }
-                    WtBadge(
-                        label = when {
-                            !health.available -> "Unavailable"
-                            settings.healthConnectEnabled && health.readGranted -> "Connected"
-                            else -> "Off"
-                        },
-                        contentColor = if (settings.healthConnectEnabled && health.readGranted) {
-                            colors.onTrack
-                        } else {
-                            colors.muted
-                        },
-                    )
-                }
-                WtRow(onClick = onBackgroundSync) {
-                    Icon(WtIcons.Sync, null, Modifier.size(21.dp), tint = colors.muted)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                        Text("Background sync", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
-                        Text(
-                            when {
-                                !health.backgroundSupported -> "Health Connect here can't read in the background"
-                                settings.backgroundSyncEnabled -> "Every 30 minutes, app closed"
-                                else -> "Off — syncs on app open"
+                if (health.available) {
+                    WtRow(onClick = onHealthConnect) {
+                        Icon(WtIcons.EcgHeart, null, Modifier.size(21.dp), tint = colors.muted)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                            Text("Health Connect", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
+                            Text(
+                                "Autosync on app open",
+                                style = TextStyle(fontSize = 11.5.sp),
+                                color = colors.muted,
+                            )
+                        }
+                        WtBadge(
+                            label = when {
+                                settings.healthConnectEnabled && health.readGranted -> "Connected"
+                                else -> "Off"
                             },
-                            style = TextStyle(fontSize = 11.5.sp),
-                            color = colors.muted,
+                            contentColor = if (settings.healthConnectEnabled && health.readGranted) {
+                                colors.onTrack
+                            } else {
+                                colors.muted
+                            },
                         )
                     }
-                    WtBadge(
-                        label = if (settings.backgroundSyncEnabled) "On" else "Off",
-                        contentColor = if (settings.backgroundSyncEnabled) colors.onTrack else colors.muted,
-                    )
+                    WtRow(onClick = onBackgroundSync) {
+                        Icon(WtIcons.Sync, null, Modifier.size(21.dp), tint = colors.muted)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                            Text("Background sync", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
+                            Text(
+                                when {
+                                    !health.backgroundSupported -> "Health Connect here can't read in the background"
+                                    settings.backgroundSyncEnabled -> "Every 30 minutes, app closed"
+                                    else -> "Off — syncs on app open"
+                                },
+                                style = TextStyle(fontSize = 11.5.sp),
+                                color = colors.muted,
+                            )
+                        }
+                        WtBadge(
+                            label = if (settings.backgroundSyncEnabled) "On" else "Off",
+                            contentColor = if (settings.backgroundSyncEnabled) colors.onTrack else colors.muted,
+                        )
+                    }
                 }
                 WtRow(onClick = onReminder) {
                     Icon(WtIcons.Notifications, null, Modifier.size(21.dp), tint = colors.muted)

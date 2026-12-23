@@ -12,7 +12,9 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Mass
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.domain.WeightUnit
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -97,9 +99,7 @@ class HealthConnectManager(private val context: Context) {
         if (!hasReadPermission()) return emptyList()
 
         val zone = ZoneId.systemDefault()
-        val records = mutableListOf<WeightRecord>()
-        var token: String? = null
-        do {
+        val records = allPages { token ->
             val response = hc.readRecords(
                 ReadRecordsRequest(
                     recordType = WeightRecord::class,
@@ -110,11 +110,13 @@ class HealthConnectManager(private val context: Context) {
                     pageToken = token,
                 )
             )
-            records += response.records
-            token = response.pageToken
-        } while (token != null)
+            response.records to response.pageToken
+        }
 
         return records
+            // The bounds the keypad keeps to. A family's scale also knows the baby, and one
+            // such reading before breakfast would be the day's.
+            .filter { Units.isPlausible(it.weight.inKilograms.toFloat(), WeightUnit.KG) }
             .groupBy { record ->
                 val offset = record.zoneOffset ?: zone.rules.getOffset(record.time)
                 record.time.atOffset(offset).toLocalDate()
@@ -135,28 +137,49 @@ class HealthConnectManager(private val context: Context) {
     /**
      * Optional write-back of a manual entry. Fails quietly: the entry is already
      * saved locally, and the local database is the source of truth.
+     *
+     * One record a day, named after the day it is for, so Health Connect replaces it when
+     * the day is corrected or logged again. Unnamed, every save left another copy there.
      */
-    suspend fun writeWeight(date: LocalDate, kg: Float, atTime: Instant? = null): Boolean {
+    suspend fun writeWeight(date: LocalDate, kg: Float): Boolean {
         val hc = client ?: return false
         if (!hasWritePermission()) return false
         return runCatching {
             val zone = ZoneId.systemDefault()
             // Today's entry is stamped now; a backdated one is stamped 08:00, the same
             // morning-weigh-in assumption the read path makes (section 4 rule 3).
-            val instant = atTime
-                ?: if (date == LocalDate.now()) Instant.now()
-                else date.atTime(8, 0).atZone(zone).toInstant()
+            val instant = if (date == LocalDate.now()) Instant.now()
+            else date.atTime(8, 0).atZone(zone).toInstant()
             hc.insertRecords(
                 listOf(
                     WeightRecord(
                         time = instant,
                         zoneOffset = zone.rules.getOffset(instant),
                         weight = Mass.kilograms(kg.toDouble()),
-                        metadata = Metadata.manualEntry(),
+                        metadata = Metadata.manualEntry(
+                            clientRecordId = "weight-$date",
+                            clientRecordVersion = System.currentTimeMillis(),
+                        ),
                     )
                 )
             )
             true
         }.getOrDefault(false)
     }
+}
+
+/**
+ * Everything a paged read has to give. The last page carries no token, which Android 14
+ * and later report as null and the Health Connect app on Android 13 and older as "": asked
+ * for null alone, a sync there read the first page again for ever.
+ */
+internal suspend fun <T> allPages(read: suspend (token: String?) -> Pair<List<T>, String?>): List<T> {
+    val all = mutableListOf<T>()
+    var token: String? = null
+    do {
+        val (items, next) = read(token)
+        all += items
+        token = next
+    } while (!token.isNullOrEmpty())
+    return all
 }

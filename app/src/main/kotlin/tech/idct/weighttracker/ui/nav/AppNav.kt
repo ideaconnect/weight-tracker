@@ -293,6 +293,17 @@ fun WeightTrackerApp(
             }
         }
 
+        // After the welcome comes Health Connect, on a phone that has it. One that has not
+        // goes straight in: a step whose only answer is "no" is not a step.
+        val afterWelcome = {
+            if (healthState.available) {
+                navController.navigateSingle(Routes.HEALTH_CONNECT)
+            } else {
+                viewModel.setOnboardingComplete()
+                navController.navigateSingle(Routes.HOME, clearFlow = true)
+            }
+        }
+
         // A plan started from the editor leads to the Plan screen. One started from the
         // card on Home or Plan leaves the reader where the chart comes back.
         val leaveEditor = {
@@ -329,7 +340,7 @@ fun WeightTrackerApp(
                         composable(Routes.ONBOARD) {
                             OnboardingScreen(
                                 onSignIn = { navController.navigateSingle(Routes.ACCOUNT) },
-                                onContinueOffline = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
+                                onContinueOffline = afterWelcome,
                             )
                         }
 
@@ -401,6 +412,7 @@ fun WeightTrackerApp(
                                     onPlanEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
                                     onNewPlan = { navController.navigateSingle(Routes.PLAN_RESTART) },
                                     onStartSuggested = { startDraft(it.toDraft()) },
+                                    healthAvailable = healthState.available,
                                     onHealthConnect = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
                                     onLog = { viewModel.openOverlay(Overlay.LogSheet) },
                                     onSyncNow = { viewModel.syncNow() },
@@ -410,7 +422,8 @@ fun WeightTrackerApp(
                                 EmptyHomeScreen(
                                     state = state,
                                     onLogFirst = { viewModel.openOverlay(Overlay.LogSheet) },
-                                    onImport = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
+                                    onImport = { navController.navigateSingle(Routes.HEALTH_CONNECT) }
+                                        .takeIf { healthState.available },
                                     onSetGoal = { navController.navigateSingle(Routes.PLAN_EDIT) },
                                 )
                             }
@@ -480,9 +493,7 @@ fun WeightTrackerApp(
                                 onBack = { navController.popBackStack() },
                                 // From onboarding the flow continues; a restored
                                 // backup is already on board at this point.
-                                onContinueOnboarding = {
-                                    navController.navigateSingle(Routes.HEALTH_CONNECT)
-                                },
+                                onContinueOnboarding = afterWelcome,
                             )
                         }
 

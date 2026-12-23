@@ -36,7 +36,17 @@ If a number on screen looks wrong, fix `PlanMath` and extend that test rather
 than adjusting a screen.
 
 `data/repo/WeightRepository.kt` holds the section 4 sync rules. Manual entries
-win, Health Connect fills gaps, deleted days keep a tombstone.
+win, Health Connect fills gaps, deleted days keep a tombstone. What a sync may write is
+decided in `domain/SyncMerge.kt`, away from the database, and `SyncMergeTest` pins it: a
+synced day takes whatever is read for it now, so the earliest reading wins whenever it
+arrives. The merge and a manual save are transactions, or one typed during a sync is lost.
+
+A phone without Health Connect is never asked about it: no step after the welcome, no
+line on Home, no rows in Settings. Android 13 and older have it only where somebody
+installed the app, and it pages differently there: its last page says "" where Android 14
+says null. `allPages` ends on both. No emulator image carries that app, so `AllPagesTest`
+is what holds it. A new connection reaches back 30 days and no further, because the app
+does not ask for `READ_HEALTH_DATA_HISTORY`.
 
 A weight is stored in kilograms and rounded in the reader's unit (`Units.asShown`): what
 is kept is exactly the figure on screen. Rounded to 0.1 kg instead, more than half of the
