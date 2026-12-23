@@ -60,6 +60,8 @@ fun SettingsScreen(
     onAccount: () -> Unit,
     onExportCsv: () -> Unit,
     onWidgets: () -> Unit,
+    /** Where the law lets the reader change what they answered about ads; null elsewhere. */
+    onAdChoices: (() -> Unit)? = null,
     onDeleteAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -231,40 +233,49 @@ fun SettingsScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionLabel("WIDGETS & ADS")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(WtDimens.cardRadius))
-                    .background(colors.surface)
-                    .border(WtDimens.hairline, colors.outline, RoundedCornerShape(WtDimens.cardRadius))
-                    .clickable(onClick = onWidgets)
-                    .padding(horizontal = 16.dp, vertical = 15.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Icon(WtIcons.Widgets, null, Modifier.size(21.dp), tint = colors.muted)
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
-                    Text(
-                        if (state.unlocked) "Widgets unlocked" else "Widgets & no ads",
-                        style = TextStyle(fontSize = 14.5.sp),
-                        color = colors.onSurface,
-                    )
-                    // Section 10: the same wording in all three places.
-                    Text(
-                        if (state.unlocked) "Ad banner is off. Thanks." else "One payment, no subscription",
-                        style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
-                        color = colors.muted,
-                    )
+            WtRowGroup {
+                WtRow(onClick = onWidgets, verticalPadding = 15.dp) {
+                    Icon(WtIcons.Widgets, null, Modifier.size(21.dp), tint = colors.muted)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (state.unlocked) "Widgets unlocked" else "Widgets & no ads",
+                            style = TextStyle(fontSize = 14.5.sp),
+                            color = colors.onSurface,
+                        )
+                        // Section 10: the same wording in all three places.
+                        Text(
+                            if (state.unlocked) "Ad banner is off. Thanks." else "One payment, no subscription",
+                            style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
+                            color = colors.muted,
+                        )
+                    }
+                    if (state.unlocked) {
+                        WtBadge("Active", contentColor = colors.onTrack)
+                    } else {
+                        WtBadge(
+                            "Unlock",
+                            contentColor = colors.onAccent,
+                            background = colors.onTrack,
+                            borderColor = colors.onTrack,
+                        )
+                    }
                 }
-                if (state.unlocked) {
-                    WtBadge("Active", contentColor = colors.onTrack)
-                } else {
-                    WtBadge(
-                        "Unlock",
-                        contentColor = colors.onAccent,
-                        background = colors.onTrack,
-                        borderColor = colors.onTrack,
-                    )
+                if (onAdChoices != null) {
+                    WtRow(onClick = onAdChoices, verticalPadding = 15.dp) {
+                        Icon(WtIcons.Tune, null, Modifier.size(21.dp), tint = colors.muted)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Ad privacy choices",
+                                style = TextStyle(fontSize = 14.5.sp),
+                                color = colors.onSurface,
+                            )
+                            Text(
+                                "What Google may use for the banner",
+                                style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
+                                color = colors.muted,
+                            )
+                        }
+                    }
                 }
             }
         }

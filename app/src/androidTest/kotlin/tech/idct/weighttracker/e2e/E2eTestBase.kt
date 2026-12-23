@@ -29,11 +29,13 @@ import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetPalette
 import kotlin.math.abs
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.data.account.SupabaseAuth
 import tech.idct.weighttracker.data.account.SupabaseClient
+import tech.idct.weighttracker.data.ads.AdConsent
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.debug.SeedData
 import java.io.File
@@ -66,10 +68,19 @@ abstract class E2eTestBase {
      */
     protected val clock: DeviceClock by lazy { DeviceClock(device) }
 
+    /** Answers for Google when the app asks about ads. See [StandInConsent]. */
+    protected val google = StandInConsent()
+
+    @Before
+    fun answerForGoogle() {
+        AdConsent.platformForTests = google
+    }
+
     @After
     fun tearDownScenario() {
         scenario?.close()
         scenario = null
+        AdConsent.platformForTests = null
     }
 
     /**

@@ -75,7 +75,8 @@ tests drive. It should not be.
       for this before an app may read health data. It needs the live address first.
 - [ ] **Data Safety declaration**: email address collected; weight history and
       plan uploaded only when backup is on; both deletable; nothing shared with
-      third parties. The AdMob banner's own disclosures apply too.
+      third parties. The AdMob banner's own disclosures apply too, and Google's consent tool
+      sends the IP address and device details before anybody has answered.
 - [x] **No `USE_EXACT_ALARM`.** Play grants it only to alarm-clock, timer and
       calendar apps. The reminder uses `SCHEDULE_EXACT_ALARM` — user-revocable,
       denied by default on Android 14+ — and degrades to "within the hour" with a
@@ -104,6 +105,13 @@ tests drive. It should not be.
       since 2026-08-29: release builds carry them, debug builds keep Google's
       test units as AdMob policy asks. Without the file the release falls back
       to test values and logs a warning.
+- [ ] **Publish the consent message in AdMob.** The app asks through Google's User
+      Messaging Platform, and the form itself is made in the AdMob console: Privacy &
+      messaging → European regulations → create one for the app, with the privacy policy's
+      address, and publish it. A draft is not enough. Until then nobody is asked, and Google
+      serves at most limited ads in the EEA, the UK and Switzerland. The form has to load
+      within ten seconds, and a long list of ad partners is what slows it down. A message for
+      the US states is optional; the app opens it from Settings if there is one.
 - [ ] **Real Play Billing product ID.** Still a placeholder in
       `app/src/main/res/values/config.xml` (see the README). Settle it before the first
       sale: with another ID in a later version, every earlier buyer looks refunded.

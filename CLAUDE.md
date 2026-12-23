@@ -443,6 +443,16 @@ wrong.
   privacy policy says that the SDK has nothing to send. `E2eTestBase.backgroundApp` asserts the app is
   not in the foreground after its pause, so every scenario that ever leaves the app
   is now a test of this.
+- No ad before the reader was asked, and nobody is asked who would see no ad. `AdConsent`
+  holds what Google's UMP says, and `bannerDue` in `AppNav` is the gate for all of it: the
+  question, the banner and the row in Settings. The gate needs Play's answer (`owned`), not
+  only the stored unlock: on a new phone an owner looks like anybody else until Play has
+  spoken. Google's `loadAndShowConsentFormIfRequired` is the documented call and the wrong
+  one here, because it shows the form whenever it is ready, over whatever is open by then.
+  `canRequestAds()` alone decides whether an ad may be asked for: with no message published
+  in AdMob the update *fails* and the answer is still yes. UMP 4.0.0 is declared by hand,
+  because the 3.2.0 that the ads library brings takes the app down with its WebView. The
+  scenarios run with `StandInConsent`, since a machine in Europe would meet the real form.
 - The banner asks for 320x50, as §10 has it, and which picture comes back is Google's
   choice. The test creative names its own size, and it has said "468x60" both before and
   after `AdView` was given `WRAP_CONTENT`: Compose hands the view its exact 320x50 box

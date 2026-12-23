@@ -58,8 +58,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -146,6 +148,7 @@ fun WeightTrackerApp(
     val state by viewModel.ui.collectAsStateWithLifecycle()
     val healthState by viewModel.healthState.collectAsStateWithLifecycle()
     val billingState by viewModel.billing.state.collectAsStateWithLifecycle()
+    val consent by viewModel.adConsent.state.collectAsStateWithLifecycle()
 
     WeightTrackerTheme(themeChoice = state.settings.theme, behindPlan = state.behind) {
         val colors = WtTheme.colors
@@ -296,6 +299,28 @@ fun WeightTrackerApp(
             previousRoute = shownRoute
         }
 
+        // Section 10's banner, and what comes with it since the law asks: the question before
+        // the first ad, and the row in Settings that changes the answer. All of it is for
+        // somebody who would see the banner. Anybody else is not mentioned to Google at all,
+        // and whether they own the unlock is Play's to say first: a new phone does not know.
+        val bannerDue = !state.loading && state.settings.onboardingComplete && state.hasEntries &&
+            !state.unlocked && billingState.owned == false
+        LifecycleResumeEffect(bannerDue, activity) {
+            if (bannerDue && activity != null) viewModel.adConsent.refresh(activity)
+            onPauseOrDispose { }
+        }
+        // The form is a window of its own and covers whatever is open, so it waits for a Home
+        // with nothing on it: no sheet, no ending, no tap on a widget still being followed.
+        val quietHome = bannerDue && consent.questionWaiting && initialRoute == null &&
+            shownRoute == Routes.HOME && viewModel.overlay == Overlay.None &&
+            !state.showSuccess && !state.showMissed
+        LaunchedEffect(quietHome, activity) {
+            if (!quietHome || activity == null) return@LaunchedEffect
+            activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.adConsent.ask(activity) { viewModel.overlay == Overlay.None }
+            }
+        }
+
         val startRoute = remember(state.loading, state.settings.onboardingComplete) {
             if (state.settings.onboardingComplete) Routes.HOME else Routes.ONBOARD
         }
@@ -440,7 +465,7 @@ fun WeightTrackerApp(
                                     onHealthConnect = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
                                     onLog = { viewModel.openOverlay(Overlay.LogSheet) },
                                     onSyncNow = { viewModel.syncNow() },
-                                    adSlot = { AdBanner() },
+                                    adSlot = { if (bannerDue && consent.adsAllowed) AdBanner() },
                                 )
                             } else {
                                 EmptyHomeScreen(
@@ -507,6 +532,14 @@ fun WeightTrackerApp(
                                 // has not paid can look at them.
                                 onWidgets = { navController.navigateSingle(Routes.WIDGETS) },
                                 backupPaused = viewModel.backupConflict != null,
+                                onAdChoices = {
+                                    activity?.let {
+                                        viewModel.adConsent.openChoices(it) {
+                                            viewModel.showToast("Your ad choices could not be opened. Try again in a moment.")
+                                        }
+                                    }
+                                    Unit
+                                }.takeIf { bannerDue && consent.choicesOffered },
                                 onDeleteAll = { viewModel.openOverlay(Overlay.ConfirmDeleteAll) },
                             )
                         }

@@ -159,6 +159,8 @@ dependencies {
 
     implementation(libs.billing)
     implementation(libs.play.services.ads)
+    // The ads library brings 3.2.0, where a WebView that dies takes the whole app with it.
+    implementation(libs.user.messaging.platform)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

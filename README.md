@@ -64,7 +64,7 @@ sdk.dir=/path/to/android-sdk
 | Widgets | Glance, six providers |
 | Scheduling | WorkManager for the half-hourly sync and the hourly refresh, AlarmManager for the reminder |
 | Payments | Play Billing, one non-consumable product |
-| Ads | One 320×50 banner, home screen only |
+| Ads | One 320×50 banner, home screen only, after consent (Google UMP) |
 | Accounts | Supabase email + password, verified with a 6-digit code, optional |
 | Backup | One JSON snapshot per account under row-level security |
 
@@ -111,7 +111,7 @@ data/account/ Supabase client, email auth and the backup snapshot service
 data/repo/   The only door to stored data
 data/health/ Health Connect client and the sync service
 data/billing/ Play Billing for the one-time unlock
-data/ads/    The single banner
+data/ads/    The single banner, and the question that comes before it
 ui/          Compose screens, the chart, and the design tokens of section 12
 widget/      The Glance widgets and the bitmap painter for rings and sparklines
 work/        The sync and refresh workers, and the reminder alarm
@@ -240,7 +240,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-Seventy-five scenarios drive the real UI on an emulator, the account ones against
+Seventy-nine scenarios drive the real UI on an emulator, the account ones against
 the real Supabase project — accounts (sign-up with the emailed code, login, password reset and
 change, email change, deletion), the backup round trip, Health Connect in both
 directions, manual logging, widget placement (in both status colours), deleting all data,
@@ -253,7 +253,9 @@ the trophy and the missed deadline — and a plan that stops and resumes, plus t
 paths people hit by accident: a wrong password, a wrong code, a resend, and signing
 up with an address that already has an account. `busy-server`, `backup-paused`,
 `backup-lost-answer`, `delete-during-upload` and `delete-during-restore` use a stand-in
-server on the phone, for answers the real one cannot be asked for. Each scenario captures screenshots as it goes,
+server on the phone, for answers the real one cannot be asked for. Every scenario has a
+stand-in for Google's consent service too, because the real one puts a form over Home when
+the machine is in Europe; `ads-google-form` is the one that shows the real form. Each scenario captures screenshots as it goes,
 and every account it creates is deleted afterwards even if it fails.
 
 Thirteen of them are temporal: they move the emulator's clock across the life of the
