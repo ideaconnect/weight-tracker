@@ -69,6 +69,10 @@ tests drive. It should not be.
       what the app says:
       weights stay on the device unless cloud backup is switched on; an email
       address is stored for the account; both are deletable by the user.
+- [ ] **The app has to show that policy.** Nothing in it links to the policy, and the
+      privacy link in Health Connect's permission screen opens the app at Home:
+      `MainActivity` ignores both rationale intents the manifest declares. Google asks
+      for this before an app may read health data. It needs the live address first.
 - [ ] **Data Safety declaration**: email address collected; weight history and
       plan uploaded only when backup is on; both deletable; nothing shared with
       third parties. The AdMob banner's own disclosures apply too.

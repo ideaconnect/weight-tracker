@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.BuildConfig
 import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
@@ -271,13 +272,13 @@ fun SettingsScreen(
         )
 
         Text(
-            "Weight Tracker 1.0 · 2026",
+            "Weight Tracker ${BuildConfig.VERSION_NAME} · 2026",
             style = TextStyle(fontSize = 11.sp),
             color = colors.muted,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 4.dp)
-                .semantics { contentDescription = "Weight Tracker, version 1.0, 2026" },
+                .semantics { contentDescription = "Weight Tracker, version ${BuildConfig.VERSION_NAME}, 2026" },
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }

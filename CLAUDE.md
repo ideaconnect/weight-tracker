@@ -378,25 +378,15 @@ wrong.
   monotone over a stretch with no weigh-in in it, because a weigh-in is the one
   thing allowed to move them the other way. Scope a temporal invariant to a stretch
   with no reading in it, or it is asserting the wrong thing.
-- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` has failed about one run
-  in three, and had since before any of this: the same signature on `main` (2 of 6
-  runs) as on a working tree (2 of 9). After the clock jumps a fortnight, the
-  overdue alarm sometimes never reaches the receiver at all, so the chain never
-  re-arms and `awaitReminderOn` waits for a day that never comes. It is a stall,
-  not slowness — raising the wait from 30 s to 120 s only makes the failure take
-  four times as long — and it is an emulator-side alarm-delivery flake rather than
-  anything the app does, because a real phone repairs the chain from
-  `PlanRefreshWorker`, `BootReceiver` and `Application.onCreate` anyway. Re-run the
-  scenario before believing it. The scenario had a second way to fail, and that
-  one was its own: when the overdue alarm *does* fire on arrival, so does the
-  overdue midnight refresh — from `DayChange`'s alarm and again from
-  `PlanRefreshWorker`, which WorkManager runs the moment it is overdue — and each
-  rebuilds a showing reminder once the widgets are redrawn, a second or two after
-  the catch-up card. `awaitReminderOn` cleared the shade once and asserted it
-  stayed empty for two seconds, and a rebuild landed in that window three runs in
-  a row late in a long session (logcat: "Cannot find enqueued record" for the
-  reminder's key — the cancel racing the enqueue). It now clears the shade until
-  it stays clear, bounded, before asserting that nothing arrives before 08:00.
+- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` grants itself exact alarms.
+  Without them Android may hold the 08:00 alarm for an hour (`window=+1h` in `dumpsys
+  alarm`), which is what the app promises then, and the scenario waits 30 seconds. It was
+  written off here as a flake that failed one run in three, and it was the emulator: three
+  of three failed on one and none on the other, which happened to exempt the app from
+  battery optimisation. Before calling a scenario flaky, run it a few times on each device.
+  An overdue reminder also brings the overdue midnight refresh with it, and each rebuilds
+  the card a second or two later, so `awaitReminderOn` clears the shade until it stays
+  clear before it asserts that nothing arrives before 08:00.
 - `e2e/widget_sizing.py` is the harness for all of this — every running
   emulator, several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
   A bug that appears at 420 dpi and not at 480 is invisible to any number of

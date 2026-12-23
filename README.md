@@ -105,10 +105,10 @@ every test account to Resend's delivery simulator, so it sends nothing real.
 ## Layout
 
 ```
-domain/      Plan maths, units, models — no Android dependencies, fully tested
+domain/      Plan maths, units, models, what a sync may write — no Android dependencies, fully tested
 data/db/     Room entities and DAOs: entry, plan, settings, entitlement, tombstone
 data/account/ Supabase client, email auth and the backup snapshot service
-data/repo/   The only door to stored data; the sync merge rules live here
+data/repo/   The only door to stored data
 data/health/ Health Connect client and the sync service
 data/billing/ Play Billing for the one-time unlock
 data/ads/    The single banner
@@ -257,7 +257,8 @@ goes, and every account it creates is deleted afterwards even if it fails.
 
 Thirteen of them are temporal: they move the emulator's clock across the life of the
 plan and then only watch. `temporal-plan` walks day 57 to day 92 without logging
-anything, and the same 79.2 kg goes from 0.4 kg ahead to 1.3 kg behind;
+anything: the same 79.2 kg goes from 0.4 kg ahead to 0.9 kg behind, the plan stops
+on day 86, and a weigh-in on day 92 picks it up again;
 `temporal-widgets` proves the launcher's widgets turn amber on their own;
 `temporal-reminder` waits four mornings for the alarm to post a reminder nobody
 asked it to; `temporal-pin`, `temporal-deadline`, `temporal-chart`,
