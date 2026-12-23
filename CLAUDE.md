@@ -284,6 +284,15 @@ wrong.
   and 9% band. Axis figures are a flat 9.5 sp in both: scaling them with the cell
   is what made the widget look like a different product, and it starves the plot
   of the room to carry its scales.
+- The header of the 4x2 gives way to its chart, and not the other way round. A launcher
+  that reports the bare 250x110 left the plot 18 dp under two lines of figures, 10 dp at
+  1.3x text; it has 33 and 38 now. Under `MIN_CHART_DP` (60) the header is one line: the weight, the week, and the goal where `textWidthDp` says it
+  fits. A goal that does not fit is on the chart anyway and is spoken with the week.
+- The margins of the home chart are the prototype's shares of the box until the figures
+  need more. The gutter is as wide as its widest weight and the strip below holds two
+  rows of dates, both measured in the reader's text size: fixed at 34/331, the gutter
+  printed "83.0" as "33.0" at 2.0x. The gesture code lives in `pointerInput(Unit)`, so it
+  reads the gutter through `rememberUpdatedState` like everything else that can change.
 - A chart's floor is the lowest weight it draws, and that floor is its own lowest
   label. `ChartScale.axis` returns the two together because they cannot be chosen
   apart. The floor is that weight exactly, not the round number under it: rounding
@@ -525,8 +534,8 @@ wrong.
 - Under the axis there are two rows for dates: the landings take the first, the
   calendar fills in below them — and takes the first itself when no landing is in
   view, which is every 7d, 30d and 90d window and every undated plan. A row with no
-  room left below the axis is not offered at all: the strip is a fixed share of the
-  plot, the figures in it are sp, and a Canvas does not clip. A day is named once,
+  room left below the axis is not offered at all: the widget's strip may only have room
+  for one, the figures in it are sp, and a Canvas does not clip. A day is named once,
   on both charts: the trend can land on the target date, and the calendar can fall
   on a landing, and each printed the same date twice in two colours, one row under
   the other. The trend's landing goes first and is the label kept, because it

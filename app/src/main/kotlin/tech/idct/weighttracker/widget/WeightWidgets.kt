@@ -77,6 +77,9 @@ internal fun padV(heightDp: Float) = (heightDp * 0.09f).coerceIn(4f, 12f)
  */
 internal const val GLANCE_TEXT_SLACK = 6f
 
+/** What a chart needs to be a chart: room for its dates and three weights above them. */
+private const val MIN_CHART_DP = 60f
+
 /** §12's widget surface, held at the prototype's 24 dp until the cell is too small for it. */
 private fun corner(widthDp: Float, heightDp: Float) =
     (minOf(widthDp, heightDp) * 0.30f).coerceIn(10f, 24f)
@@ -880,33 +883,37 @@ class ChartWidget : BaseWeightWidget() {
         val density = context.resources.displayMetrics.density
         val c = cell(designWidthDp = 175f, designHeightDp = 86f)
 
-        val bigSp = c.text(20f)
-        val smallSp = c.text(11f)
-        val gap = c.space(8f)
+        val gap0 = c.space(8f)
+        fun headerFor(big: Float, small: Float, lines: Int) = maxOf(c.lineH(big), c.lineH(small) * lines)
 
-        // Both figures sit in the header, so everything below it belongs to the chart:
-        // one arrangement at every size, and the whole width for the plot. The right
-        // column is two or three small lines tall, so the header is measured as
-        // whichever side is taller. The energy line is the one that goes first, when
-        // keeping it would leave the plot no room for its own axis.
-        // Measured, not guessed: the out-of-reach sentence is half as wide again as
-        // the figure it replaces, and the right column sits beside the weight on one
-        // row. A dp budget cannot see the reader's text setting, so this asks the
-        // face Glance will really lay out (see WidgetPainter.textWidthDp).
-        val kcal = Format.kcalCompact(stats)?.takeIf { label ->
-            val ink = WidgetPainter.textWidthDp(
-                context, Units.format(stats.currentKg, data.unit), bigSp, medium = true,
-            ) +
-                WidgetPainter.textWidthDp(context, data.unit.label, smallSp) +
-                WidgetPainter.textWidthDp(context, label, smallSp)
-            c.width - GLANCE_TEXT_SLACK - ink >= 6f + c.space(6f)
-        }
-        fun headerFor(lines: Int) = maxOf(c.lineH(bigSp), c.lineH(smallSp) * lines)
-        // 60 dp is what a plot needs to be a plot; it does not grow with the design,
-        // or a cell big enough to hold the line comfortably would drop it for being
-        // comfortable.
-        val headerKcal = kcal?.takeIf { c.height - headerFor(3) - gap >= 60f }
-        val headerH = headerFor(if (headerKcal != null) 3 else 2)
+        // The chart is what this widget is for, so the header gives way to it. Where two
+        // lines would leave the plot under [MIN_CHART_DP], which is any 4x2 on a launcher
+        // that reports the bare minimum, the figures share one line and the chart itself
+        // names the goal, on its axis or at its edge. Anywhere else the type shrinks a
+        // little before the chart gets less than three fifths of the height.
+        val twoLines = headerFor(c.text(20f), c.text(11f), 2)
+        val strip = c.height - twoLines - gap0 < MIN_CHART_DP
+        val k = if (strip) 1f else ((c.height * 0.4f - gap0) / twoLines).coerceIn(0.75f, 1f)
+        val bigSp = if (strip) 16f else c.text(20f) * k
+        val smallSp = c.text(11f) * k
+        val gap = if (strip) 4f else gap0
+
+        // Measured, not guessed: a dp budget cannot see the reader's text setting, so this
+        // asks the face Glance will really lay out (see WidgetPainter.textWidthDp).
+        fun small(text: String) = WidgetPainter.textWidthDp(context, text, smallSp)
+        val room = c.width - GLANCE_TEXT_SLACK - 6f - c.space(6f) - small(data.unit.label) -
+            WidgetPainter.textWidthDp(context, Units.format(stats.currentKg, data.unit), bigSp, medium = true)
+        val week = Format.weekChange(stats, data.unit) + " / 7d"
+        val goal = (Units.format(stats.targetKg, data.unit) + " goal")
+            .takeIf { !strip || small(it) + small(week) + 10f <= room }
+
+        // The energy figure sits beside the goal where there is room for both, and on a
+        // line of its own where the chart can spare one. It is the first thing to go.
+        val kcal = Format.kcalCompact(stats)?.takeIf { !strip && small(it) <= room }
+        val beside = kcal != null && small("$goal · $kcal") <= room
+        val below = kcal != null && !beside &&
+            c.height - headerFor(bigSp, smallSp, 3) - gap >= maxOf(MIN_CHART_DP, c.height * 0.55f)
+        val headerH = headerFor(bigSp, smallSp, if (strip) 1 else if (below) 3 else 2)
         val chartH = (c.height - headerH - gap).coerceAtLeast(24f)
         val render = Render(c.width, chartH, density)
 
@@ -937,9 +944,9 @@ class ChartWidget : BaseWeightWidget() {
                     ),
                 )
                 Spacer(GlanceModifier.defaultWeight())
-                Column(horizontalAlignment = Alignment.End) {
+                val weekText = @Composable {
                     Text(
-                        Format.weekChange(stats, data.unit) + " / 7d",
+                        week,
                         style = TextStyle(
                             color = ColorProvider(Color(palette.accent)),
                             fontSize = smallSp.sp,
@@ -947,11 +954,14 @@ class ChartWidget : BaseWeightWidget() {
                         ),
                         maxLines = 1,
                         modifier = GlanceModifier.semantics {
-                            contentDescription = Format.spokenWeekChange(stats, data.unit)
+                            contentDescription = Format.spokenWeekChange(stats, data.unit) +
+                                if (goal == null) ", " + Format.spokenGoal(stats, data.unit) else ""
                         },
                     )
+                }
+                val goalText = @Composable {
                     Text(
-                        Units.format(stats.targetKg, data.unit) + " goal",
+                        goal.orEmpty() + if (beside) " · " else "",
                         style = TextStyle(
                             color = ColorProvider(Color(palette.muted)),
                             fontSize = smallSp.sp,
@@ -961,19 +971,33 @@ class ChartWidget : BaseWeightWidget() {
                             contentDescription = Format.spokenGoal(stats, data.unit)
                         },
                     )
-                    if (headerKcal != null) {
-                        val spokenKcal = Format.spokenKcal(stats) ?: headerKcal
-                        Text(
-                            headerKcal,
-                            style = TextStyle(
-                                color = ColorProvider(Color(kcalColour(stats, palette))),
-                                fontSize = smallSp.sp,
-                            ),
-                            maxLines = 1,
-                            modifier = GlanceModifier.semantics {
-                                contentDescription = spokenKcal
-                            },
-                        )
+                }
+                val kcalText = @Composable {
+                    val spokenKcal = Format.spokenKcal(stats) ?: kcal.orEmpty()
+                    Text(
+                        kcal.orEmpty(),
+                        style = TextStyle(
+                            color = ColorProvider(Color(kcalColour(stats, palette))),
+                            fontSize = smallSp.sp,
+                        ),
+                        maxLines = 1,
+                        modifier = GlanceModifier.semantics { contentDescription = spokenKcal },
+                    )
+                }
+                if (strip) {
+                    if (goal != null) {
+                        goalText()
+                        Spacer(GlanceModifier.width(10.dp))
+                    }
+                    weekText()
+                } else {
+                    Column(horizontalAlignment = Alignment.End) {
+                        weekText()
+                        Row {
+                            goalText()
+                            if (beside) kcalText()
+                        }
+                        if (below) kcalText()
                     }
                 }
             }

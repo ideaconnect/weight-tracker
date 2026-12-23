@@ -888,6 +888,12 @@ Five things asked for after living with the app on a phone.
   with the goal named at its edge; "Plan" still shows everything. The widgets follow
   the same rule from the same code.
 
+- **The chart keeps its room on a small widget and at large text.** The smallest 4x2
+  had two lines of figures over a plot 18 dp tall. They share one line there now and
+  the plot is 33 dp. In the app the weights beside the chart were cut off
+  at the largest text setting, the target date was missing under it and the hint lost
+  its last word; the margins grow with the text now.
+
 - **The goal's label keeps off the lines.** It covered the last readings in the week
   before the goal. And on a plan to gain weight the projected finish is marked at the
   goal, where the dotted line ends, instead of down on the axis.
