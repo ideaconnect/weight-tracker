@@ -53,4 +53,13 @@ class SyncMergeTest {
         assertEquals("174.5", Units.format(stored.kg, WeightUnit.LB))
         assertEquals(emptyList<WeightEntry>(), store(synced(79.1520f, 700), stored = stored, unit = WeightUnit.LB))
     }
+
+    /** Rounded again in the other unit, 75.02 kg moved by enough to take back a goal of 75.0. */
+    @Test
+    fun `a change of unit rewrites nothing`() {
+        for (unit in WeightUnit.entries) for (other in WeightUnit.entries) {
+            val stored = store(synced(75.02f, 700), unit = unit).single()
+            assertEquals("$unit to $other", emptyList<WeightEntry>(), store(synced(75.02f, 700), stored, unit = other))
+        }
+    }
 }

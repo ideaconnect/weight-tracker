@@ -278,7 +278,7 @@ class ChartWindowTest {
         val win = frame.window(ChartRange.D30)
         assertFalse("the target date is out of view", span in win)
         assertEquals(75.0f, frame.weights(win).lo, 0.001f)
-        assertFalse("and so is the goal's own mark", frame.weights(win).goal)
+        assertFalse("and so is the finish", frame.weights(win).goal)
     }
 
     // ---- the weights --------------------------------------------------------
@@ -291,6 +291,31 @@ class ChartWindowTest {
         assertEquals(75.0f, weights.lo, 0.001f)
         assertEquals(82.4f + PlanMath.TOLERANCE_KG, weights.hi, 0.001f)
         assertTrue(weights.goal)
+    }
+
+    /**
+     * Ahead of a loss plan the trend runs under the readings and the plan line both. Left
+     * off the scale it was clipped at the axis, on the home chart and on every widget.
+     */
+    @Test
+    fun `the trend is on the scale of a window that stops short of the goal`() {
+        // Losing 0.1 kg a day against a plan that asks for 0.082.
+        val plan = Plan(start, 110f, 80f, PlanMode.BY_DATE, start.plusDays(365), null)
+        val entries = (0..120).map { WeightEntry(start.plusDays(it.toLong()), 110f - it * 0.1f, EntrySource.MANUAL) }
+        val frame = ChartFrame(PlanMath.stats(plan, entries, start.plusDays(120)), entries)
+        val win = frame.sparkline
+        assertFalse("the goal is out of view", frame.weights(win).goal)
+        assertEquals("98.0 kg today and 11 days further on", 96.9f, frame.weights(win).lo, 0.05f)
+        assertEquals("the floor is the lowest line", frame.lines(win).start, frame.weights(win).lo, 0.001f)
+    }
+
+    /** Past the target date it said "75.0 goal →" over a plan line already lying on 75.0. */
+    @Test
+    fun `a goal behind today is not further on`() {
+        val frame = frame(today = span + 30)
+        val win = frame.window(ChartRange.D7)
+        assertFalse("the target date is out of view", span in win)
+        assertTrue(frame.weights(win).goal)
     }
 
     /** An undated goal has no day to be out of view on, so weight decides. */

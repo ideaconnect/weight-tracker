@@ -209,18 +209,11 @@ private fun EntryRow(
         // Section 7: day-over-day delta, green towards the goal, amber away from it.
         // Colouring by raw sign painted every good day of a gain plan amber.
         Text(
-            row.delta?.let { delta ->
-                val shown = Units.format(abs(delta), unit)
-                when {
-                    shown.toFloatOrNull() == 0f -> shown
-                    delta > 0 -> "+$shown"
-                    else -> "−$shown"
-                }
-            } ?: "—",
+            row.delta?.let { Units.formatSigned(it, unit) } ?: "—",
             style = TextStyle(fontFamily = RobotoMono, fontSize = 12.5.sp),
             color = when {
                 row.delta == null -> colors.muted
-                abs(row.delta) < 0.05f -> colors.muted
+                Units.isNoChange(row.delta, unit) -> colors.muted
                 row.delta * direction < 0f -> colors.onTrack
                 else -> colors.behind
             },

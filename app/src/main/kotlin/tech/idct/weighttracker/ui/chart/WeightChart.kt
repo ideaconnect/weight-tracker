@@ -493,21 +493,25 @@ fun WeightChart(
                     drawText(label, topLeft = Offset(left, top))
                 }
                 val targetX = if (dated && span > 0) span.toFloat() else win.x1 - 6f
-                if (weights.goal && targetX in win.x0..win.x1) {
-                    drawCircle(
-                        colors.onSurface,
-                        radius = 3.5f * dpx,
-                        center = Offset(xOf(targetX), yOf(plan.targetKg)),
-                        style = Stroke(width = 1.4f * dpx),
-                    )
-                    val goalLabel = measurer.measure("${Units.format(plan.targetKg, unit)} goal", goalStyle)
+                if (weights.goal) {
+                    // The ring is the finish. A window that opens after the target date has
+                    // the goal's level in it and not that day, so only the level is named.
+                    if (targetX in win.x0..win.x1) {
+                        drawCircle(
+                            colors.onSurface,
+                            radius = 3.5f * dpx,
+                            center = Offset(xOf(targetX), yOf(plan.targetKg)),
+                            style = Stroke(width = 1.4f * dpx),
+                        )
+                    }
+                    val goalLabel = measurer.measure(Format.goalLabel(plan.targetKg, unit), goalStyle)
                     // Right of the ring where the window keeps room for it there, else
                     // against the edge; and clear of every line that crosses its width,
                     // on the far side of the goal from the axis. Beside the ring it
                     // covered this morning's reading in the last week before the goal,
                     // which is the week somebody looks at it most.
                     val width = goalLabel.size.width
-                    val goalX = min(xOf(targetX) + 7f * dpx, ax + aw - width)
+                    val goalX = max(ax + 6f * dpx, min(xOf(targetX) + 7f * dpx, ax + aw - width))
                     fun dayAt(px: Float) = win.x0 + (px - ax) / aw * win.width
                     val across = frame.lines(Win(dayAt(goalX - 4f * dpx), dayAt(goalX + width + 4f * dpx)))
                     val goalY = if (stats.direction > 0f) {

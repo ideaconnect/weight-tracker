@@ -170,7 +170,7 @@ fun RingWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier = M
                 }
             }
             Text(
-                "${Units.formatWithUnit(stats.leftKg, unit)} left",
+                Format.remaining(stats, unit),
                 style = TextStyle(fontFamily = RobotoMono, fontSize = 12.sp),
                 color = colors.muted,
             )
@@ -218,7 +218,7 @@ fun BarWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier = Mo
                     color = colors.muted,
                 )
                 Text(
-                    "${Units.formatWithUnit(stats.leftKg, unit)} left",
+                    Format.remaining(stats, unit),
                     style = TextStyle(fontSize = 11.sp),
                     color = colors.muted,
                 )
@@ -260,7 +260,7 @@ fun ChartWidgetPreview(
                         color = WtTheme.accent,
                     )
                     Text(
-                        "${Units.format(stats.targetKg, unit)} goal",
+                        Format.goalLabel(stats.targetKg, unit),
                         style = TextStyle(fontFamily = RobotoMono, fontSize = 10.5.sp),
                         color = colors.muted,
                     )
@@ -339,7 +339,8 @@ fun BigWidgetPreview(
                     .background(colors.outline),
                 horizontalArrangement = Arrangement.spacedBy(WtDimens.hairline),
             ) {
-                StatCell("Left", Units.formatWithUnit(stats.leftKg, unit), Modifier.weight(1f))
+                val (left, leftValue) = Format.remainingTile(stats, unit)
+                StatCell(left, leftValue, Modifier.weight(1f))
                 StatCell(
                     "Per day",
                     if (stats.hasRate) Units.format(stats.neededPerDay, unit, 2) else "—",
@@ -411,7 +412,7 @@ fun GlanceWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier =
                 val kcal = Format.kcalCompact(stats)
                 Row {
                     Text(
-                        "${Units.formatWithUnit(stats.leftKg, unit)} left" + if (kcal != null) " · " else "",
+                        Format.remaining(stats, unit) + if (kcal != null) " · " else "",
                         style = TextStyle(fontSize = 11.5.sp),
                         color = colors.muted,
                     )

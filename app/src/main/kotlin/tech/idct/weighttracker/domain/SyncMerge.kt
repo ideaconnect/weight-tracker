@@ -13,6 +13,9 @@ object SyncMerge {
      * A day that was synced before takes whatever is read for it now. The reading is picked
      * from all of the day's records every time, so the answer is the same however late and
      * in whatever order they arrived, and a record corrected at its source is corrected here.
+     *
+     * The same record read after a change of unit is left as it was stored. Rounded again in
+     * the other unit it moves by up to 0.05 kg, which is enough to take back a goal reached.
      */
     fun toStore(
         incoming: List<WeightEntry>,
@@ -21,6 +24,8 @@ object SyncMerge {
         unit: WeightUnit,
     ): List<WeightEntry> = incoming
         .filter { it.date !in deleted && stored[it.date]?.source != EntrySource.MANUAL }
-        .map { it.copy(kg = Units.asShown(it.kg, unit)) }
-        .filter { it != stored[it.date] }
+        .filter { read -> WeightUnit.entries.none { read.roundedIn(it) == stored[read.date] } }
+        .map { it.roundedIn(unit) }
+
+    private fun WeightEntry.roundedIn(unit: WeightUnit) = copy(kg = Units.asShown(kg, unit))
 }

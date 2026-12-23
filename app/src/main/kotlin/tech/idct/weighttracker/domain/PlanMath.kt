@@ -307,7 +307,7 @@ object PlanMath {
 
     /**
      * Two weights this close are one weight: half of 0.1 lb, the finest step either unit
-     * prints. A goal set in one unit and met at the same figure in the other is met.
+     * prints. See [meets].
      */
     const val SAME_KG = 0.0227f
 
@@ -505,7 +505,7 @@ object PlanMath {
         // The first crossing and not the latest one: a week of holding is not
         // restarted by a good morning in the middle of it.
         val reachedOn = counted.firstOrNull {
-            !it.date.isBefore(plan.startDate) && (it.kg - plan.targetKg) * direction <= SAME_KG
+            !it.date.isBefore(plan.startDate) && meets(it.kg, plan.targetKg, direction)
         }?.date
         val reached = reachedOn != null
 
@@ -610,6 +610,21 @@ object PlanMath {
             targetDatePassed = targetDatePassed,
             scheduleStarted = scheduleStarted,
         )
+    }
+
+    /**
+     * Whether [kg] is at the goal or past it. A goal set in one unit is met at the same
+     * figure in the other.
+     *
+     * Read in kilograms, a goal set in pounds is up to 0.05 kg under the figure printed for
+     * it, so a weight that is a whole tenth of a kilogram is held against that figure. The
+     * allowance cannot simply be that wide: it is a tenth of a pound, and somebody weighing
+     * in pounds would reach every goal one step early.
+     */
+    private fun meets(kg: Float, targetKg: Float, direction: Float): Boolean {
+        val weighedInKg = kg == Units.asShown(kg, WeightUnit.KG)
+        val goal = if (weighedInKg) Units.asShown(targetKg, WeightUnit.KG) else targetKg
+        return (kg - goal) * direction <= SAME_KG
     }
 
     /**
@@ -762,12 +777,13 @@ object PlanMath {
      *
      * An edit keeps the plan's first day, so the new line is drawn through weeks already
      * lived. A faster pace can put its end in the past, and a lower goal can leave the
-     * last seven days outside its band. Both are fair plans from today and neither is one
-     * from then, so the editor starts them today instead.
+     * last seven days outside its band. An easier goal can have been met already, by one
+     * light morning weeks ago. All are fair plans from today and none is one from then, so
+     * the editor starts them today instead. A goal today's own weight meets is reached.
      */
     fun overOnceSaved(plan: Plan, entries: List<WeightEntry>, today: LocalDate): Boolean {
         val stats = stats(plan, entries, today)
-        return stats.stopped || stats.missed || stats.targetDatePassed
+        return stats.stopped || stats.missed || stats.targetDatePassed || stats.overGoal
     }
 
     /** The grade for a daily energy figure. One rule, so no two surfaces differ. */

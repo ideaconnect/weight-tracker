@@ -107,13 +107,29 @@ object Format {
         else -> "${Units.formatWithUnit(-stats.aheadKg, unit)} behind plan"
     }
 
+    /** The goal as a chart and a widget name it: "75.0 goal". */
+    fun goalLabel(goalKg: Float, unit: WeightUnit): String = "${Units.format(goalKg, unit)} goal"
+
+    /**
+     * What is left of a plan, on a widget: "4.2 kg left". Nothing is left of one already
+     * reached, however far the weight has come back since, so it says [aheadLine] instead:
+     * "0.6 kg left" beside a full 100% was two answers to one question.
+     */
+    fun remaining(stats: PlanStats, unit: WeightUnit): String =
+        if (stats.reached) aheadLine(stats, unit) else "${Units.formatWithUnit(stats.leftKg, unit)} left"
+
+    /** [remaining] as the 4x4's tile has it, a label over a value. Its chip has the margin. */
+    fun remainingTile(stats: PlanStats, unit: WeightUnit): Pair<String, String> =
+        if (stats.reached) "Goal" to Units.formatWithUnit(stats.targetKg, unit)
+        else "Left" to Units.formatWithUnit(stats.leftKg, unit)
+
     /**
      * The goal, named at the edge of a chart that does not reach it: "80.0 goal →". A
      * dated goal is further along; an undated one is further down, or up to gain.
      */
     fun goalPointer(stats: PlanStats, unit: WeightUnit): String {
         val arrow = if (stats.dated) "→" else if (stats.direction > 0f) "↓" else "↑"
-        return "${Units.format(stats.targetKg, unit)} goal $arrow"
+        return "${goalLabel(stats.targetKg, unit)} $arrow"
     }
 
     /**
@@ -156,7 +172,7 @@ object Format {
      * are, because they are what a sighted reader is there for.
      */
     fun spokenWeekChange(stats: PlanStats, unit: WeightUnit): String {
-        val change = stats.weekChangeKg ?: return "no reading seven days ago"
+        val change = stats.weekChangeKg ?: return "not enough recent readings for a weekly change"
         // Mirrors weekChange: a positive weekChangeKg is progress, so the weight
         // itself moved the other way.
         val delta = -change * stats.direction
@@ -202,7 +218,7 @@ object Format {
     fun spokenEntry(entry: WeightEntry, delta: Float?, unit: WeightUnit): String {
         val change = when {
             delta == null -> "no earlier entry"
-            abs(delta) < 0.05f -> "no change"
+            Units.isNoChange(delta, unit) -> "no change"
             delta > 0f -> "${Units.formatWithUnit(delta, unit)} up"
             else -> "${Units.formatWithUnit(-delta, unit)} down"
         }

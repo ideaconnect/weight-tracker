@@ -45,26 +45,27 @@ class UnitsTest {
 
     @Test
     fun `a goal set in one unit is reached at the same figure in the other`() {
-        val start = LocalDate.of(2026, 8, 27)
-        val missed = mutableListOf<String>()
-        for (tenth in 500..1200) {
-            val goal = tenth / 10f
-            val plan = PlanMath.newPlan(start, goal + 5f, goal, PlanMode.BY_DATE, start.plusDays(100), null)
-            fun reachedAt(shownLb: Float) = PlanMath.stats(
-                plan,
-                listOf(
-                    WeightEntry(
-                        start.plusDays(50),
-                        Units.asShown(Units.fromDisplay(shownLb, WeightUnit.LB), WeightUnit.LB),
-                        EntrySource.MANUAL,
-                    )
-                ),
-                start.plusDays(50),
-            )!!.reached
-            val shown = Units.format(goal, WeightUnit.LB).toFloat()
-            if (!reachedAt(shown)) missed += "$goal kg at $shown lb"
-            if (reachedAt(shown + 0.1f)) missed += "$goal kg already at ${shown + 0.1f} lb"
+        val wrong = WeightUnit.entries.flatMap { set ->
+            val weighed = WeightUnit.entries.single { it != set }
+            val tenths = if (set == WeightUnit.KG) 500..1200 else 1100..2650
+            tenths.flatMap { goalMetWrongly(Units.fromDisplay(it / 10f, set), weighed) }
         }
-        assertTrue(missed.toString(), missed.isEmpty())
+        assertTrue(wrong.toString(), wrong.isEmpty())
+    }
+
+    /** What is wrong with a goal of [goalKg] for somebody weighing in [unit]: nothing, or what. */
+    private fun goalMetWrongly(goalKg: Float, unit: WeightUnit): List<String> {
+        val start = LocalDate.of(2026, 8, 27)
+        val plan = PlanMath.newPlan(start, goalKg + 5f, goalKg, PlanMode.BY_DATE, start.plusDays(100), null)
+        fun reachedAt(shown: Float): Boolean {
+            val kg = Units.asShown(Units.fromDisplay(shown, unit), unit)
+            val entries = listOf(WeightEntry(start.plusDays(50), kg, EntrySource.MANUAL))
+            return PlanMath.stats(plan, entries, start.plusDays(50)).reached
+        }
+        val shown = Units.format(goalKg, unit).toFloat()
+        return listOfNotNull(
+            "$goalKg kg not met at $shown ${unit.label}".takeIf { !reachedAt(shown) },
+            "$goalKg kg already met at ${shown + 0.1f} ${unit.label}".takeIf { reachedAt(shown + 0.1f) },
+        )
     }
 }

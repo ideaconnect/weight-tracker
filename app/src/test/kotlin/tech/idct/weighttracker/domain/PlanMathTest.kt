@@ -865,4 +865,16 @@ class PlanMathTest {
         assertNull("a pace has no date of its own", pace.targetDate)
         assertTrue("2.4 kg at half a kilo a week ended on day 34", over(pace.copy(targetKg = 79f)))
     }
+
+    /** One light morning, and a goal eased to it: saved, it showed the trophy. */
+    @Test
+    fun `an edit to a goal already touched starts again from today`() {
+        val eased = samplePlan.copy(targetKg = 79f)
+        fun over(vararg kg: Pair<Int, Float>) = PlanMath.overOnceSaved(
+            eased, kg.map { (day, at) -> WeightEntry(start.plusDays(day.toLong()), at, EntrySource.MANUAL) }, today,
+        )
+        assertTrue("touched on day 50 and over it again", over(50 to 78.9f, 57 to 79.2f))
+        assertFalse("never touched", over(50 to 79.3f, 57 to 79.2f))
+        assertFalse("met today, so the trophy is right", over(50 to 79.3f, 57 to 78.9f))
+    }
 }

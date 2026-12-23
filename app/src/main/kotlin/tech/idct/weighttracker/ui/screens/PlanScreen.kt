@@ -213,7 +213,8 @@ fun PlanScreen(
                     else Units.formatWithUnit(stats.lostKg, unit),
                     valueColor = if (stats.lostKg < 0f) colors.behind else colors.onTrack,
                 )
-                StatLine("Left to go", Units.formatWithUnit(stats.leftKg, unit))
+                if (stats.reached) StatLine("Against the goal", Format.aheadLine(stats, unit))
+                else StatLine("Left to go", Units.formatWithUnit(stats.leftKg, unit))
                 // Only a running plan asks for anything; "0.00 kg" beside Home's
                 // "Goal reached" was the same fact said worse.
                 val asking = stats.hasRate

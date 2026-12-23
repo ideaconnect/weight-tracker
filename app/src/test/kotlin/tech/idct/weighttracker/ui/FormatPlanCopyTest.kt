@@ -9,6 +9,7 @@ import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import java.time.LocalDate
@@ -299,7 +300,29 @@ class FormatPlanCopyTest {
         // Nothing to compare against is not a change of zero.
         val alone = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertEquals("—", Format.weekChange(alone, kg))
-        assertEquals("no reading seven days ago", Format.spokenWeekChange(alone, kg))
+        assertEquals("not enough recent readings for a weekly change", Format.spokenWeekChange(alone, kg))
+    }
+
+    /** 0.1 lb is 0.045 kg, and was judged in kilograms: the row said "+0.1" and "no change". */
+    @Test
+    fun `a history row reads the change it prints`() {
+        fun lb(shown: Float) = Units.asShown(Units.fromDisplay(shown, WeightUnit.LB), WeightUnit.LB)
+        val today = entry(day57, lb(174.5f))
+        val delta = today.kg - lb(174.4f)
+        assertEquals("+0.1", Units.formatSigned(delta, WeightUnit.LB))
+        assertTrue("0.1 lb up" in Format.spokenEntry(today, delta, WeightUnit.LB))
+        assertTrue("no change" in Format.spokenEntry(today, 0f, WeightUnit.LB))
+    }
+
+    /** "0.6 kg left" stood beside a full 100%. */
+    @Test
+    fun `nothing is left of a goal already reached`() {
+        val over = stats(entry(start, 82.4f), entry(day57.minusDays(3), 74.9f), entry(day57, 75.6f))
+        assertEquals("0.6 kg over", Format.remaining(over, kg))
+        assertEquals("Goal" to "75.0 kg", Format.remainingTile(over, kg))
+        val running = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals("4.2 kg left", Format.remaining(running, kg))
+        assertEquals("Left" to "4.2 kg", Format.remainingTile(running, kg))
     }
 
     @Test

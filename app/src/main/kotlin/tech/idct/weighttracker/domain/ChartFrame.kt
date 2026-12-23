@@ -19,7 +19,7 @@ data class Win(val x0: Float, val x1: Float) {
     operator fun contains(day: Int): Boolean = day.toFloat() in x0..x1
 }
 
-/** The weights a window has to hold, and whether the goal's own mark is in view. */
+/** The weights a window has to hold, and whether the goal's own level is in view. */
 data class WeightSpan(val lo: Float, val hi: Float, val goal: Boolean)
 
 /**
@@ -135,14 +135,17 @@ class ChartFrame(private val stats: PlanStats, entries: List<WeightEntry>) {
             val atStart = PlanMath.planKgAt(stats.plan, win.x0)
             val atEnd = PlanMath.planKgAt(stats.plan, win.x1)
             drawn += listOf(atStart, atEnd, max(atStart, atEnd) + PlanMath.TOLERANCE_KG)
+            // Ahead of a loss plan the trend runs lower than anything else in the window,
+            // and can land in it before the target date.
+            drawn += trendAcross(win)
         } else if (drawn.isEmpty()) {
             drawn += stats.currentKg
         }
-        val goal = if (stats.dated) span in win else {
+        // Once the date has gone by the plan line runs on at the goal, so the goal is there.
+        val goal = if (stats.dated) span <= win.x1 else {
             max(drawn.max(), stats.targetKg) - min(drawn.min(), stats.targetKg) <= LEGIBLE_KG
         }
-        // The trend can land inside a window that stops short of the target date.
-        if (goal || finishDay != null && finishDay in win) drawn += stats.targetKg
+        if (goal) drawn += stats.targetKg
         return WeightSpan(drawn.min(), drawn.max(), goal)
     }
 
@@ -164,14 +167,20 @@ class ChartFrame(private val stats: PlanStats, entries: List<WeightEntry>) {
      */
     fun lines(win: Win): ClosedFloatingPointRange<Float> {
         val drawn = readingsAcross(win) +
-            PlanMath.planKgAt(stats.plan, win.x0) + PlanMath.planKgAt(stats.plan, win.x1)
+            PlanMath.planKgAt(stats.plan, win.x0) + PlanMath.planKgAt(stats.plan, win.x1) +
+            trendAcross(win)
+        return drawn.min()..drawn.max()
+    }
+
+    /** The trend's height at both ends of the part of it in [win], or nothing. */
+    private fun trendAcross(win: Win): List<Float> {
         val from = readings.lastOrNull()?.first
-        val trend = if (finishDay == null || from == null || finishDay <= from) emptyList() else {
-            listOf(max(win.x0, from.toFloat()), min(win.x1, finishDay.toFloat()))
-                .takeIf { (start, end) -> start <= end }.orEmpty()
-                .map { stats.currentKg + (stats.targetKg - stats.currentKg) * (it - from) / (finishDay - from) }
+        if (finishDay == null || from == null || finishDay <= from) return emptyList()
+        val (start, end) = max(win.x0, from.toFloat()) to min(win.x1, finishDay.toFloat())
+        if (start > end) return emptyList()
+        return listOf(start, end).map {
+            stats.currentKg + (stats.targetKg - stats.currentKg) * (it - from) / (finishDay - from)
         }
-        return (drawn + trend).let { it.min()..it.max() }
     }
 
     /**

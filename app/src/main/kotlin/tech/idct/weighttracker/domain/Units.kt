@@ -29,10 +29,13 @@ object Units {
     /** A signed delta using the typographic minus the design uses throughout. */
     fun formatSigned(kg: Float, unit: WeightUnit, decimals: Int = 1): String {
         val size = format(abs(kg), unit, decimals)
-        // Judged on the figure printed: a change too small to print is not a direction.
-        val sign = if (size.none { it in '1'..'9' }) "" else if (kg > 0) "+" else "\u2212"
+        val sign = if (isNoChange(kg, unit, decimals)) "" else if (kg > 0) "+" else "\u2212"
         return sign + size
     }
+
+    /** Judged on the figure printed: a change too small to print is not a direction. */
+    fun isNoChange(kg: Float, unit: WeightUnit, decimals: Int = 1): Boolean =
+        format(abs(kg), unit, decimals).none { it in '1'..'9' }
 
     /**
      * [kg] as it is stored: exactly the figure [unit] prints, one decimal, in kilograms.
