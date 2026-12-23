@@ -44,10 +44,13 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import tech.idct.weighttracker.MainActivity
+import tech.idct.weighttracker.domain.ChartFrame
 import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.Format
 import java.time.format.DateTimeFormatter
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -611,17 +614,21 @@ private fun spokenStatus(stats: PlanStats, data: WidgetData) =
     Format.spokenProgress(stats) + ", " + Format.planVerdict(stats, data.unit)
 
 /**
- * The sparkline's own summary. The window is asked of [WidgetPainter.xMaxDays],
- * the same function that draws it, so the words cannot describe a picture the
- * widget is not showing.
+ * The sparkline's own summary. The window is asked of [ChartFrame], as the painter asks
+ * it, so the words cannot describe a picture the widget is not showing.
  */
-private fun spokenChart(stats: PlanStats, data: WidgetData) = Format.chartDescription(
-    stats = stats,
-    unit = data.unit,
-    from = stats.startDate,
-    to = stats.startDate.plusDays(WidgetPainter.xMaxDays(stats).toLong()),
-    today = data.today.takeIf { !it.isBefore(stats.startDate) },
-)
+private fun spokenChart(stats: PlanStats, data: WidgetData): String {
+    val frame = ChartFrame(stats, data.entries)
+    val win = frame.sparkline
+    return Format.chartDescription(
+        stats = stats,
+        unit = data.unit,
+        from = stats.startDate.plusDays(ceil(win.x0).toLong()),
+        to = stats.startDate.plusDays(floor(win.x1).toLong()),
+        today = data.today.takeIf { stats.daysSinceStart in win },
+        goalInFrame = frame.weights(win).goal,
+    )
+}
 
 private fun remainingLabel(stats: PlanStats, data: WidgetData) =
     "${Units.formatWithUnit(stats.leftKg, data.unit)} left"

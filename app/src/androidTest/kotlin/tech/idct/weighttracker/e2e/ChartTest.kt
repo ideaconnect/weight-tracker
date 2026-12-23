@@ -8,10 +8,17 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightEntry
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.math.sin
 
 /**
  * Section 6: the chart's ranges, and its three gestures — a drag scrubs, a pinch
@@ -123,6 +130,47 @@ class ChartTest : E2eTestBase() {
         // is a real node, so it is what the test can hold on to.
         waitFor("Today")
         screenshot("chart-frames-the-plan")
+    }
+
+    /**
+     * From 30 kg away the whole plan cannot be read: the band is two pixels tall and the
+     * readings are a smear along the line. So the chart opens on the last 90 days and
+     * says where the goal is, and the Plan chip still shows all of it.
+     */
+    @Test
+    fun aFarGoalOpensOnTheDaysThatCanBeRead() {
+        resetApp(seed = true)
+        val today = LocalDate.now()
+        val plan = runBlocking { repo.plan()!! }.copy(
+            startDate = today.minusDays(120),
+            startKg = 110f,
+            targetKg = 80f,
+            targetDate = today.plusDays(245),
+        )
+        val entries = (0..120).map { day ->
+            // Half a kilo of noise around the line, and today just ahead of it.
+            val noise = if (day == 120) -0.3f else 0.4f * sin(day * 1.7f)
+            WeightEntry(
+                date = plan.startDate.plusDays(day.toLong()),
+                kg = Units.roundKg(PlanMath.planKgAt(plan, day) + noise),
+                source = EntrySource.MANUAL,
+            )
+        }
+        runBlocking { repo.replaceAllFromBackup(entries, emptyList(), plan, null) }
+
+        launchApp()
+        waitFor("99.8", substring = true)
+        val (from, to) = chartWindow()
+        assertEquals("ninety days wide", 90L, ChronoUnit.DAYS.between(LocalDate.parse(from), LocalDate.parse(to)))
+        assertTrue("today is inside it", today in LocalDate.parse(from)..LocalDate.parse(to))
+        assertTrue(chartDescription(), "goal of 80.0 kg further on" in chartDescription())
+        screenshot("chart-far-goal")
+
+        compose.onNodeWithTag("range-PLAN").performClick()
+        compose.waitForIdle()
+        assertTrue("the whole plan is one tap away", LocalDate.parse(chartWindow().second) >= plan.targetDate!!)
+        assertFalse(chartDescription(), "further on" in chartDescription())
+        screenshot("chart-far-goal-whole-plan")
     }
 
     /** The first and last ISO dates the chart says it is showing. */

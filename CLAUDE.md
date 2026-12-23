@@ -143,9 +143,11 @@ A picture that carries a number is not decorative. The 2x2 ring's percentage is
 painted into its bitmap and appears nowhere else on that widget, so
 `contentDescription = null` left the whole thing saying only how much was left to
 go; both sparklines are likewise the only place their window and their status
-exist. `Format.chartDescription` is the sentence all three use, and the widgets
-ask `WidgetPainter.xMaxDays` for the far end — the same function the painter
-draws with — so the words can never describe a window the widget is not showing.
+exist. `Format.chartDescription` is the sentence all three use, and the widgets ask
+`ChartFrame.sparkline` for the window — the same one the painter draws — so the words
+can never describe a window the widget is not showing. A chart whose window stops short
+of the goal says so in both forms: "80.0 goal →" at its edge, "goal of 80.0 kg further
+on" aloud.
 
 Type on a launcher is read out as it is written and the headers are written
 tight, so each figure carries the fact beside it: `Format.spokenWeekChange` for
@@ -283,7 +285,7 @@ wrong.
   label. `ChartScale.axis` returns the two together because they cannot be chosen
   apart. The floor is that weight exactly, not the round number under it: rounding
   it down put a 74.5 kg goal 0.5 kg above the axis while the projection's landing
-  dot — drawn at `ay + ah`, on the axis by construction — sat correctly on it, and
+  dot — then drawn on the axis by construction — sat correctly on it, and
   two marks of the same finish on two different lines is the chart being wrong
   about its own subject. So a floor that is already round keeps the plain ladder it
   always had, and one that is not is a label in its own right with the round
@@ -292,10 +294,10 @@ wrong.
   point — the goal ring, the dot on the lowest reading — and points are drawn under
   a clip of their own that reaches a few dp past the axis. Both charts learned that
   the same way: a clip stopping at the axis draws them as half moons. The goal
-  label sits to the right of the ring, where the plan window keeps a few days of
-  room: up and left of it is the corridor both the plan line and the trend arrive
-  through, and a label there had the dashes drawn through its digits every morning
-  of a week. Neither `computeYDomain` nor the widget
+  label sits to the right of the ring, or against the plot's edge where the window
+  keeps no room there, and always clear of every line that crosses its width
+  (`ChartFrame.lines`): beside the ring it covered the last readings in the week
+  before the goal. Neither `ChartFrame.weights` nor the widget
   sparkline pads below that floor — padding there is what left the plan line
   ending in mid-air — and the tolerance band, which reaches TOLERANCE_KG lower, is
   clipped to the plot instead of being allowed to push the floor down. Both charts
@@ -471,19 +473,27 @@ wrong.
   that pair and the next tap on Settings restored it, opening Widgets instead.
   The bar also calls `systemGestureExclusion`, or the back-swipe strip at the
   screen edge eats taps on the leftmost tab.
-- The home chart opens on the plan itself — `planWindow`, from two days before the
-  start to the target date, extended when today or the last reading has run past it
-  — while `chartBounds` still reaches back past the plan's first day, so pre-plan
-  history is a pan away rather than gone. It opened on the road ahead before, today
-  at the left edge, and that is what made it look as though it never advanced: the
+- `domain/ChartFrame.kt` decides which days a chart shows and on what scale, for the
+  home chart and the widget sparklines alike. The whole plan (`ChartRange.PLAN`) runs
+  from two days before the start to the target date, extended when today has run past
+  it, while `bounds` still reaches back past the plan's first day, so pre-plan history
+  is a pan away rather than gone. That window is fixed, so the mark on today is the
+  thing that moves. It opened on the road ahead once, today at the left edge, and the
   drawing was the same every morning because the window walked along with the day.
-  With the window fixed on the plan, the mark on today is the thing that moves, and
-  the chart is legibly a chart of *this plan* rather than of the next fortnight.
-  `ChartWindowTest` pins that — the window is the same on day 10 and day 100, today
-  is inside it on every day of the plan, and a lapsed plan still keeps today in
-  view. The widget sparklines always drew the whole plan (they cannot be panned) and
-  now carry the same coloured today line, because the two are meant to be one
-  drawing.
+- A chart opens on the whole plan only while the whole plan can be read. From 30 kg
+  away the 0.6 kg band is two pixels tall and the readings are a smear along the plan
+  line, so nobody could see whether they were ahead. `ChartFrame.opening` therefore
+  picks the plan up to `LEGIBLE_KG` (12 kg), and not in the first quarter of a plan
+  longer than half a year; otherwise the last 90 days, or 30 where 90 would cover more
+  than those 12 kg as well. A widget cannot be panned, so that window is the only one
+  it has. An undated goal has no day to be out of view on and is left off the scale by
+  weight instead. `ChartWindowTest` pins the rule in the figure it protects: whatever a
+  plan opens on, the band is at least a fifteenth of the plot's height.
+  `e2e/chart_matrix.py` draws 26 plans, from a week to two years, as the app and both
+  widgets would, on one sheet in under a minute. Look at it after any change to a chart.
+- Neither chart draws a reading dated after today, and `ChartFrame.readings` is the
+  only list they draw from. The home chart used to stop its window at today but keep
+  the row, which pulled a line across the plot towards 2036.
 - How far past the plan either drawing reaches for the trend's landing is one rule,
   `ChartScale.framedEnd`, and it has to be, or the two disagree about the same
   morning. They did: a widget cannot be panned, so it stretched its window to
@@ -501,7 +511,8 @@ wrong.
   rule itself. The frame therefore does follow the landing day by day while it is
   in reach, and snaps back to the plan on the morning it goes out of reach: that is
   the right edge only, and the left edge is still the plan's first day, which is
-  what makes today's marker the thing that moves.
+  what makes today's marker the thing that moves. The landing's dot sits at the goal's
+  weight, not on the axis: on a gain plan the goal is at the top of the plot.
 - A type size is judged in dp, never in the pixels it was computed from. The ring's
   caption gate read `captionPaint.textSize >= 7f` against a size derived from the
   bitmap's pixel width, so the threshold moved with the screen — kept at 3x where it

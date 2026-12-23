@@ -428,25 +428,20 @@ class PlanTimelineTest {
      */
     @Test
     fun `the chart frames the plan on every day of it, with today inside`() {
-        var frame: tech.idct.weighttracker.ui.chart.Win? = null
+        var frame: Win? = null
         for (day in 0..span) {
-            val bounds = chartBoundsOn(day)
-            val window = tech.idct.weighttracker.ui.chart.defaultWindow(
-                tech.idct.weighttracker.ui.chart.ChartRange.PLAN, bounds, span, day, 57,
-            )
-            assertTrue("day $day is outside ${window.x0}..${window.x1}", day.toFloat() in window.x0..window.x1)
+            val window = planWindowOn(day)
+            assertTrue("day $day is outside ${window.x0}..${window.x1}", day in window)
             if (frame == null) frame = window else assertEquals("day $day moved the frame", frame, window)
         }
         // Past the deadline the far edge follows today, so the plan still shows
         // where it got to; the near edge is still the plan's first day.
-        val late = tech.idct.weighttracker.ui.chart.defaultWindow(
-            tech.idct.weighttracker.ui.chart.ChartRange.PLAN, chartBoundsOn(past), span, past, 57,
-        )
+        val late = planWindowOn(past)
         assertEquals(frame!!.x0, late.x0, 0.001f)
         assertTrue("the frame did not follow today past the deadline", late.x1 > frame.x1)
-        assertTrue(past.toFloat() in late.x0..late.x1)
+        assertTrue(past in late)
     }
 
-    private fun chartBoundsOn(day: Int) =
-        tech.idct.weighttracker.ui.chart.chartBounds(span, 0, maxOf(day, 57))
+    private fun planWindowOn(day: Int): Win =
+        ChartFrame(on(day, emptyList()), emptyList()).window(ChartRange.PLAN)
 }

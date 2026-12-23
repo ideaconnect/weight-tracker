@@ -882,6 +882,16 @@ Five things asked for after living with the app on a phone.
   today's weight, at the pace really kept (never under 0.25 kg a week, never steeper than
   before). One tap starts it. A weight back inside the band picks the old plan up again.
 
+- **The chart can be read however far away the goal is.** From 30 kg out the whole
+  plan squeezed a week of readings into a smear and the band into two pixels. A chart
+  now opens on the whole plan up to 12 kg, and on the last 90 or 30 days beyond that,
+  with the goal named at its edge; "Plan" still shows everything. The widgets follow
+  the same rule from the same code.
+
+- **The goal's label keeps off the lines.** It covered the last readings in the week
+  before the goal. And on a plan to gain weight the projected finish is marked at the
+  goal, where the dotted line ends, instead of down on the axis.
+
 - **A goal met before the plan began no longer finishes it.** Anybody who had
   ever weighed the target — last winter, before putting it back on — was shown
   the trophy and a full bar on the first morning of the new plan. Only readings

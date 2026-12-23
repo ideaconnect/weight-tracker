@@ -3,6 +3,7 @@ package tech.idct.weighttracker.ui.chart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.domain.ChartFrame
 import tech.idct.weighttracker.domain.ChartScale
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
@@ -10,7 +11,6 @@ import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.WeightEntry
-import tech.idct.weighttracker.widget.WidgetPainter
 import java.time.LocalDate
 
 /**
@@ -21,7 +21,7 @@ import java.time.LocalDate
  * run off its right edge. On the failing fortnight the launcher named 07-21 as the
  * finish on a morning when the app named no date at all.
  *
- * Both now ask [ChartScale.framedEnd], so the question this pins is not which rule
+ * Both now ask [ChartFrame], and it [ChartScale.framedEnd], so the question this pins is not which rule
  * each follows but that they follow one: on every morning of a plan, either both
  * frame the landing or neither does.
  */
@@ -38,26 +38,18 @@ class LandingFrameTest {
         ratePerWeek = null,
     )
 
+    private fun landing(stats: PlanStats): Int? =
+        stats.projectedFinish?.let { PlanMath.dayIndex(start, it) }
+
     /** Does the home chart's own window hold the trend's landing? */
     private fun appFramesLanding(stats: PlanStats): Boolean {
-        val landing = stats.projectedFinish?.let { PlanMath.dayIndex(start, it) } ?: return false
-        val today = stats.daysSinceStart
-        val win = defaultWindow(
-            ChartRange.PLAN,
-            chartBounds(stats.spanDays, 0, today, landing),
-            stats.spanDays,
-            today,
-            today,
-            landing,
-        )
-        return landing.toFloat() in win.x0..win.x1
+        val frame = ChartFrame(stats, emptyList())
+        return landing(stats)?.let { it in frame.window(frame.opening) } ?: false
     }
 
-    /** And the widget's, which is [WidgetPainter.xMaxDays] and cannot be panned. */
-    private fun widgetFramesLanding(stats: PlanStats): Boolean {
-        val landing = stats.projectedFinish?.let { PlanMath.dayIndex(start, it) } ?: return false
-        return landing <= WidgetPainter.xMaxDays(stats)
-    }
+    /** And the widget's, which cannot be panned. */
+    private fun widgetFramesLanding(stats: PlanStats): Boolean =
+        landing(stats)?.let { it in ChartFrame(stats, emptyList()).sparkline } ?: false
 
     /**
      * §5's worked example lived through at two paces a little slower than it asks for,
@@ -131,7 +123,7 @@ class LandingFrameTest {
         val stats = PlanMath.stats(p, entries, start.plusDays(7))
         val landing = PlanMath.dayIndex(start, stats.projectedFinish!!)
         assertTrue("the projection is months out: day $landing", landing > 150)
-        assertEquals("the widget frames the plan, not the projection", 21, WidgetPainter.xMaxDays(stats))
+        assertEquals("the widget frames the plan, not the projection", 21f, ChartFrame(stats, emptyList()).sparkline.x1, 0f)
         assertTrue(!appFramesLanding(stats) && !widgetFramesLanding(stats))
     }
 
@@ -151,6 +143,6 @@ class LandingFrameTest {
             WeightEntry(start.plusDays(10), 89.0f, EntrySource.MANUAL),
         )
         val stats = PlanMath.stats(p, entries, start.plusDays(10))
-        assertEquals("today is as far as it draws", 10, WidgetPainter.xMaxDays(stats))
+        assertEquals("today is as far as it draws", 10f, ChartFrame(stats, emptyList()).sparkline.x1, 0f)
     }
 }
