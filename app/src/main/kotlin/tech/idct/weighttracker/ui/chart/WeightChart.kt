@@ -728,7 +728,7 @@ fun WeightChart(
                 Box(Modifier.width(2.dp).height(11.dp).background(accent))
             }
             if (dated) {
-                LegendItem("±0.6 band") {
+                LegendItem("±${Units.format(PlanMath.TOLERANCE_KG, unit)} band") {
                     Box(
                         Modifier
                             .width(14.dp)

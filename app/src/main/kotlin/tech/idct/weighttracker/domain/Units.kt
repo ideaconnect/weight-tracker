@@ -8,7 +8,7 @@ private const val LB_PER_KG = 2.20462f
 
 /**
  * §13: unit switching is display-only and must round consistently — one decimal
- * in both kg and lb. Nothing here ever writes back to storage.
+ * in both kg and lb. Switching writes nothing back to storage.
  */
 object Units {
 
@@ -34,18 +34,32 @@ object Units {
         return sign + size
     }
 
-    /** Round a stored kilogram value to the one decimal the schema keeps. */
-    fun roundKg(kg: Float): Float = (kg * 10f).roundToInt() / 10f
+    /**
+     * [kg] as it is stored: exactly the figure [unit] prints, one decimal, in kilograms.
+     *
+     * The decimal is the reader's, not the kilogram's. Rounded to 0.1 kg, which is 0.22 lb,
+     * more than half of the weights typed in pounds came back as another weight, and a step
+     * of 0.1 lb went back to where it started.
+     */
+    fun asShown(kg: Float, unit: WeightUnit): Float =
+        fromDisplay((toDisplay(kg, unit) * 10f).roundToInt() / 10f, unit)
+
+    /** [kg] with the figure on screen moved by [steps], for every stepper in the app. */
+    fun stepped(kg: Float, steps: Float, unit: WeightUnit): Float =
+        asShown(fromDisplay(toDisplay(kg, unit) + steps, unit), unit).coerceIn(MIN_KG, MAX_KG)
+
+    private const val MIN_KG = 20f
+    private const val MAX_KG = 400f
 
     /** Plausibility check from the log sheet: 20–400 kg equivalent. */
     fun isPlausible(displayValue: Float, unit: WeightUnit): Boolean {
         val kg = fromDisplay(displayValue, unit)
-        return kg > 20f && kg < 400f
+        return kg > MIN_KG && kg < MAX_KG
     }
 
     /** The same bounds in words, in the display unit: "between 20 and 400 kg". */
     fun plausibleRangeLabel(unit: WeightUnit): String =
-        "between ${format(20f, unit, 0)} and ${format(400f, unit, 0)} ${unit.label}"
+        "between ${format(MIN_KG, unit, 0)} and ${format(MAX_KG, unit, 0)} ${unit.label}"
 
     /**
      * A weight typed by hand — most often into the notification's inline field,

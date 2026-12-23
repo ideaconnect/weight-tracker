@@ -51,6 +51,7 @@ import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 import tech.idct.weighttracker.widget.WidgetKind
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.abs
 
 @Composable
@@ -467,13 +468,11 @@ fun StartWeightDialog(
     var overriding by remember(need) { mutableStateOf(false) }
     val confirming = need == StartWeightNeed.CONFIRM_SYNCED && !overriding
     val opening = syncedKg ?: lastKnownKg ?: DEFAULT_START_KG
-    var kg by remember(need, syncedKg) { mutableFloatStateOf(Units.roundKg(opening)) }
+    var kg by remember(need, syncedKg) { mutableFloatStateOf(Units.asShown(opening, unit)) }
     val chosen = if (confirming) (syncedKg ?: kg) else kg
 
     fun step(by: Float) {
-        kg = Units.roundKg(
-            Units.fromDisplay(Units.toDisplay(kg, unit) + by, unit).coerceIn(20f, 400f)
-        )
+        kg = Units.stepped(kg, by, unit)
     }
 
     Box(
@@ -574,7 +573,9 @@ fun StartWeightDialog(
                 listOf(-1f, -0.5f, 0.5f, 1f).forEach { by ->
                     Box(modifier = Modifier.weight(1f)) {
                         WtChip(
-                            label = (if (by > 0) "+" else "−") + Units.format(abs(by), unit),
+                            // The step itself, in the unit on screen and not converted to it: this
+                            // read "+2.2" in pounds and moved the weight by one.
+                            label = (if (by > 0) "+" else "−") + "%.1f".format(Locale.US, abs(by)),
                             selected = false,
                             onClick = { step(by) },
                             fillWidth = true,

@@ -386,7 +386,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // just happened, with the numbers from before it.
             if (date == LocalDate.now()) Reminder.dismiss(getApplication())
             showToast(
-                "Logged ${Units.format(Units.roundKg(kg), settings.unit)} ${settings.unit.label} · widgets updated"
+                "Logged ${Units.format(kg, settings.unit)} ${settings.unit.label} · widgets updated"
             )
         }
     }
@@ -494,7 +494,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun startPlan(draft: PlanDraft, todayKg: Float): String? {
         val today = LocalDate.now()
-        val kg = Units.roundKg(todayKg)
+        val kg = Units.asShown(todayKg, ui.value.settings.unit)
         // The edit screen validated the target against a provisional start — the last
         // known weight, or the fallback. Today's confirmed weight is the one the plan
         // is really pinned to, so §13's rule is checked again against it: a plan that

@@ -26,8 +26,9 @@ class SyncService(
      * local database is the source of truth and already holds the entry.
      */
     suspend fun writeBack(date: LocalDate, kg: Float): Boolean = runCatching {
-        if (!repo.settings().healthConnectEnabled) return@runCatching false
-        health.writeWeight(date, Units.roundKg(kg))
+        val settings = repo.settings()
+        if (!settings.healthConnectEnabled) return@runCatching false
+        health.writeWeight(date, Units.asShown(kg, settings.unit))
     }.getOrElse { error ->
         Log.w("SyncService", "Health Connect write-back failed", error)
         false

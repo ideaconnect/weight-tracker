@@ -905,6 +905,12 @@ Five things asked for after living with the app on a phone.
   reads "0.0" rather than "−0.0", and "Most likely impossible" is amber on every widget.
   A new plan after a missed one opens on a date worked out from what is left.
 
+- **Pounds are kept as they are typed.** Every weight was rounded to 0.1 kg, so more than
+  half of those typed in pounds came back changed and the 0.1 steppers did nothing. The
+  figure on screen is the figure stored now, in either unit. The start dialog's buttons
+  say the step they take ("+1.0", not "+2.2"), paces are round figures in pounds, the
+  chart names its band in the unit in use, and the keypad stops at the one decimal kept.
+
 - **A goal met before the plan began no longer finishes it.** Anybody who had
   ever weighed the target — last winter, before putting it back on — was shown
   the trophy and a full bar on the first morning of the new plan. Only readings

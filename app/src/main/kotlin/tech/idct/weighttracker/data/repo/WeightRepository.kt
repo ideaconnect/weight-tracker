@@ -40,7 +40,7 @@ class WeightRepository(private val db: AppDatabase) {
      * their mind about that day.
      */
     suspend fun saveManualEntry(date: LocalDate, kg: Float) {
-        val rounded = Units.roundKg(kg)
+        val rounded = Units.asShown(kg, settings().unit)
         db.tombstones().clear(date.toEpochDay())
         db.entries().upsert(
             EntryRow(
@@ -94,6 +94,7 @@ class WeightRepository(private val db: AppDatabase) {
      */
     suspend fun mergeHealthConnectEntries(incoming: List<WeightEntry>): Int {
         if (incoming.isEmpty()) return 0
+        val unit = settings().unit
         val tombstoned = db.tombstones().allDates().toSet()
         val existing = db.entries().all().associateBy { it.date }
         val toWrite = mutableListOf<EntryRow>()
@@ -102,15 +103,17 @@ class WeightRepository(private val db: AppDatabase) {
             val key = record.date.toEpochDay()
             if (key in tombstoned) continue
             val local = existing[key]
+            val row = record.copy(kg = Units.asShown(record.kg, unit)).toRow()
             when {
-                local == null ->
-                    toWrite += record.copy(kg = Units.roundKg(record.kg)).toRow()
+                local == null -> toWrite += row
 
                 local.source == EntrySource.MANUAL -> Unit // manual entries win
 
-                // An existing synced entry is overwritten by the newer record.
-                (record.recordedAt ?: 0L) > (local.recordedAt ?: 0L) ->
-                    toWrite += record.copy(kg = Units.roundKg(record.kg)).toRow()
+                // An existing synced entry is overwritten by the newer record, and by the
+                // same one read again: corrected at its source, or rounded for a unit the
+                // reader has since changed.
+                (record.recordedAt ?: 0L) > (local.recordedAt ?: 0L) ||
+                    record.recordedAt == local.recordedAt && row.kg != local.kg -> toWrite += row
             }
         }
         if (toWrite.isNotEmpty()) db.entries().upsertAll(toWrite)

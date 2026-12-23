@@ -15,6 +15,7 @@ import org.junit.Test
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.domain.WeightEntry
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -152,7 +153,7 @@ class ChartTest : E2eTestBase() {
             val noise = if (day == 120) -0.3f else 0.4f * sin(day * 1.7f)
             WeightEntry(
                 date = plan.startDate.plusDays(day.toLong()),
-                kg = Units.roundKg(PlanMath.planKgAt(plan, day) + noise),
+                kg = Units.asShown(PlanMath.planKgAt(plan, day) + noise, WeightUnit.KG),
                 source = EntrySource.MANUAL,
             )
         }

@@ -531,7 +531,7 @@ class TemporalTest : E2eTestBase() {
         runBlocking {
             val plan = repo.plan()!!
             (78L..150L step 6).forEach { d ->
-                repo.saveManualEntry(day(d), Units.roundKg(PlanMath.planKgAt(plan, d.toInt()) + 0.3f))
+                repo.saveManualEntry(day(d), Units.asShown(PlanMath.planKgAt(plan, d.toInt()) + 0.3f, WeightUnit.KG))
             }
         }
         travelAndResume(day(160))

@@ -306,6 +306,12 @@ object PlanMath {
     const val BEHIND_THRESHOLD_KG = 0.05f
 
     /**
+     * Two weights this close are one weight: half of 0.1 lb, the finest step either unit
+     * prints. A goal set in one unit and met at the same figure in the other is met.
+     */
+    const val SAME_KG = 0.0227f
+
+    /**
      * The largest daily deficit the app will put a number on. Beyond it the figure
      * is arithmetic rather than guidance — see [PlanStats.kcalOutOfReach] — and the
      * app says the plan is most likely out of reach instead. Deliberately generous:
@@ -499,7 +505,7 @@ object PlanMath {
         // The first crossing and not the latest one: a week of holding is not
         // restarted by a good morning in the middle of it.
         val reachedOn = counted.firstOrNull {
-            !it.date.isBefore(plan.startDate) && (it.kg - plan.targetKg) * direction <= 1e-4f
+            !it.date.isBefore(plan.startDate) && (it.kg - plan.targetKg) * direction <= SAME_KG
         }?.date
         val reached = reachedOn != null
 

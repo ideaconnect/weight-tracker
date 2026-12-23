@@ -38,6 +38,12 @@ than adjusting a screen.
 `data/repo/WeightRepository.kt` holds the section 4 sync rules. Manual entries
 win, Health Connect fills gaps, deleted days keep a tombstone.
 
+A weight is stored in kilograms and rounded in the reader's unit (`Units.asShown`): what
+is kept is exactly the figure on screen. Rounded to 0.1 kg instead, more than half of the
+weights typed in pounds came back as another weight. Every stepper is `Units.stepped`,
+for the same reason, and `PlanMath.SAME_KG` lets a goal set in one unit be met at the
+same figure in the other. `UnitsTest` walks every weight the app accepts, in both units.
+
 Signs: a gain plan uses the same maths with the sign reversed (`direction`), and
 "ahead" always means the good side of the plan line.
 

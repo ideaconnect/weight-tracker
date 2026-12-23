@@ -409,7 +409,7 @@ object Reminder {
         val today = LocalDate.now()
         val kg = Units.fromDisplay(typed, settings.unit)
         repo.saveManualEntry(today, kg)
-        postLogged(context, Units.roundKg(kg), settings.unit, today)
+        postLogged(context, Units.asShown(kg, settings.unit), settings.unit, today)
         // Section 4: the same optional write-back the in-app log sheet does.
         SyncService(context, repo, HealthConnectManager(context)).writeBack(today, kg)
         // A notification action runs inside a receiver. The card above already shows

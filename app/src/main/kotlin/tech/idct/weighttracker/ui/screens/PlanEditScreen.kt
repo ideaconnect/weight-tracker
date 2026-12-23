@@ -38,6 +38,7 @@ import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanPace
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.DEFAULT_START_KG
 import tech.idct.weighttracker.ui.Format
@@ -143,11 +144,6 @@ fun PlanEditScreen(
     val error = PlanMath.validateTarget(startKg, targetKg)
         ?: if (draft.pace == PlanPace.OUT_OF_REACH) energy else null
 
-    // Stepped in the unit on screen, then converted, so half a pound is half a pound
-    // rather than whatever survives rounding a converted step.
-    fun stepped(kg: Float, steps: Float): Float =
-        clampTarget(Units.fromDisplay(Units.toDisplay(kg, unit) + steps, unit))
-
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -185,7 +181,7 @@ fun PlanEditScreen(
                 ) {
                     StepperButton(
                         "−",
-                        { targetKg = stepped(targetKg, -0.5f) },
+                        { targetKg = Units.stepped(targetKg, -0.5f, unit) },
                         description = "Lower the target by 0.5",
                     )
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -202,7 +198,7 @@ fun PlanEditScreen(
                     }
                     StepperButton(
                         "+",
-                        { targetKg = stepped(targetKg, 0.5f) },
+                        { targetKg = Units.stepped(targetKg, 0.5f, unit) },
                         description = "Raise the target by 0.5",
                     )
                 }
@@ -356,7 +352,7 @@ fun PlanEditScreen(
                         }
                         Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0.25f, 0.34f, 0.5f, 0.7f).forEach { candidate ->
+                            paceOptions(unit).forEach { candidate ->
                                 Box(modifier = Modifier.weight(1f)) {
                                     WtChip(
                                         label = Units.format(candidate, unit, 2),
@@ -424,7 +420,7 @@ fun PlanEditScreen(
             icon = if (edited == null) WtIcons.Flag else WtIcons.Check,
             enabled = error == null,
             onClick = {
-                val target = Units.roundKg(targetKg)
+                val target = Units.asShown(targetKg, unit)
                 val date = if (mode == PlanMode.BY_DATE) targetDate else null
                 val rate = if (mode == PlanMode.AT_PACE) ratePerWeek else null
                 // Editing keeps the pinned origin (§3); starting has to establish it.
@@ -491,4 +487,8 @@ private fun DateOptionRow(date: String, note: String, selected: Boolean, onClick
 private fun defaultDateOptions(today: LocalDate): List<LocalDate> =
     listOf(2L, 3L, 4L, 6L).map { today.plusMonths(it).with(TemporalAdjusters.lastDayOfMonth()) }
 
-private fun clampTarget(kg: Float): Float = Units.roundKg(kg.coerceIn(20f, 400f))
+/** Kilograms a week, each a round figure in the unit it is offered in. */
+private fun paceOptions(unit: WeightUnit): List<Float> = when (unit) {
+    WeightUnit.KG -> listOf(0.25f, 0.34f, 0.5f, 0.7f)
+    WeightUnit.LB -> listOf(0.5f, 0.75f, 1f, 1.5f).map { Units.fromDisplay(it, unit) }
+}
