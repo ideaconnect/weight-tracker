@@ -632,6 +632,18 @@ wrong.
   this database holds a diet's whole history. Add a migration to
   `AppDatabase.MIGRATIONS` — the list `get()` applies and the test walks — or it is
   a migration nothing tests.
+- A refresh that fails ends the session only when the server says by name that it is over
+  (`SupabaseAuth.endsSession`). Any 4xx used to, so "too many requests" signed people out
+  and switched their backup off.
+- A backup conflict stands until somebody chooses: `backupConflict` is what Settings says
+  "Backup paused" from, and "Decide later" only puts the question off until the next visit
+  to Account. The toast is for an automatic upload, once per foreign copy.
+- `BillingManager.connect` is called on every return to the app and whenever the paywall
+  opens, because a connection that failed or dropped stays closed until somebody opens it.
+  The library's `enableAutoServiceReconnection` is not the shortcut it looks like: with it
+  `isReady` is true for a connection that never opened.
+- `RecoveryTest` runs against a stand-in server on the phone (`SupabaseClient.urlForTests`,
+  plain http to 127.0.0.1 in debug only), for the answers the real one cannot be asked for.
 - Whether a phone can read health data in the background is asked of Health
   Connect (`HealthConnectFeatures.getFeatureStatus`), never inferred from
   `SDK_INT`. The feature ships in the Health Connect module, not the platform: its

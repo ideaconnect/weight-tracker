@@ -58,6 +58,14 @@ SCENARIOS = [
      "A fresh phone, the same account: restore brings everything back, then clearing the cloud copy leaves the phone alone."),
     ("backup-conflict", "BackupTest#conflict",
      "A second phone turning backup on is asked which copy to keep, instead of silently overwriting the first phone's history."),
+    ("busy-server", "RecoveryTest#aBusyServerDoesNotSignAnybodyOut",
+     "\"Too many requests\" keeps the session and the backup switch; a session the server says is "
+     "gone still ends. Runs against a stand-in server on the phone."),
+    ("backup-paused", "RecoveryTest#aPausedBackupIsSaidOutLoud",
+     "An automatic upload that meets another device's copy says so, on Home once and in Settings "
+     "until somebody chooses. Runs against a stand-in server on the phone."),
+    ("paywall", "RecoveryTest#thePaywallAsksAgainAndClosesOncePaid",
+     "With Play not answering, the paywall's button asks again; once paid for, the paywall closes."),
     ("celebration-once", "BackupTest#celebrationDoesNotReplayAfterRestore",
      "Restoring a finished plan onto a new phone does not replay the trophy."),
     ("delete-all-data", "TrackingTest#deleteAllData",

@@ -133,7 +133,7 @@ class BackupService(
         // used to turn this into an upload of the empty database.
         val payload = snapshot()
 
-        val token = auth.accessToken() ?: return Result.Error("Sign in to back up")
+        val token = auth.accessToken() ?: return noToken("Sign in to back up")
         val userId = auth.session.value?.userId ?: return Result.Error("Sign in to back up")
 
         if (!force) {
@@ -167,6 +167,12 @@ class BackupService(
         storeLastBackup(at)
         return Result.Ok(at)
     }
+
+    /** Signed in and still no token means the server could not renew it just now. */
+    private fun noToken(signedOut: String) = Result.Error(
+        if (auth.session.value == null) signedOut
+        else "Couldn't reach the server — check your connection"
+    )
 
     private suspend fun snapshot(): JsonElement = SupabaseClient.json.encodeToJsonElement(
         BackupPayload.serializer(),
@@ -231,7 +237,7 @@ class BackupService(
     suspend fun restore(): Result = operationLock.withLock { restoreLocked() }
 
     private suspend fun restoreLocked(): Result {
-        val token = auth.accessToken() ?: return Result.Error("Sign in to restore")
+        val token = auth.accessToken() ?: return noToken("Sign in to restore")
         val r = client.call("/rest/v1/backups?select=payload,updated_at", token = token)
         if (!r.ok) {
             return Result.Error(
@@ -308,7 +314,7 @@ class BackupService(
     suspend fun clear(): Result = operationLock.withLock { clearLocked() }
 
     private suspend fun clearLocked(): Result {
-        val token = auth.accessToken() ?: return Result.Error("Sign in first")
+        val token = auth.accessToken() ?: return noToken("Sign in first")
         val userId = auth.session.value?.userId ?: return Result.Error("Sign in first")
         val r = client.call("/rest/v1/backups?user_id=eq.$userId", token = token, method = "DELETE")
         if (!r.ok) {

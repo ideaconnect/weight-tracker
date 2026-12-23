@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application>
+    <!-- Plain http to the phone itself, for the stand-in server of the E2E tests. -->
+    <application android:networkSecurityConfig="@xml/debug_network_security">
         <!-- Debug-only fixture loader; see DebugSeedReceiver for usage. -->
         <receiver
             android:name="tech.idct.weighttracker.debug.DebugSeedReceiver"

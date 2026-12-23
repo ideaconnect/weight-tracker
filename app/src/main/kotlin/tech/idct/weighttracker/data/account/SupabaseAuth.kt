@@ -34,7 +34,30 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
 
     val isConfigured: Boolean get() = client.isConfigured
 
-    private val refreshMutex = Mutex()
+    companion object {
+        /** One refresh at a time in the process: the backup worker has its own instance. */
+        private val refreshMutex = Mutex()
+
+        /** The answers to a refresh that mean this session will never work again. */
+        private val SESSION_OVER = setOf(
+            "refresh_token_not_found",
+            "refresh_token_already_used",
+            "session_not_found",
+            "session_expired",
+            "user_not_found",
+            "user_banned",
+            "invalid_grant",
+        )
+
+        /**
+         * Whether a failed refresh ended the session. Only when the server says so by
+         * name: a busy server ("over_request_rate_limit") or a proxy in between answers
+         * with a 4xx as well, and taking that for the end signed people out and switched
+         * their backup off.
+         */
+        internal fun endsSession(r: SupabaseClient.Response): Boolean =
+            r.status in 400..499 && (r.errorCode in SESSION_OVER || r.oauthError in SESSION_OVER)
+    }
 
     /** null means success; anything else is a sentence for the screen. */
     sealed interface Outcome {
@@ -172,10 +195,13 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
                 put("refresh_token", refresh)
             })
             if (!r.ok) {
-                // A dead refresh token means the session is over (revoked, or the
-                // account is gone). Transient network failures keep the session and
-                // simply fail this one call.
-                if (r.status in 400..499) clearSession()
+                // Anything short of the session being over keeps it and simply fails
+                // this one call.
+                if (endsSession(r)) {
+                    clearSession()
+                } else {
+                    Log.w("SupabaseAuth", "refresh failed, session kept: ${r.status}/${r.errorCode}")
+                }
                 return null
             }
             storeSession(r)
@@ -203,7 +229,11 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
         return Session(email, userId)
     }
 
-    private fun notSignedIn() = Outcome.Error("You're signed out — sign in again first")
+    /** No token: either the session is over, or it could not be renewed just now. */
+    private fun notSignedIn() = Outcome.Error(
+        if (_session.value == null) "You're signed out — sign in again first"
+        else "Couldn't reach the server — check your connection"
+    )
 
     // ---- error copy --------------------------------------------------------
 
