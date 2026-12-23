@@ -15,6 +15,11 @@ none of them can be settled from inside the repository.
 
 ## Supabase
 
+- [ ] **The project has to exist.** On 2026-12-23 its host name did not resolve
+      (NXDOMAIN), so accounts and backup do not work in any build and the 14
+      scenarios that need it fail. Free projects are paused when idle; restore it
+      from the Supabase dashboard, or create one and update `config.xml`.
+
 **Use a second project for the E2E suite.** Everything in this section follows
 from a single choice: whether the project holding real users is also the one the
 tests drive. It should not be.
@@ -22,7 +27,7 @@ tests drive. It should not be.
 - [ ] **`e2e-admin` must not exist on the production project.** It holds the
       service role and is gated by one static header. It has been narrowed — no
       arbitrary SQL, and every action refuses any address that is not
-      `e2e.*@example.com` — but it is still a privileged endpoint that exists
+      `delivered+e2e.*@resend.dev` — but it is still a privileged endpoint that exists
       only for testing. Deploy it to the E2E project only.
 - [ ] **Rotate `E2E_ADMIN_SECRET`** if it has ever been shared, and keep the
       copy in `secrets/` backed up somewhere the team can reach: nothing else
@@ -53,12 +58,21 @@ tests drive. It should not be.
 
 ## Google Play
 
+- [ ] **The product site has to answer.** https://idct.tech/weight-tracker/ gave
+      404 on 2026-12-23 although the Pages workflow is green. The privacy policy
+      and the account-deletion page below live there.
 - [ ] **A web account-deletion URL.** In-app deletion exists (Account → Delete
       account), which Play requires — but it also requires a publicly reachable
-      page where someone can request deletion *without* installing the app.
-- [ ] **A privacy policy URL**, and its text has to match what the app says:
+      page where someone can request deletion *without* installing the app. The page
+      is written: `website/delete-account/`.
+- [ ] **A privacy policy URL**, written in `website/privacy/`. Its text has to match
+      what the app says:
       weights stay on the device unless cloud backup is switched on; an email
       address is stored for the account; both are deletable by the user.
+- [ ] **The app has to show that policy.** Nothing in it links to the policy, and the
+      privacy link in Health Connect's permission screen opens the app at Home:
+      `MainActivity` ignores both rationale intents the manifest declares. Google asks
+      for this before an app may read health data. It needs the live address first.
 - [ ] **Data Safety declaration**: email address collected; weight history and
       plan uploaded only when backup is on; both deletable; nothing shared with
       third parties. The AdMob banner's own disclosures apply too.
@@ -69,8 +83,8 @@ tests drive. It should not be.
 - [ ] **`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` needs a decision.** Section 2
       asks for the exemption alongside background sync, and onboarding says so,
       but Play's Device and Network Abuse policy allows the prompt only where the
-      app's core function is otherwise broken. A once-a-day WorkManager sync
-      runs in Doze maintenance windows without it. Either drop the permission,
+      app's core function is otherwise broken. The half-hourly WorkManager sync
+      still runs without it, only later: in Doze it waits for a maintenance window. Either drop the permission,
       the prompt (`requestBatteryExemption` in `AppNav.kt`) and the onboarding
       row together, or be ready to justify it in review.
 

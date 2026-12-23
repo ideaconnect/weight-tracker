@@ -19,10 +19,10 @@ import tech.idct.weighttracker.work.WidgetRefreshWorker
  * background), plan change, unit change, theme change, and the daily background
  * job. Everything funnels through here so no trigger is forgotten.
  *
- * Two ways through, and which one a caller wants is a question about the thread it
- * is on rather than about the widgets. [updateAll] paints now and is for callers
- * that must know it has happened; [requestRefresh] hands the job to a worker and is
- * for anything on a broadcast's clock or on a cold start's critical path.
+ * Two ways through, and which one a caller wants is a question about whose clock it is
+ * on rather than about the widgets. [updateAll] starts the repaint now;
+ * [requestRefresh] hands the job to a worker and is for anything on a broadcast's clock
+ * or on a cold start's critical path.
  */
 object WidgetUpdater {
 
@@ -44,13 +44,12 @@ object WidgetUpdater {
     )
 
     /**
-     * Compose and paint every placed widget, here and now.
+     * Start a repaint of every placed widget.
      *
-     * This is the expensive one — six Glance compositions, each painting bitmaps at
-     * the cell's real pixel size — and it is why [requestRefresh] exists. Call it
-     * only from something that already owns a background thread of its own with time
-     * to spend: a worker, or the debug fixture loader. Anything on a broadcast's
-     * clock, or on the path a cold start has to finish, goes through [requestRefresh].
+     * It does not wait for the pictures: Glance composes in a session of its own, on the
+     * main thread, and painting is part of composing. What runs here is loading the data
+     * and starting six sessions, which is still too much for a broadcast's clock or for
+     * the path a cold start has to finish: those go through [requestRefresh].
      *
      * Timed, at a threshold rather than always, because the fault this guards against
      * does not reproduce on a machine that is not struggling: when a run does go slow

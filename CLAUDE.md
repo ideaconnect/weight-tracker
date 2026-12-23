@@ -378,43 +378,29 @@ wrong.
   monotone over a stretch with no weigh-in in it, because a weigh-in is the one
   thing allowed to move them the other way. Scope a temporal invariant to a stretch
   with no reading in it, or it is asserting the wrong thing.
-- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` has failed about one run
-  in three, and had since before any of this: the same signature on `main` (2 of 6
-  runs) as on a working tree (2 of 9). After the clock jumps a fortnight, the
-  overdue alarm sometimes never reaches the receiver at all, so the chain never
-  re-arms and `awaitReminderOn` waits for a day that never comes. It is a stall,
-  not slowness — raising the wait from 30 s to 120 s only makes the failure take
-  four times as long — and it is an emulator-side alarm-delivery flake rather than
-  anything the app does, because a real phone repairs the chain from
-  `PlanRefreshWorker`, `BootReceiver` and `Application.onCreate` anyway. Re-run the
-  scenario before believing it. The scenario had a second way to fail, and that
-  one was its own: when the overdue alarm *does* fire on arrival, so does the
-  overdue midnight refresh — from `DayChange`'s alarm and again from
-  `PlanRefreshWorker`, which WorkManager runs the moment it is overdue — and each
-  rebuilds a showing reminder once the widgets are redrawn, a second or two after
-  the catch-up card. `awaitReminderOn` cleared the shade once and asserted it
-  stayed empty for two seconds, and a rebuild landed in that window three runs in
-  a row late in a long session (logcat: "Cannot find enqueued record" for the
-  reminder's key — the cancel racing the enqueue). It now clears the shade until
-  it stays clear, bounded, before asserting that nothing arrives before 08:00.
-- `e2e/widget_sizing.py` is the harness for all of this — every connected device,
-  several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
+- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` grants itself exact alarms.
+  Without them Android may hold the 08:00 alarm for an hour (`window=+1h` in `dumpsys
+  alarm`), which is what the app promises then, and the scenario waits 30 seconds. It was
+  written off here as a flake that failed one run in three, and it was the emulator: three
+  of three failed on one and none on the other, which happened to exempt the app from
+  battery optimisation. Before calling a scenario flaky, run it a few times on each device.
+  An overdue reminder also brings the overdue midnight refresh with it, and each rebuilds
+  the card a second or two later, so `awaitReminderOn` clears the shade until it stays
+  clear before it asserts that nothing arrives before 08:00.
+- `e2e/widget_sizing.py` is the harness for all of this — every running
+  emulator, several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
   A bug that appears at 420 dpi and not at 480 is invisible to any number of
   looks at one screen, and two have now been that shape.
-- Painting the widgets is not something a broadcast may do, and until it was
-  measured nobody knew what it cost. Six Glance compositions, each painting a chart
-  or a ring into a bitmap at the cell's real pixel size: about 1.3 seconds the first
-  time in a process, 30-150 ms once the sessions are warm. A starved emulator turned
-  that into the system killing the app outright — "Reason: Process ProcessRecord
-  failed to complete startup" — and a slow phone with a full page of widgets is the
-  same shape. So `WidgetUpdater` has two doors. `updateAll` paints now and is for a
-  caller that must know it has happened, which the view model does because its toast
-  says "widgets updated". `requestRefresh` hands the job to `WidgetRefreshWorker`
-  (unique work, `APPEND_OR_REPLACE`) and is what the
-  reminder's receiver, the midnight alarm and `Application.onCreate` use, the last
-  of those because a cold start is very often a widget broadcast's own doing.
-  `DayChange.refresh` still sets `DayChange.today` inline before it enqueues, or the
-  worker would repaint yesterday.
+- Repainting the widgets is not something a broadcast may do. It is six Glance sessions
+  to start, each painting a chart or a ring into a bitmap at the cell's real pixel size.
+  A starved emulator turned that into the system killing the app outright — "Reason:
+  Process ProcessRecord failed to complete startup" — and a slow phone with a full page
+  of widgets is the same shape. So `WidgetUpdater` has two doors. `updateAll` starts the
+  repaint now. `requestRefresh` hands the job to `WidgetRefreshWorker` (unique work,
+  `APPEND_OR_REPLACE`) and is what the reminder's receiver, the midnight alarm and
+  `Application.onCreate` use, the last of those because a cold start is very often a
+  widget broadcast's own doing. `DayChange.refresh` still sets `DayChange.today` inline
+  before it enqueues, or the worker would repaint yesterday.
 - `ExistingWorkPolicy.KEEP` is the obvious policy for that worker and it is wrong,
   in a way that shows up about one run in three. It drops a request when one is
   *running*, not only when one is queued — and a paint already in flight has already
@@ -423,12 +409,12 @@ wrong.
   beat. `temporal-widgets` caught it: both widgets still green forty seconds after
   the day turned. `APPEND_OR_REPLACE` queues a second pass instead, and a second pass
   over unchanged data is nearly free because of the fingerprint below.
-- The same measurement found something nobody had looked for: `updateAll` was
-  running on the **main thread**, because every caller in `AppViewModel` is a
-  `viewModelScope.launch` and that is `Dispatchers.Main`. It is
-  `withContext(Dispatchers.Default)` inside `updateAll` itself now — one place, so
-  no caller can get it wrong — and the worst paint in a run fell from 1270 ms to
-  531 ms simply for no longer competing with the UI it was blocking.
+- Neither door waits for the pictures. Glance 1.1.1 composes on the **main thread** and
+  the painting is part of composing; `updateAll` only starts that, and its log line times
+  the start. Measured on 2026-12-23: a chart takes 6 ms, the first in a process up to
+  101 ms, and the longest composition held the main thread for 153 ms, less than half of
+  it painting. It is left there because Glance composes there whatever the pictures cost,
+  and a composition that waited for its picture would first show the widget without one.
 - A repaint whose inputs have not changed draws what is already on the launcher, and
   §8's triggers overlap enough that half of them are that: a save syncs, a sync backs
   up, each asks for a repaint, and one run showed six full repaints inside twelve
@@ -452,14 +438,10 @@ wrong.
   clock the widgets were moved off. `E2eTestBase.backgroundApp` asserts the app is
   not in the foreground after its pause, so every scenario that ever leaves the app
   is now a test of this.
-- A banner's size is decided by the view, not by the box around it. §10 asks for
-  320x50; the AdView was stretched to MATCH_PARENT inside a 320x50 Compose box on
-  the theory that the box decided, and the SDK — which fits a creative to the view
-  it is given — duly fetched a 468x60 one, which was then squeezed back into the
-  box with a black bar above and below. `WRAP_CONTENT`, so the view is the size
-  `setAdSize` declared, is the whole fix. The test creative names its own size, so
-  a screenshot settles it: "This is a 468x60 test ad." before, "This is a 320x50
-  test ad." after.
+- The banner asks for 320x50, as §10 has it, and which picture comes back is Google's
+  choice. The test creative names its own size, and it has said "468x60" both before and
+  after `AdView` was given `WRAP_CONTENT`: Compose hands the view its exact 320x50 box
+  either way, so a wide picture with a black bar above and below is not a layout bug here.
 - Widgets do not keep private copies of `Format`'s rules, and the one that did
   proved why. `aheadChipLabel` in `WeightWidgets.kt` carried the comment "Mirrors
   Format.aheadChip" and drifted the moment a reached plan started being measured
@@ -718,7 +700,7 @@ travels. The clock is always given back, in the test's `@After` and again in
 `app/src/main/res/values/config.xml` holds the Play product ID and the
 Supabase URL and publishable key. Values may be empty or placeholder; the app
 degrades gracefully and says so rather than failing. The Supabase project
-lives in `supabase/` (schema migration, auth config, two edge functions);
+lives in `supabase/` (schema migrations, auth config, one edge function);
 `e2e/verify_backend.py` proves the backend contract, and `secrets/` (never
 committed) holds the admin secret the E2E tooling uses. The real AdMob IDs live
 in `secrets/admob.env` (`APP_ID` into the manifest placeholder, `AD_ID` into the

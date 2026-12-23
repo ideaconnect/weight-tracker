@@ -8,6 +8,7 @@ import android.service.notification.StatusBarNotification
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -189,7 +190,7 @@ class TemporalTest : E2eTestBase() {
      */
     @Test
     fun theReminderArrivesEveryDayAndKnowsWhatDayItIs() {
-        grantNotifications()
+        grantReminders()
         clock.travelTo(day(57))
         resetApp(seed = true, reminder = true, reminderMinute = REMINDER_MINUTE)
 
@@ -607,7 +608,7 @@ class TemporalTest : E2eTestBase() {
      */
     @Test
     fun theReminderStopsSayingAlreadyLoggedWhenTodayEnds() {
-        grantNotifications()
+        grantReminders()
         clock.travelTo(day(57))
         resetApp(seed = true, reminder = true, reminderMinute = REMINDER_MINUTE)
         runBlocking { Reminder.post(app) }
@@ -869,7 +870,7 @@ class TemporalTest : E2eTestBase() {
         every: Int = 5,
     ) {
         goalLabel = "${Units.format(targetKg, WeightUnit.KG)} goal"
-        grantNotifications()
+        grantReminders()
         clock.travelTo(day(0))
         resetApp(seed = false)
         runBlocking {
@@ -989,7 +990,10 @@ class TemporalTest : E2eTestBase() {
     private fun shootWidget(name: String) {
         device.pressHome()
         SystemClock.sleep(2_000)
-        pollUntil(timeoutMs = 30_000, intervalMs = 1_000) { onLauncher(goalLabel) }
+        // The start of it: where there is room the energy figure follows on the same line.
+        pollUntil(timeoutMs = 30_000, intervalMs = 1_000) {
+            device.wait(Until.hasObject(By.textStartsWith(goalLabel)), 10_000) == true
+        }
         screenshot(name)
         foregroundApp()
         compose.waitForIdle()
@@ -1088,9 +1092,17 @@ class TemporalTest : E2eTestBase() {
     private fun StatusBarNotification.actionTitles() =
         notification.actions.orEmpty().map { it.title.toString() }
 
-    private fun grantNotifications() {
+    /**
+     * The notification permission, and exact alarms with it. Without those Android may hold
+     * the 08:00 alarm for an hour, which is what the app promises then and longer than any
+     * scenario waits: the reminder came or not depending on the emulator.
+     */
+    private fun grantReminders() {
         if (Build.VERSION.SDK_INT >= 33) {
             device.executeShellCommand("pm grant ${app.packageName} android.permission.POST_NOTIFICATIONS")
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            device.executeShellCommand("appops set ${app.packageName} SCHEDULE_EXACT_ALARM allow")
         }
     }
 

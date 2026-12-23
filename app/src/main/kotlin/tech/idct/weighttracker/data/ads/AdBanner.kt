@@ -113,16 +113,9 @@ fun AdBanner(modifier: Modifier = Modifier) {
             AdView(context).apply {
                 setAdSize(AdSize.BANNER)
                 adUnitId = Ads.BANNER_UNIT_ID
-                // §10 asks for a 320x50 banner exactly, and the way to get one is to
-                // let the AdView be the size [setAdSize] just declared. It used to be
-                // stretched to MATCH_PARENT inside the 320x50 box this composable
-                // reserves, on the theory that the box was what decided the size. It
-                // is not: the SDK asks for a creative to fit the view it is given, so
-                // a stretched AdView fetched a 468x60 one and then had it squeezed
-                // back into the box — a wider ad at smaller type, with a black bar
-                // above and below it. The test creative says which it got, and that
-                // is how this was found: "This is a 468x60 test ad." before, "This is
-                // a 320x50 test ad." after.
+                // §10 asks for a 320x50 banner, and this asks Google for one. The test unit
+                // sometimes answers with a 468x60 picture all the same, drawn smaller with
+                // a black bar above and below; the box around the view is exact either way.
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,

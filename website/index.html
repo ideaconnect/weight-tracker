@@ -75,8 +75,8 @@ description: >-
         <p class="lead">Five layers, always in the same order, so you can read it in a glance: gridlines, the tolerance band, the dashed plan line, the dotted trend projection, and your actual weights on top.</p>
         <ul class="checks">
           <li><strong>Drag to scrub</strong> along the line and read any day. Tap a point to see the entry.</li>
-          <li><strong>Pinch to zoom</strong> from 1× to 8×, around today.</li>
-          <li><strong>Four ranges:</strong> 7 days, 30 days, 90 days, or the whole plan, which is where it opens.</li>
+          <li><strong>Pinch to zoom</strong> about your fingers, and drag with two to move along the plan.</li>
+          <li><strong>Four ranges:</strong> 7 days, 30 days, 90 days, or the whole plan. It opens on as much of the plan as you can still read.</li>
           <li><strong>Today is a line</strong> across the plot, green while you are on the good side of the plan and amber when you are behind, so you can see where you stand at a glance.</li>
           <li><strong>The trend</strong> projects where your own pace lands you, and the plan screen says the date out loud.</li>
           <li><strong>A tolerance band</strong> of ±0.6 kg around the plan, so a salty dinner does not read as failure.</li>
@@ -159,7 +159,7 @@ description: >-
       <article class="feature reveal">
         <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M6 17V9a6 6 0 0 1 12 0v8l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 21h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
         <h3>A reminder with real numbers</h3>
-        <p>Every day at the time you choose, the notification says where you stand and what you weighed yesterday. Type today's number straight into it, or snooze it for an hour.</p>
+        <p>Every day at the time you choose, the notification gives you today's target and what you weighed yesterday. Type today's number straight into it, or snooze it for an hour.</p>
       </article>
       <article class="feature wide reveal">
         <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M20 12a8 8 0 1 1-2.3-5.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -170,7 +170,7 @@ description: >-
           <li><strong>Deleted days stay deleted.</strong> Remove a day and the sync will not sneak it back in.</li>
           <li><strong>Morning wins.</strong> Several readings on one day? The earliest one counts.</li>
           <li><strong>Write-back is optional.</strong> Let the app write your manual entries to Health Connect, or not.</li>
-          <li><strong>Sync on open,</strong> or once a day in the background on Android 15 and newer.</li>
+          <li><strong>Sync on open,</strong> or about every half hour in the background, if you allow it.</li>
         </ul>
       </article>
       <article class="feature reveal">
@@ -191,7 +191,7 @@ description: >-
       <article class="feature reveal">
         <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 4v11M8 11l4 4 4-4M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         <h3>Your data, as a file</h3>
-        <p>Export the whole history as a CSV whenever you like. It is your data. There is also a delete-everything button, and it does exactly that.</p>
+        <p>Export the whole history as a CSV whenever you like. It is your data. There is also a delete-everything button, and it clears all of it.</p>
       </article>
       <article class="feature reveal">
         <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 3a9 9 0 0 0 0 18 4.5 4.5 0 0 0 0-9 4.5 4.5 0 0 1 0-9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
@@ -296,7 +296,7 @@ description: >-
       </div>
       <div class="step reveal">
         <h3>Set a goal</h3>
-        <p>A target weight, and either a date, a pace, or nothing at all. The plan starts from your latest entry, so the line begins the day you decide.</p>
+        <p>A target weight, and either a date, a pace, or nothing at all. The plan starts from what you weigh today, so the line begins the day you decide.</p>
       </div>
       <div class="step reveal">
         <h3>Watch the line</h3>
@@ -340,7 +340,7 @@ description: >-
           <li><strong>No account required.</strong> Skip it and the app never talks to our servers at all.</li>
           <li><strong>Backup is a switch you flip,</strong> and one tap deletes the cloud copy again.</li>
           <li><strong>Health Connect data</strong> is used to draw your chart and for nothing else. Never for ads, never sold.</li>
-          <li><strong>Delete all data</strong> means all data. Delete account means the account and its backup.</li>
+          <li><strong>Delete all data</strong> clears your entries, your plan and your settings, and keeps only what you bought. Delete account means the account and its backup.</li>
         </ul>
         <p style="margin-top:18px"><a href="{{ '/privacy/' | relative_url }}">Read the full privacy policy</a> · <a href="{{ '/delete-account/' | relative_url }}">How to delete your account</a></p>
       </div>
@@ -409,7 +409,7 @@ description: >-
       </details>
       <details>
         <summary>What happens when I fall behind?</summary>
-        <p>The colour changes from green to amber. That is all. No red, no streak lost, no message telling you off. The plan screen still shows what is needed per day and per week to get back, and the trend line shows where your current pace lands you.</p>
+        <p>The colour changes from green to amber. No red, no streak lost, no message telling you off. The plan screen still shows what is needed per day and per week to get back, and the trend line shows where your current pace lands you. If you stay more than 0.6 kg behind the line for a whole week, the plan stops and the app suggests a new one: the same goal, from what you weigh today, at a pace you have shown you can keep.</p>
       </details>
       <details>
         <summary>Can I set a goal to gain weight?</summary>
@@ -417,7 +417,7 @@ description: >-
       </details>
       <details>
         <summary>Which Android versions are supported?</summary>
-        <p>Android 8.0 (API 26) and newer. Background sync with Health Connect while the app is closed needs Android 15; on older versions the app syncs every time you open it, which is what most people want anyway.</p>
+        <p>Android 8.0 (API 26) and newer. Health Connect is part of Android 14 and newer; on older phones the app uses it if you have installed it, and leaves it out if you have not. Syncing while the app is closed depends on the version of Health Connect on the phone. Without it the app syncs every time you open it.</p>
       </details>
       <details>
         <summary>Is this medical advice?</summary>
