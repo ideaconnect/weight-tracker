@@ -418,6 +418,29 @@ class PlanMathTest {
     }
 
     @Test
+    fun `a goal met before the plan began does not finish the plan`() {
+        // Somebody who was 74.8 last winter, put it back on, and starts for 75 again.
+        val history = listOf(
+            WeightEntry(start.minusDays(180), 74.8f, EntrySource.MANUAL),
+            WeightEntry(start.minusDays(90), 78.5f, EntrySource.HEALTH_CONNECT),
+        ) + sampleEntries
+        val dayOne = PlanMath.stats(samplePlan, history, start)
+        assertFalse(dayOne.reached)
+        assertNull(dayOne.reachedOn)
+        assertEquals(0f, dayOne.progress, 0f)
+
+        val later = PlanMath.stats(samplePlan, history, today)
+        assertFalse(later.reached)
+        assertEquals(43, (later.progress * 100).roundToInt())
+        assertEquals(LocalDate.of(2026, 11, 10), later.projectedFinish)
+
+        // Meeting it again inside the plan does, and from that day rather than
+        // from the winter.
+        val again = history + WeightEntry(today.plusDays(1), 74.9f, EntrySource.MANUAL)
+        assertEquals(today.plusDays(1), PlanMath.stats(samplePlan, again, today.plusDays(9)).reachedOn)
+    }
+
+    @Test
     fun `no entries means no finish, whatever the numbers say`() {
         val generous = samplePlan.copy(startKg = 74f)
         assertFalse(PlanMath.stats(generous, emptyList(), today).reached)

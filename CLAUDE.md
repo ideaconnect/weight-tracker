@@ -46,8 +46,9 @@ A plan has two endings and they are mutually exclusive by construction:
 going by without it. A plan with nothing logged against it has neither — it just
 lapses. Each is shown once, marked off by `celebratedPlanKey` and `missedPlanKey`.
 
-Reaching a goal is something that **happened**, and it is read off the history —
-`counted.any { it met the target }` — not off today's weight. Read off today's
+Reaching a goal is something that **happened**, and it is read off the plan's own
+history — the first reading since `startDate` that met the target — not off today's
+weight, and not off a reading from an earlier attempt at the same goal. Read off today's
 weight it could be undone: logging 75.4 the morning after touching 75.0 took the
 plan back to "behind plan", and past the target date all the way to `missed`,
 turning "You did it" into "Time is up" over 400 grams.

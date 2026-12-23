@@ -874,6 +874,13 @@ Five things asked for after living with the app on a phone.
   The verdict returns the moment there is something to judge: a reading from
   today, or one older than yesterday, where the drift is the news.
 
+### A plan has one state, and the chart always makes sense
+
+- **A goal met before the plan began no longer finishes it.** Anybody who had
+  ever weighed the target — last winter, before putting it back on — was shown
+  the trophy and a full bar on the first morning of the new plan. Only readings
+  since the plan's start count now.
+
 ### Known gaps
 
 

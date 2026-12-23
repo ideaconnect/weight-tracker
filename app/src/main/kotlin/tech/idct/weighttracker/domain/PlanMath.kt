@@ -368,19 +368,23 @@ object PlanMath {
         // can undo. It used to be read off the current weight alone, so logging
         // 75.4 the day after touching 75.0 took the plan back to "behind plan" —
         // and, past the target date, all the way to `missed`, turning "You did it"
-        // into "Time is up" over 400 grams. The history is what settles it.
-        val reached = counted.any { (it.kg - plan.targetKg) * direction <= 1e-4f }
+        // into "Time is up" over 400 grams. The history is what settles it — this
+        // plan's own history. A reading from before the plan began belongs to an
+        // earlier attempt: somebody who was 74.8 last winter, put it back on and
+        // starts for 75 again was handed the trophy on the first morning.
+        //
+        // The first crossing and not the latest one: a week of holding is not
+        // restarted by a good morning in the middle of it.
+        val reachedOn = counted.firstOrNull {
+            !it.date.isBefore(plan.startDate) && (it.kg - plan.targetKg) * direction <= 1e-4f
+        }?.date
+        val reached = reachedOn != null
 
         // Where the reader stands against the goal itself: positive is over it, on
         // the wrong side, and negative is under it with room to spare. It is the
         // number a plan has left once it has been reached, and the only one — the
         // margin from the plan line belongs to a journey already finished.
         val overGoalKg = (currentKg - plan.targetKg) * direction
-
-        // The day the goal was first met, which is what "held for a fortnight" counts
-        // from. The first crossing and not the latest one: a week of holding is not
-        // restarted by a good morning in the middle of it.
-        val reachedOn = counted.firstOrNull { (it.kg - plan.targetKg) * direction <= 1e-4f }?.date
 
         // §6's amber, and on a reached plan it is the margin over the goal that
         // decides it rather than the margin from a plan line the reader has already
