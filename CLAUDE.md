@@ -651,6 +651,15 @@ wrong.
   opens, because a connection that failed or dropped stays closed until somebody opens it.
   The library's `enableAutoServiceReconnection` is not the shortcut it looks like: with it
   `isReady` is true for a connection that never opened.
+- A purchase that Play has gone a week without listing loses the unlock. That is meant for
+  refunds, and Play never says "refunded": the purchase is just not in its list any more. A
+  list can also lack one that is paid for, while Play rebuilds it or when it uses another
+  account for this app, and somebody locked out by mistake may pay twice. So
+  `Unlock.afterPlay` waits for a second such answer a week after the first with none in
+  between that had it, and `UnlockTest` walks that. What counts as an answer is
+  `BillingManager`'s to say: only a list asked for after Play's server has named the product
+  (`conclusive`). No emulator can buy anything, so no test reaches that half; `noteFromPlay`
+  is where a test says what Play would.
 - `RecoveryTest` runs against a stand-in server on the phone (`SupabaseClient.urlForTests`,
   plain http to 127.0.0.1 in debug only), for the answers the real one cannot be asked for.
 - Whether a phone can read health data in the background is asked of Health

@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [EntryRow::class, PlanRow::class, SettingsRow::class, EntitlementRow::class, TombstoneRow::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -41,12 +41,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v4: since when Google Play has not listed the purchase. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE entitlement ADD COLUMN missingSince INTEGER")
+            }
+        }
+
         /**
          * Every migration, in order, in one place: [get] applies them and
          * MigrationTest replays them against databases the old schemas really
          * wrote. A migration this list forgets is one nothing tests.
          */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(

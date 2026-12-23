@@ -105,7 +105,14 @@ tests drive. It should not be.
       test units as AdMob policy asks. Without the file the release falls back
       to test values and logs a warning.
 - [ ] **Real Play Billing product ID.** Still a placeholder in
-      `app/src/main/res/values/config.xml` (see the README).
+      `app/src/main/res/values/config.xml` (see the README). Settle it before the first
+      sale: with another ID in a later version, every earlier buyer looks refunded.
+- [ ] **Refund one purchase for real.** With a licence tester: buy, then refund and revoke.
+      Open the app online once Google Play has stopped listing the purchase, which starts
+      the week, and again 7 days later: the widgets lock, the banner returns and the paywall
+      says why. A refund that does not revoke leaves the purchase listed, and the unlock with it.
+- [ ] **Try a phone with two Google accounts.** Which of them Google Play lists purchases
+      for is not documented, and the paywall advises somebody who paid with the other one.
 
 ## Known residual behaviour
 

@@ -74,6 +74,8 @@ SCENARIOS = [
      "Delete all data while a restore is on its way down: nothing comes back."),
     ("paywall", "RecoveryTest#thePaywallAsksAgainAndClosesOncePaid",
      "With Play not answering, the paywall's button asks again; once paid for, the paywall closes."),
+    ("refund", "RecoveryTest#aRefundTakesTheUnlockBack",
+     "A purchase missing from Google Play for a week locks the widgets, says why, and comes back when Play lists it again."),
     ("celebration-once", "BackupTest#celebrationDoesNotReplayAfterRestore",
      "Restoring a finished plan onto a new phone does not replay the trophy."),
     ("delete-all-data", "TrackingTest#deleteAllData",
