@@ -1,0 +1,8 @@
+# Everything is developed and built on Linux: LF in the repository and in the
+# working tree, whatever a contributor's git is configured to do.
+* text=auto eol=lf
+
+*.jar  binary
+*.png  binary
+*.ttf  binary
+*.webp binary
