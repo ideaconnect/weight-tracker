@@ -8,6 +8,7 @@ import com.google.android.apps.common.testing.accessibility.framework.integratio
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.data.ads.AdConsent
 
 /**
  * Google's own Accessibility Test Framework, run over the app's screens.
@@ -107,11 +108,17 @@ class AccessibilityChecksTest : E2eTestBase() {
         compose.waitForIdle()
 
         // The card a stopped plan puts where the chart was.
+        google.answer = AdConsent.State(adsAllowed = true, choicesOffered = true)
         resetApp(seed = true, stopped = true)
         launchApp()
         waitFor("Suggested plan")
         tapTab("Plan")
         waitFor("Suggested plan")
+
+        // And the row that only somebody who sees the banner in Europe has.
+        tapTab("Settings")
+        tapInScroll("Ad privacy choices")
+        instrumentation.runOnMainSync { google.reply() }
 
         // Onboarding, which a first-time user cannot avoid.
         resetApp(seed = false)

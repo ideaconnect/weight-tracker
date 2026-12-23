@@ -1,8 +1,13 @@
 package tech.idct.weighttracker.e2e
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
+import android.view.inspector.WindowInspector
+import android.webkit.WebView
 import androidx.compose.ui.test.hasTestTag
+import androidx.core.view.descendants
 import androidx.test.uiautomator.By
 import com.google.android.ump.ConsentDebugSettings
 import com.google.android.ump.ConsentRequestParameters
@@ -80,13 +85,60 @@ class ConsentTest : E2eTestBase() {
         until { bannerNow() }
         assertEquals("the server was asked once", 1, google.updates)
 
+        // The answer can be changed. The form is fetched for it, which may take a moment, and
+        // two taps are not two forms.
         tapTab("Settings")
         tapInScroll("Ad privacy choices")
-        assertEquals(1, google.choicesOpened)
+        until { google.loading }
+        waitFor("Opening…")
         screenshot("consent-row-in-settings")
+        tapInScroll("Ad privacy choices")
+        onMain { google.letGo() }
+        until { google.onScreen != null }
+        assertEquals(3, google.shown)
+        onMain { google.reply() }
+        waitFor("What Google may use for the banner")
+
+        // Nobody is followed to another screen by it.
+        tapInScroll("Ad privacy choices")
+        until { google.loading }
+        tapTab("History")
+        waitUntilGone("Ad privacy choices")
+        onMain { google.letGo() }
+        compose.waitForIdle()
+        assertEquals(3, google.shown)
+
+        // Where it does not come, the app says so and asks the server again.
+        google.slow = false
         google.reachable = false
+        tapTab("Settings")
         tapInScroll("Ad privacy choices")
         waitFor("Your ad choices could not be opened. Try again in a moment.")
+        until { google.updates == 2 }
+        google.reachable = true
+        tapInScroll("Ad privacy choices")
+        until { google.onScreen != null }
+        onMain { google.reply() }
+    }
+
+    @Test
+    fun theQuestionWaitsUntilAnEndingWasRead() {
+        google.answer = europe
+        google.slow = true
+        resetApp(seed = true, missed = true)
+        launchApp()
+        waitFor("Time is up")
+        until { google.updates == 1 }
+        compose.waitForIdle()
+        assertTrue("not even fetched yet", !google.loading)
+        assertEquals(0, google.shown)
+
+        tap("Keep tracking")
+        until { google.loading }
+        onMain { google.letGo() }
+        until { google.onScreen != null }
+        onMain { google.reply() }
+        until { bannerNow() }
     }
 
     @Test
@@ -146,6 +198,23 @@ class ConsentTest : E2eTestBase() {
         assertEquals(2, google.updates)
     }
 
+    /** The web page in Google's form. Only for before the answer: the banner is a web page too. */
+    private fun formPage(): WebView? {
+        var page: WebView? = null
+        onMain {
+            page = WindowInspector.getGlobalWindowViews()
+                .firstNotNullOfOrNull { window ->
+                    (window as? ViewGroup)?.descendants?.filterIsInstance<WebView>()?.firstOrNull()
+                }
+        }
+        return page
+    }
+
+    /** What the ads library reads: a digit for each purpose, 1 where it was agreed to. */
+    private fun purposes(): String? =
+        app.getSharedPreferences("${app.packageName}_preferences", Context.MODE_PRIVATE)
+            .getString("IABTCF_PurposeConsents", null)
+
     /**
      * The real thing: Google's server, its own sample app and a phone that says it is in
      * Europe. It needs a connection, and it is what shows that the stand-in is a fair one.
@@ -181,16 +250,30 @@ class ConsentTest : E2eTestBase() {
             device.pressBack()
             assertNotNull("back does not answer for anybody", device.findObject(refuse))
 
+            // Android takes the page's process away. What Google's library leaves is a window
+            // that nobody can see or close, so the screen is built again and asks again.
+            val page = checkNotNull(formPage()) { "no page in the form" }
+            onMain { page.loadUrl("chrome://kill") }
+            until(45_000) { formPage().let { it != null && it !== page } && device.hasObject(refuse) }
+
             device.findObject(refuse).click()
             until { bannerNow() }
+            until { purposes() != null }
+            assertTrue("refused: ${purposes()}", '1' !in purposes()!!)
             screenshot("consent-refused-banner")
 
+            // Another day: the answer stands, and it can be changed.
+            launchApp()
+            waitForHome()
+            until { bannerNow() }
+            assertNull("asked once", device.findObject(refuse))
             tapTab("Settings")
             tapInScroll("Ad privacy choices")
             until { device.hasObject(refuse) }
             screenshot("consent-google-choices")
             device.findObject(By.desc("Consent")).click()
             until { !device.hasObject(refuse) }
+            until { '1' in purposes().orEmpty() }
         } finally {
             information.reset()
         }

@@ -62,6 +62,8 @@ fun SettingsScreen(
     onWidgets: () -> Unit,
     /** Where the law lets the reader change what they answered about ads; null elsewhere. */
     onAdChoices: (() -> Unit)? = null,
+    /** Google's form takes a moment to arrive. */
+    adChoicesOpening: Boolean = false,
     onDeleteAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -270,7 +272,7 @@ fun SettingsScreen(
                                 color = colors.onSurface,
                             )
                             Text(
-                                "What Google may use for the banner",
+                                if (adChoicesOpening) "Opening…" else "What Google may use for the banner",
                                 style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
                                 color = colors.muted,
                             )

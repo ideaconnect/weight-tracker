@@ -102,7 +102,7 @@ description: >-
           <td>Advertising ID, IP address and device signals</td>
           <td>When the banner on the home screen loads, unless you own the widget unlock</td>
           <td>To show the one banner ad that funds the free app.</td>
-          <td>Your consent, Art. 6(1)(a), where the app asks for it; elsewhere Art. 6(1)(f), our legitimate interest in funding the free app. Google decides how the ad is selected under its own policy, and your controls are in <a href="#ads">section 6</a>. Google is an independent controller for this data; it never passes through our servers.</td>
+          <td>Your consent, Art. 6(1)(a), where the app asks for it and you give it. Otherwise, elsewhere or after a refusal, Art. 6(1)(f), our legitimate interest in funding the free app. Google decides how the ad is selected under its own policy, and your controls are in <a href="#ads">section 6</a>. Google is an independent controller for this data; it never passes through our servers.</td>
           <td>Per Google's own retention.</td>
         </tr>
         <tr>
@@ -177,11 +177,11 @@ description: >-
     <h2 id="ads">6. Advertising</h2>
     <p>The free app shows one banner, 320 by 50 pixels, at the bottom of the home screen. Nowhere else: not over the chart, not on any other screen, never full-screen. It is served by <strong>Google AdMob</strong>.</p>
     <p>When the banner loads, Google's SDK sends Google your IP address, the Android advertising ID and device signals such as the model and language, and Google chooses what to show. Google is an independent controller for that data; how it uses it is described in <a href="https://policies.google.com/technologies/partner-sites" rel="noopener">Google's own policy</a>. The SDK also adds the <code>AD_ID</code> permission and the Android Privacy Sandbox permissions to the app automatically. None of this data passes through our servers, and Health Connect data is never made available to the SDK.</p>
-    <p><strong>You are asked first.</strong> In the European Economic Area, the United Kingdom and Switzerland the app shows Google's consent form on the home screen. Until you have answered it, no ad is requested and the advertising SDK is not started. If you refuse, you may still see a banner: Google is told of your refusal with every request and has to choose the ad accordingly. To learn whether it has to ask, the app contacts Google's consent service each time it starts. That request carries the app's identifier, the phone's model, Android version, language and screen size, any earlier answer and your IP address. It does not carry the advertising ID.</p>
+    <p><strong>You are asked first.</strong> In the European Economic Area, the United Kingdom and Switzerland the app shows Google's consent form on the home screen. Until you have answered it, no ad is requested and the advertising SDK is not started. If you refuse, you may still see a banner. Google is told of your answer with every request, and after a full refusal it serves at most what it calls a <a href="https://support.google.com/admob/answer/10105530" rel="noopener">limited ad</a>, which is not chosen from your personal data. Your IP address is still used to deliver it, and Google may keep a cookie or similar data on the phone, only to detect fraud. To learn whether it has to ask, the app contacts Google's consent service each time it starts. That request carries the app's identifier, the phone's model, Android version, language and screen size, any earlier answer and your IP address. It does not carry the advertising ID.</p>
     <p>The controls you have are:</p>
     <ul>
-      <li><strong>Ad privacy choices</strong> (Settings → Widgets &amp; ads), shown where the law gives you a right to it. It opens the form again, and you can change or withdraw your answer there at any time.</li>
-      <li><strong>The widget unlock</strong>, which removes the banner for as long as you own it. With it, the app requests no ads at all, the advertising SDK has nothing to send and the consent service is not contacted either.</li>
+      <li><strong>Ad privacy choices</strong> (Settings → Widgets &amp; ads), shown where the law gives you a right to it, for as long as the app shows you ads. It opens the form again, and you can change or withdraw your answer there.</li>
+      <li><strong>The widget unlock</strong>, which removes the banner for as long as you own it. Once the app on this phone has confirmed the purchase with Google Play, it requests no ads at all, the advertising SDK has nothing to send and the consent service is not contacted either.</li>
       <li><strong>Android's advertising settings</strong> (Settings → Google → Ads, or Settings → Privacy → Ads, depending on the phone), where you can delete the advertising ID or opt out of ad personalisation for every app on the device.</li>
     </ul>
     <p>You may also object under Art. 21 GDPR through the <a href="{{ '/contact/' | relative_url }}">contact form</a>. In candour: the ad request is made from your phone to Google, so there is no per-user switch on our side to flip; the controls above are the effective ones, and all of them are entirely in your hands.</p>
@@ -204,7 +204,7 @@ description: >-
     <h2 id="deletion">9. Deleting your data</h2>
     <p>There are three buttons, because there are three places data can be, and each button does exactly what it says.</p>
     <ul>
-      <li><strong>Settings → Delete all data</strong> wipes your entries, plan, deleted days and settings from the phone. The widget unlock stays if you bought it. It signs you out first. It does not touch the cloud copy, and it does not touch Health Connect.</li>
+      <li><strong>Settings → Delete all data</strong> wipes your entries, plan, deleted days and settings from the phone. The widget unlock stays if you bought it, and so does your answer about ads. It signs you out first. It does not touch the cloud copy, and it does not touch Health Connect.</li>
       <li><strong>Settings → Account &amp; backup → Manage → Clear backed-up data</strong> deletes the snapshot from our server and keeps the account.</li>
       <li><strong>Settings → Account &amp; backup → Manage → Delete account</strong> deletes the account and its snapshot together: the authentication user, so your email address is gone from our systems, and the backup row. It is immediate and irreversible. There is no deactivated state and no grace period.</li>
     </ul>
@@ -221,7 +221,7 @@ description: >-
       <li><strong>restrict</strong> processing (Art. 18);</li>
       <li><strong>data portability</strong> for the data you gave us (Art. 20). The CSV export and the backup snapshot are both machine-readable;</li>
       <li><strong>object</strong> to processing based on legitimate interest (Art. 21);</li>
-      <li><strong>withdraw consent</strong> at any time where consent is the basis: for the backup, switch it off and clear the copy. Withdrawal does not affect the lawfulness of what happened before it.</li>
+      <li><strong>withdraw consent</strong> at any time where consent is the basis: for the backup, switch it off and clear the copy; for ads, use Ad privacy choices, described in <a href="#ads">section 6</a>. Withdrawal does not affect the lawfulness of what happened before it.</li>
     </ul>
     <p>Exercise any of them through the <a href="{{ '/contact/' | relative_url }}">contact form</a>. We answer within one month, as Art. 12(3) requires.</p>
 

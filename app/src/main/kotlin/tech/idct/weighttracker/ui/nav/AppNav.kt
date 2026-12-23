@@ -304,7 +304,7 @@ fun WeightTrackerApp(
         // somebody who would see the banner. Anybody else is not mentioned to Google at all,
         // and whether they own the unlock is Play's to say first: a new phone does not know.
         val bannerDue = !state.loading && state.settings.onboardingComplete && state.hasEntries &&
-            !state.unlocked && billingState.owned == false
+            state.unlock.bannerDue(billingState.owned)
         LifecycleResumeEffect(bannerDue, activity) {
             if (bannerDue && activity != null) viewModel.adConsent.refresh(activity)
             onPauseOrDispose { }
@@ -516,6 +516,9 @@ fun WeightTrackerApp(
                         }
 
                         composable(Routes.SETTINGS) {
+                            // Gone with the screen, and what it was fetching with it.
+                            val onThisScreen = rememberCoroutineScope()
+                            var choicesOpening by remember { mutableStateOf(false) }
                             SettingsScreen(
                                 state = state,
                                 health = healthState,
@@ -533,13 +536,21 @@ fun WeightTrackerApp(
                                 onWidgets = { navController.navigateSingle(Routes.WIDGETS) },
                                 backupPaused = viewModel.backupConflict != null,
                                 onAdChoices = {
-                                    activity?.let {
-                                        viewModel.adConsent.openChoices(it) {
+                                    if (activity != null && !choicesOpening) onThisScreen.launch {
+                                        choicesOpening = true
+                                        val opened = viewModel.adConsent.openChoices(activity) {
+                                            viewModel.overlay == Overlay.None &&
+                                                navController.currentDestination?.route == Routes.SETTINGS &&
+                                                activity.lifecycle.currentState == Lifecycle.State.RESUMED
+                                        }
+                                        choicesOpening = false
+                                        if (!opened) {
                                             viewModel.showToast("Your ad choices could not be opened. Try again in a moment.")
                                         }
                                     }
                                     Unit
                                 }.takeIf { bannerDue && consent.choicesOffered },
+                                adChoicesOpening = choicesOpening,
                                 onDeleteAll = { viewModel.openOverlay(Overlay.ConfirmDeleteAll) },
                             )
                         }

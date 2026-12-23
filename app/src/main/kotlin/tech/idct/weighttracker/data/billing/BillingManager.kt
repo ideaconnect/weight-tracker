@@ -27,6 +27,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import tech.idct.weighttracker.R
 import tech.idct.weighttracker.data.repo.WeightRepository
+import tech.idct.weighttracker.domain.Unlock
 import tech.idct.weighttracker.widget.WidgetUpdater
 import kotlin.coroutines.resume
 
@@ -76,8 +77,7 @@ class BillingManager(
         val pending: Boolean = false,
         /**
          * Whether Play holds the purchase, as far as this run of the app has been told. Null
-         * until it has answered, or could not be asked: on a new phone an owner looks like
-         * anybody else until then, and must not be shown an ad.
+         * until it has answered, or could not be asked. See [Unlock.ownedAfterList].
          */
         val owned: Boolean? = null,
     ) {
@@ -185,6 +185,8 @@ class BillingManager(
                 state.copy(
                     price = details?.oneTimePurchaseOfferDetails?.formattedPrice,
                     unreachable = details == null,
+                    // Not on sale, so no list that could settle it is asked for below.
+                    owned = if (details == null) state.owned ?: false else state.owned,
                     message = when {
                         details == null -> NOT_ON_SALE
                         state.unreachable -> null
@@ -210,7 +212,7 @@ class BillingManager(
         ) { result, purchases ->
             val answered = result.responseCode == BillingClient.BillingResponseCode.OK
             val paid = answered && take(purchases, conclusive)
-            _state.update { it.copy(owned = if (answered) paid else it.owned ?: false) }
+            _state.update { it.copy(owned = Unlock.ownedAfterList(it.owned, paid, conclusive, answered)) }
             then(answered && purchases.any { productId in it.products })
         }
     }

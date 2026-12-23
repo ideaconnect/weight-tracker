@@ -112,6 +112,10 @@ tests drive. It should not be.
       serves at most limited ads in the EEA, the UK and Switzerland. The form has to load
       within ten seconds, and a long list of ad partners is what slows it down. A message for
       the US states is optional; the app opens it from Settings if there is one.
+- [ ] **Decide on "Programmatic limited ads" in AdMob** (Settings → Account information).
+      It is on by default. It lets Google serve ads after a refusal, and for that it keeps
+      data on the phone to detect fraud, without consent. The privacy policy says so. If it
+      is turned off, take that half sentence out of section 6.
 - [ ] **Real Play Billing product ID.** Still a placeholder in
       `app/src/main/res/values/config.xml` (see the README). Settle it before the first
       sale: with another ID in a later version, every earlier buyer looks refunded.

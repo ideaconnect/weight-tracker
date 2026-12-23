@@ -2,11 +2,20 @@ package tech.idct.weighttracker.data.ads
 
 import android.app.Activity
 import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.webkit.WebView
+import androidx.core.view.descendants
 import com.google.android.ump.ConsentForm
 import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentInformation.PrivacyOptionsRequirementStatus
 import com.google.android.ump.ConsentRequestParameters
+import com.google.android.ump.FormError
 import com.google.android.ump.UserMessagingPlatform
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,18 +50,15 @@ class AdConsent(
     interface Platform {
         fun read(): State
 
-        /** Asks the server what holds for this reader; [done] once it answered or could not. */
-        fun update(activity: Activity, done: () -> Unit)
+        /** Asks the server what holds for this reader, and says whether it was heard. */
+        fun update(activity: Activity, done: (heard: Boolean) -> Unit)
 
-        /** Fetches the question; null where that failed. */
-        fun load(done: (Question?) -> Unit)
-
-        /** Opens the answer given before; false where that failed. */
-        fun openChoices(activity: Activity, done: (Boolean) -> Unit)
+        /** Fetches the form, for a first answer or for another one; null where that failed. */
+        fun load(done: (Form?) -> Unit)
     }
 
     /** Good for being shown once. */
-    fun interface Question {
+    fun interface Form {
         fun show(activity: Activity, gone: () -> Unit)
     }
 
@@ -61,59 +67,73 @@ class AdConsent(
 
     private var updating = false
     private var settled = false
+    private var loading = false
     private var shownOn: WeakReference<Activity>? = null
 
     /**
-     * On every return to the app, and it reaches the server once per run: again only after
-     * a failure that leaves nothing to go by, a first start without a connection for one.
+     * On every return to the app, and until the server has been heard: once per run, unless
+     * the first start had no connection.
      */
     fun refresh(activity: Activity) {
+        // Before Android 10 nothing tells a form that waits from one whose page has died, see
+        // [Ump.rebuildIfPageDies]. Built again, the screen puts up a fresh one.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && shownOn?.get() === activity) {
+            return activity.recreate()
+        }
         if (updating || settled) return
         updating = true
-        platform.update(activity) {
+        platform.update(activity) { heard ->
             updating = false
+            settled = heard
             read()
-            settled = state.value.adsAllowed || state.value.questionWaiting
         }
         // Whoever answered in an earlier run does not wait for the server.
         read()
     }
 
-    /**
-     * Puts the question, for as long as the caller stays: Google's own call for this shows
-     * the form whenever it is ready, up to ten seconds later, over whatever is open by then.
-     * Cancelled while loading, the form is dropped. It is never kept for later either: the
-     * page in it can die unnoticed, and leaves an empty window that Back does not close.
-     */
+    /** Puts the question to somebody who has not answered yet. */
     suspend fun ask(activity: Activity, stillQuiet: () -> Boolean) {
-        // Still up, after a trip to another app.
-        if (shownOn?.get() === activity) return
-        val question = suspendCancellableCoroutine { waiting -> platform.load { waiting.resume(it) } }
-        if (question == null || !stillQuiet()) return
+        open(activity, stillQuiet)
+    }
+
+    /** From the row in Settings. False where the form could not be fetched. */
+    suspend fun openChoices(activity: Activity, stillThere: () -> Boolean): Boolean {
+        if (open(activity, stillThere)) return true
+        // What the form is made of comes with the server's answer, so ask for that again.
+        settled = false
+        refresh(activity)
+        return false
+    }
+
+    /**
+     * Fetches the form and shows it, for as long as the caller stays and it is [wanted].
+     * Google's own calls do neither: the one for the question shows it whenever it is ready,
+     * up to ten seconds later, over whatever is open by then, and the one for the choices
+     * shows a form it fetched when the app started. The page in that one can have died
+     * unnoticed, and it is then an empty window that Back does not close.
+     */
+    private suspend fun open(activity: Activity, wanted: () -> Boolean): Boolean {
+        // On its way after a first tap, or still up after a trip to another app.
+        if (loading || shownOn?.get() === activity) return true
+        loading = true
+        val form: Form? = try {
+            suspendCancellableCoroutine { waiting -> platform.load { waiting.resume(it) } }
+        } finally {
+            loading = false
+        }
+        if (form == null) return false
+        if (!wanted()) return true
         shownOn = WeakReference(activity)
-        runCatching {
-            // A form that dies with its activity ends here too, and the question still waits.
-            question.show(activity) {
+        return runCatching {
+            // A form that goes with its activity ends here too, and the question still waits.
+            form.show(activity) {
                 shownOn = null
                 read()
             }
         }.onFailure {
-            Log.w(TAG, "The question would not show", it)
+            Log.w(TAG, "The form would not show", it)
             shownOn = null
-        }
-    }
-
-    /** From the row in Settings. [failed] where the form did not open. */
-    fun openChoices(activity: Activity, failed: () -> Unit) {
-        platform.openChoices(activity) { opened ->
-            read()
-            if (!opened) {
-                failed()
-                // The form is only fetched again along with everything else.
-                settled = false
-                refresh(activity)
-            }
-        }
+        }.isSuccess
     }
 
     private fun read() {
@@ -134,19 +154,20 @@ class AdConsent(
     ) : Platform {
 
         private val info: ConsentInformation get() = UserMessagingPlatform.getConsentInformation(context)
-        private var answered = false
+        private var heard = false
 
         /**
          * `canRequestAds` is the only judge of whether an ad may be asked for, whatever the
          * update came back with: without a message set up in AdMob it fails and ads are allowed.
-         * That "allowed" is kept on the phone, though, and before the server has spoken it
-         * would let one ad out ahead of a message published since.
+         * That "allowed" is kept on the phone, though, and until the server has spoken in
+         * this run only an answer the reader gave counts: "nothing to ask" may have been said
+         * in another country, or before there was a message.
          */
         override fun read(): State {
             val status = info.consentStatus
             return State(
                 adsAllowed = info.canRequestAds() &&
-                    (answered || status != ConsentInformation.ConsentStatus.UNKNOWN),
+                    (heard || status == ConsentInformation.ConsentStatus.OBTAINED),
                 questionWaiting = status == ConsentInformation.ConsentStatus.REQUIRED &&
                     info.isConsentFormAvailable,
                 choicesOffered =
@@ -154,26 +175,28 @@ class AdConsent(
             )
         }
 
-        override fun update(activity: Activity, done: () -> Unit) {
+        override fun update(activity: Activity, done: (heard: Boolean) -> Unit) {
             info.requestConsentInfoUpdate(
                 activity,
                 parameters,
                 {
-                    answered = true
-                    done()
+                    heard = true
+                    done(true)
                 },
                 { error ->
                     Log.w(TAG, "Update answered ${error.errorCode}: ${error.message}")
-                    answered = true
-                    done()
+                    // The one failure that is an answer: there is no message in AdMob.
+                    val answer = error.errorCode == FormError.ErrorCode.INVALID_OPERATION
+                    heard = heard || answer
+                    done(answer)
                 },
             )
         }
 
-        override fun load(done: (Question?) -> Unit) {
+        override fun load(done: (Form?) -> Unit) {
             UserMessagingPlatform.loadConsentForm(
                 context,
-                { form -> done(form.asQuestion()) },
+                { form -> done(form.asForm()) },
                 { error ->
                     Log.w(TAG, "Loading answered ${error.errorCode}: ${error.message}")
                     done(null)
@@ -181,18 +204,43 @@ class AdConsent(
             )
         }
 
-        private fun ConsentForm.asQuestion() = Question { activity, gone ->
+        private fun ConsentForm.asForm() = Form { activity, gone ->
+            var open = true
+            val before = windows()
             show(activity) { error ->
+                open = false
                 if (error != null) Log.w(TAG, "The form ended with ${error.errorCode}: ${error.message}")
                 gone()
             }
+            val page = (windows() - before.toSet()).firstNotNullOfOrNull { window ->
+                (window as? ViewGroup)?.descendants?.firstOrNull { it is WebView }
+            }
+            if (page != null) rebuildIfPageDies(activity, page) { open }
         }
 
-        override fun openChoices(activity: Activity, done: (Boolean) -> Unit) {
-            UserMessagingPlatform.showPrivacyOptionsForm(activity) { error ->
-                if (error != null) Log.w(TAG, "The choices answered ${error.errorCode}: ${error.message}")
-                done(error == null)
-            }
+        /**
+         * The form is a web page, and Android takes the process behind a page away when
+         * memory is short, most likely while the reader is in another app. Google's library
+         * then removes the page and leaves its window: invisible, over everything, and deaf
+         * to Back. That window only goes with the activity.
+         */
+        private fun rebuildIfPageDies(activity: Activity, page: View, open: () -> Boolean) {
+            page.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) = Unit
+
+                override fun onViewDetachedFromWindow(view: View) {
+                    // A form that was answered goes the same way, and says so a moment later.
+                    Handler(Looper.getMainLooper()).post {
+                        if (open() && !activity.isFinishing && !activity.isDestroyed) {
+                            Log.w(TAG, "The page of the form died")
+                            activity.recreate()
+                        }
+                    }
+                }
+            })
         }
+
+        private fun windows(): List<View> =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WindowInspector.getGlobalWindowViews() else emptyList()
     }
 }

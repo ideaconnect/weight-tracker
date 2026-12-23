@@ -988,8 +988,8 @@ Five things asked for after living with the app on a phone.
 
 - **Nobody sees an ad before they were asked.** In Europe the app shows Google's consent
   form on Home before the first banner, never over a sheet or an ending, and "Ad privacy
-  choices" in Settings changes the answer. People who own the unlock are not asked, and
-  Google is not told about them.
+  choices" in Settings changes the answer. Once Google Play has
+  confirmed the unlock, nobody is asked and Google's consent service is not contacted.
 
 ### Known gaps
 

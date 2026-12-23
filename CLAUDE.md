@@ -449,8 +449,14 @@ wrong.
   only the stored unlock: on a new phone an owner looks like anybody else until Play has
   spoken. Google's `loadAndShowConsentFormIfRequired` is the documented call and the wrong
   one here, because it shows the form whenever it is ready, over whatever is open by then.
+  Its call for the choices in Settings shows a form it fetched at the start, and the page in
+  that one can have died since: an invisible window that Back does not close. `AdConsent.open`
+  fetches a fresh one for both, and `Ump` builds the screen again when a page dies while it is
+  up. `ads-google-form` kills a real one.
   `canRequestAds()` alone decides whether an ad may be asked for: with no message published
-  in AdMob the update *fails* and the answer is still yes. UMP 4.0.0 is declared by hand,
+  in AdMob the update *fails* (code 3) and the answer is still yes. Until the server was heard
+  in this run only an answer the reader gave counts, because "nothing to ask" may have been
+  said in another country. UMP 4.0.0 is declared by hand,
   because the 3.2.0 that the ads library brings takes the app down with its WebView. The
   scenarios run with `StandInConsent`, since a machine in Europe would meet the real form.
 - The banner asks for 320x50, as §10 has it, and which picture comes back is Google's

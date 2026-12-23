@@ -27,8 +27,6 @@ class StandInConsent : AdConsent.Platform {
         private set
     @Volatile var shown = 0
         private set
-    @Volatile var choicesOpened = 0
-        private set
     @Volatile var onScreen: AlertDialog? = null
         private set
 
@@ -40,16 +38,16 @@ class StandInConsent : AdConsent.Platform {
 
     override fun read(): AdConsent.State = told
 
-    override fun update(activity: Activity, done: () -> Unit) {
+    override fun update(activity: Activity, done: (heard: Boolean) -> Unit) {
         updates++
         activity.window.decorView.post {
             if (reachable) told = answer
-            done()
+            done(reachable)
         }
     }
 
-    override fun load(done: (AdConsent.Question?) -> Unit) {
-        val finish = { done(AdConsent.Question(::show)) }
+    override fun load(done: (AdConsent.Form?) -> Unit) {
+        val finish = { done(if (reachable) AdConsent.Form(::show) else null) }
         if (slow) held = finish else finish()
     }
 
@@ -85,10 +83,5 @@ class StandInConsent : AdConsent.Platform {
         onScreen?.dismiss()
         onScreen = null
         gone?.also { gone = null }?.invoke()
-    }
-
-    override fun openChoices(activity: Activity, done: (Boolean) -> Unit) {
-        choicesOpened++
-        done(reachable)
     }
 }
