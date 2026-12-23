@@ -1,5 +1,6 @@
 package tech.idct.weighttracker.data.ads
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.os.Build
@@ -67,7 +68,6 @@ class AdConsent(
 
     private var updating = false
     private var settled = false
-    private var loading = false
     private var shownOn: WeakReference<Activity>? = null
 
     /**
@@ -75,11 +75,6 @@ class AdConsent(
      * the first start had no connection.
      */
     fun refresh(activity: Activity) {
-        // Before Android 10 nothing tells a form that waits from one whose page has died, see
-        // [Ump.rebuildIfPageDies]. Built again, the screen puts up a fresh one.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && shownOn?.get() === activity) {
-            return activity.recreate()
-        }
         if (updating || settled) return
         updating = true
         platform.update(activity) { heard ->
@@ -113,16 +108,12 @@ class AdConsent(
      * unnoticed, and it is then an empty window that Back does not close.
      */
     private suspend fun open(activity: Activity, wanted: () -> Boolean): Boolean {
-        // On its way after a first tap, or still up after a trip to another app.
-        if (loading || shownOn?.get() === activity) return true
-        loading = true
-        val form: Form? = try {
-            suspendCancellableCoroutine { waiting -> platform.load { waiting.resume(it) } }
-        } finally {
-            loading = false
-        }
-        if (form == null) return false
-        if (!wanted()) return true
+        // Still up, after a trip to another app.
+        if (shownOn?.get() === activity) return true
+        val form: Form = suspendCancellableCoroutine { waiting -> platform.load { waiting.resume(it) } }
+            ?: return false
+        // Another one may have come first: a tap in Settings, and then Home asks as well.
+        if (!wanted() || shownOn?.get() === activity) return true
         shownOn = WeakReference(activity)
         return runCatching {
             // A form that goes with its activity ends here too, and the question still waits.
@@ -145,6 +136,16 @@ class AdConsent(
 
         /** The scenarios say what Google would, because the real answer depends on the country. */
         internal var platformForTests: Platform? = null
+
+        /**
+         * Whether an ad may be asked for. [canRequestAds] is the only judge, whatever the update
+         * came back with: without a message set up in AdMob it fails and ads are allowed. That
+         * "allowed" is kept on the phone, though, and until the server was [heard] in this run
+         * only an answer the reader gave counts: "nothing to ask" may have been said in another
+         * country, or before there was a message.
+         */
+        internal fun adsAllowed(canRequestAds: Boolean, heard: Boolean, status: Int): Boolean =
+            canRequestAds && (heard || status == ConsentInformation.ConsentStatus.OBTAINED)
     }
 
     /** The real one. What it answers is described where Google documents `ConsentInformation`. */
@@ -156,18 +157,10 @@ class AdConsent(
         private val info: ConsentInformation get() = UserMessagingPlatform.getConsentInformation(context)
         private var heard = false
 
-        /**
-         * `canRequestAds` is the only judge of whether an ad may be asked for, whatever the
-         * update came back with: without a message set up in AdMob it fails and ads are allowed.
-         * That "allowed" is kept on the phone, though, and until the server has spoken in
-         * this run only an answer the reader gave counts: "nothing to ask" may have been said
-         * in another country, or before there was a message.
-         */
         override fun read(): State {
             val status = info.consentStatus
             return State(
-                adsAllowed = info.canRequestAds() &&
-                    (heard || status == ConsentInformation.ConsentStatus.OBTAINED),
+                adsAllowed = adsAllowed(info.canRequestAds(), heard, status),
                 questionWaiting = status == ConsentInformation.ConsentStatus.REQUIRED &&
                     info.isConsentFormAvailable,
                 choicesOffered =
@@ -204,6 +197,12 @@ class AdConsent(
             )
         }
 
+        /** The page of a form on screen, looked for in the windows that are not in [before]. */
+        internal fun formPage(before: List<View> = emptyList()): WebView? =
+            (windows() - before.toSet()).firstNotNullOfOrNull { window ->
+                (window as? ViewGroup)?.descendants?.filterIsInstance<WebView>()?.firstOrNull()
+            }
+
         private fun ConsentForm.asForm() = Form { activity, gone ->
             var open = true
             val before = windows()
@@ -212,10 +211,7 @@ class AdConsent(
                 if (error != null) Log.w(TAG, "The form ended with ${error.errorCode}: ${error.message}")
                 gone()
             }
-            val page = (windows() - before.toSet()).firstNotNullOfOrNull { window ->
-                (window as? ViewGroup)?.descendants?.firstOrNull { it is WebView }
-            }
-            if (page != null) rebuildIfPageDies(activity, page) { open }
+            formPage(before)?.let { page -> rebuildIfPageDies(activity, page) { open } }
         }
 
         /**
@@ -240,7 +236,15 @@ class AdConsent(
             })
         }
 
-        private fun windows(): List<View> =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WindowInspector.getGlobalWindowViews() else emptyList()
+        @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
+        private fun windows(): List<View> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return WindowInspector.getGlobalWindowViews()
+            // The same list, which Android 8 and 9 have under a name that is not public.
+            return runCatching {
+                val manager = Class.forName("android.view.WindowManagerGlobal")
+                val views = manager.getDeclaredField("mViews").apply { isAccessible = true }
+                (views.get(manager.getMethod("getInstance").invoke(null)) as List<*>).filterIsInstance<View>()
+            }.onFailure { Log.w(TAG, "The windows are not to be seen", it) }.getOrDefault(emptyList())
+        }
     }
 }

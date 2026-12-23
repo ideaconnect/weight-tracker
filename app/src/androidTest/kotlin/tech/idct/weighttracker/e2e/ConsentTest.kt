@@ -2,12 +2,9 @@ package tech.idct.weighttracker.e2e
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
-import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
-import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.compose.ui.test.hasTestTag
-import androidx.core.view.descendants
 import androidx.test.uiautomator.By
 import com.google.android.ump.ConsentDebugSettings
 import com.google.android.ump.ConsentRequestParameters
@@ -52,6 +49,14 @@ class ConsentTest : E2eTestBase() {
         until { google.loading }
         assertTrue("no ad before the answer", !bannerShown())
 
+        // Settings has the row already. Whoever taps it and turns back is asked on Home.
+        tapTab("Settings")
+        tapInScroll("Ad privacy choices")
+        until { google.loading }
+        val loads = google.loads
+        tapTab("Home")
+        until { google.loads > loads }
+
         // The form is ready while the keypad is up: it has to wait, and is fetched again.
         tapByDescription("Log weight")
         waitFor("Save")
@@ -91,13 +96,15 @@ class ConsentTest : E2eTestBase() {
         tapInScroll("Ad privacy choices")
         until { google.loading }
         waitFor("Opening…")
-        screenshot("consent-row-in-settings")
+        val fetched = google.loads
         tapInScroll("Ad privacy choices")
+        assertEquals("the second tap fetches nothing", fetched, google.loads)
         onMain { google.letGo() }
         until { google.onScreen != null }
         assertEquals(3, google.shown)
         onMain { google.reply() }
         waitFor("What Google may use for the banner")
+        screenshot("consent-row-in-settings")
 
         // Nobody is followed to another screen by it.
         tapInScroll("Ad privacy choices")
@@ -166,6 +173,10 @@ class ConsentTest : E2eTestBase() {
 
         // Bought again before answering: whatever the form is told, no ad follows.
         runBlocking { repo.noteFromPlay(owned = true, now = now) }
+        tapTab("Settings")
+        waitFor("Widgets unlocked")
+        tapTab("Home")
+        waitForHome()
         onMain { google.reply() }
         compose.waitForIdle()
         assertTrue(!bannerShown())
@@ -198,15 +209,19 @@ class ConsentTest : E2eTestBase() {
         assertEquals(2, google.updates)
     }
 
-    /** The web page in Google's form. Only for before the answer: the banner is a web page too. */
-    private fun formPage(): WebView? {
-        var page: WebView? = null
-        onMain {
-            page = WindowInspector.getGlobalWindowViews()
-                .firstNotNullOfOrNull { window ->
-                    (window as? ViewGroup)?.descendants?.filterIsInstance<WebView>()?.firstOrNull()
-                }
+    /** Google gives a page ten seconds to load. A slow machine gets another go at it. */
+    private fun waitForForm(there: () -> Boolean) {
+        repeat(2) {
+            runCatching { until(20_000, there) }.onSuccess { return }
+            rebuildScreen()
         }
+        until(20_000, there)
+    }
+
+    /** The web page in Google's form. Only for before the answer: the banner is a web page too. */
+    private fun formPage(google: AdConsent.Ump): WebView? {
+        var page: WebView? = null
+        onMain { page = google.formPage() }
         return page
     }
 
@@ -232,7 +247,8 @@ class ConsentTest : E2eTestBase() {
         val refuse = By.desc("Do not consent")
         val information = UserMessagingPlatform.getConsentInformation(app)
         information.reset()
-        AdConsent.platformForTests = AdConsent.Ump(app, sample)
+        val google = AdConsent.Ump(app, sample)
+        AdConsent.platformForTests = google
         // The form is a web page, and a page keeps its buttons to itself until somebody asks
         // for more than the views around it.
         instrumentation.uiAutomation.serviceInfo = instrumentation.uiAutomation.serviceInfo.apply {
@@ -244,7 +260,7 @@ class ConsentTest : E2eTestBase() {
             resetApp(seed = true)
             launchApp()
             waitForHome()
-            until(45_000) { device.hasObject(refuse) }
+            waitForForm { device.hasObject(refuse) }
             assertTrue("no ad before the answer", !bannerShown())
             screenshot("consent-google-form")
             device.pressBack()
@@ -252,9 +268,9 @@ class ConsentTest : E2eTestBase() {
 
             // Android takes the page's process away. What Google's library leaves is a window
             // that nobody can see or close, so the screen is built again and asks again.
-            val page = checkNotNull(formPage()) { "no page in the form" }
+            val page = checkNotNull(formPage(google)) { "no page in the form" }
             onMain { page.loadUrl("chrome://kill") }
-            until(45_000) { formPage().let { it != null && it !== page } && device.hasObject(refuse) }
+            waitForForm { formPage(google).let { it != null && it !== page } && device.hasObject(refuse) }
 
             device.findObject(refuse).click()
             until { bannerNow() }

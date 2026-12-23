@@ -25,6 +25,8 @@ class StandInConsent : AdConsent.Platform {
 
     @Volatile var updates = 0
         private set
+    @Volatile var loads = 0
+        private set
     @Volatile var shown = 0
         private set
     @Volatile var onScreen: AlertDialog? = null
@@ -47,6 +49,7 @@ class StandInConsent : AdConsent.Platform {
     }
 
     override fun load(done: (AdConsent.Form?) -> Unit) {
+        loads++
         val finish = { done(if (reachable) AdConsent.Form(::show) else null) }
         if (slow) held = finish else finish()
     }

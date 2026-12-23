@@ -78,7 +78,7 @@ fun OnboardingScreen(
             Box(Modifier.width(52.dp).height(2.dp).background(colors.onTrack))
             Text(
                 "Log your weight, set a goal, and watch the line come down. Works fully " +
-                    "offline — everything stays on this phone.",
+                    "offline — your weights stay on this phone.",
                 style = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
                 color = colors.muted,
                 modifier = Modifier.width(300.dp),
