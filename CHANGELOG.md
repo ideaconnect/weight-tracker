@@ -949,6 +949,11 @@ Five things asked for after living with the app on a phone.
   against the week before. Somebody losing steadily at the section 5 pace was told
   the week had gone the wrong way on 29 mornings in a hundred; now on 7.
 
+- **"Logged 79.2 kg" stays what it says.** The confirmation after logging from the
+  reminder turned back into a card asking to be snoozed at the next hourly refresh,
+  and after midnight into the new day's prompt. It stays now until it is swiped away
+  or the next morning's reminder takes its place, and goes if the entry is deleted.
+
 ### Known gaps
 
 

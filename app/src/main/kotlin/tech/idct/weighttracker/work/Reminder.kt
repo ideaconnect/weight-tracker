@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.work
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -54,6 +56,9 @@ object Reminder {
     const val CHANNEL_ID = "daily_reminder"
     const val NOTIFICATION_ID = 4201
     const val KEY_WEIGHT_INPUT = "weight_input"
+
+    /** On a confirmation: the day it confirms, as an epoch day. */
+    private const val EXTRA_CONFIRMS = "confirms_day"
 
     const val ACTION_SHOW = "tech.idct.weighttracker.SHOW_REMINDER"
     const val ACTION_SHOW_SNOOZED = "tech.idct.weighttracker.SHOW_SNOOZED_REMINDER"
@@ -138,10 +143,13 @@ object Reminder {
         return alarms.canScheduleExactAlarms()
     }
 
-    /** Whether the reminder is in the shade right now. */
-    fun isShowing(context: Context): Boolean = runCatching {
-        NotificationManagerCompat.from(context).activeNotifications.any { it.id == NOTIFICATION_ID }
-    }.getOrDefault(false)
+    /** What is in the shade right now: the reminder, or the confirmation that took its place. */
+    private fun showing(context: Context): Notification? = runCatching {
+        NotificationManagerCompat.from(context).activeNotifications
+            .firstOrNull { it.id == NOTIFICATION_ID }?.notification
+    }.getOrNull()
+
+    fun isShowing(context: Context): Boolean = showing(context) != null
 
     fun dismiss(context: Context) {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
@@ -151,9 +159,20 @@ object Reminder {
      * Rebuild a reminder that is already showing, so a settings change — the unit,
      * the quick-log switch — or a background sync is reflected in the shade rather
      * than tomorrow.
+     *
+     * A confirmation is not a reminder, though it stands in its place. It says what was
+     * logged and stays while that is so: rebuilt, it turned into a card asking to be
+     * snoozed within the hour, and after midnight into a prompt for the new day.
      */
     suspend fun refreshIfShowing(context: Context) {
-        if (isShowing(context)) post(context)
+        val card = showing(context) ?: return
+        if (!card.extras.containsKey(EXTRA_CONFIRMS)) return post(context)
+        val day = LocalDate.ofEpochDay(card.extras.getLong(EXTRA_CONFIRMS))
+        when {
+            Format.loggedByHandToday(WeightRepository.get(context).entries(), day) -> Unit
+            day == LocalDate.now() -> post(context)
+            else -> dismiss(context)
+        }
     }
 
     // ---- intents ---------------------------------------------------------------
@@ -313,7 +332,7 @@ object Reminder {
         val today = LocalDate.now()
         val body = Format.reminderBody(entries, plan, settings.unit, today)
         val text = listOfNotNull(note, body).joinToString(" ")
-        val lastKnown = entries.lastOrNull()?.kg
+        val lastKnown = entries.lastOrNull { !it.date.isAfter(today) }?.kg
         // Only the user's own entry closes the day. A record sync filled in is
         // Health Connect's word — the body attributes it as such, and the field
         // stays so the real number can go in over it.
@@ -377,6 +396,7 @@ object Reminder {
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(openIntent(context, RC_OPEN_HOME, MainActivity.ROUTE_HOME))
+            .addExtras(Bundle().apply { putLong(EXTRA_CONFIRMS, date.toEpochDay()) })
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
         }.onFailure { Log.w(TAG, "Could not post the confirmation", it) }
