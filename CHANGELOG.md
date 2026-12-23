@@ -902,10 +902,12 @@ Five things asked for after living with the app on a phone.
 
 - **Figures no longer contradict the plan.** A plan that is over projects no finish. An
   edit that would end a plan on the spot starts a new one today instead, and says so. A
-  second weigh-in on the first morning cannot turn a plan to lose into a plan to gain.
-  The weight at the top of Home is never one dated in the future, a week without change
+  second weigh-in on the first morning cannot turn a plan to lose into a plan to gain, and
+  a new plan that today's weight turns round says so before it starts.
+  The weight at the top of Home is never one dated in the future, nothing gained or lost
   reads "0.0" rather than "−0.0", and "Most likely impossible" is amber on every widget.
-  A new plan after a missed one opens on a date worked out from what is left.
+  A new plan after a missed one opens on a date worked out from what is left, and how short
+  the old one ended no longer changes with what is weighed afterwards.
 
 - **Pounds are kept as they are typed.** Every weight was rounded to 0.1 kg, so more than
   half of those typed in pounds came back changed and the 0.1 steppers did nothing. The
@@ -968,7 +970,8 @@ Five things asked for after living with the app on a phone.
   one whose answer got lost on the way is no longer taken for another device's.
 
 - **Deleting everything stays deleted.** A server or Health Connect still answering at that
-  moment could sign the account back in, or let the emptied phone replace the backup.
+  moment could sign the account back in, let the emptied phone replace the backup, or fill
+  the phone again.
 
 - **"Review permissions" opens Health Connect.** It asked for the permissions already
   granted, which shows nothing. With the connection off, the Background sync row says so.

@@ -122,6 +122,36 @@ class TrackingTest : E2eTestBase() {
     }
 
     /**
+     * Weighed on the other side of the goal, the plan runs the other way. It says so once and
+     * starts on the second tap: refused, somebody back over an old goal had no way on.
+     */
+    @Test
+    fun aPlanThatTurnsRoundAsksOnce() {
+        resetApp(seed = false)
+        runBlocking {
+            repo.saveManualEntry(LocalDate.now().minusDays(30), 80f)
+        }
+        launchApp()
+        tapTab("Plan")
+        tap("Set a goal")
+        waitFor("Target weight")
+        tapInScroll("Start this plan") // from 80.0, the goal opens at 75.0
+        waitFor("What do you weigh today?")
+        repeat(6) { tap("−1.0") }
+        tap("Start from 74.0 kg")
+        waitFor("From 74.0 kg this is a plan to gain 1.0 kg. Tap again to start it.")
+        assertEquals("not started yet", null, runBlocking { repo.plan() })
+        screenshot("a-plan-to-gain-now")
+        tap("Start from 74.0 kg")
+        waitFor("Left to go")
+        runBlocking {
+            assertEquals(74.0f, repo.plan()!!.startKg, 0.001f)
+            assertEquals(75.0f, repo.plan()!!.targetKg, 0.001f)
+        }
+        screenshot("started-on-the-second-tap")
+    }
+
+    /**
      * The same gate over a weight Health Connect supplied: it is offered for
      * confirmation, never taken, because a synced record may be this morning's
      * scale reading or another app echoing a figure from weeks ago.

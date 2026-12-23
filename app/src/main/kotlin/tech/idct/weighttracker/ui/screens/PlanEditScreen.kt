@@ -125,7 +125,7 @@ fun PlanEditScreen(
     // The plan as this edit would leave it, unless that plan would be over already: then
     // the same figures start a new one from today. See PlanMath.overOnceSaved.
     val edited = plan?.edited(targetKg, mode, targetDate, ratePerWeek)
-        ?.takeIf { !PlanMath.overOnceSaved(it, state.entries, today) }
+        ?.takeIf { !PlanMath.overOnceSaved(it, plan, state.entries, today) }
     // Where the plan line begins: pinned for an existing plan, today for a new one, whose
     // weight is provisional here and confirmed by the start dialog before it is saved.
     val startKg = edited?.startKg ?: currentKg

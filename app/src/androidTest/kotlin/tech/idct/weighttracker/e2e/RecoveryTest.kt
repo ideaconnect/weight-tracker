@@ -137,27 +137,53 @@ class RecoveryTest : E2eTestBase() {
      */
     @Test
     fun deletingEverythingIsNotUndoneByALateAnswer() {
-        for (late in listOf("grant_type=refresh_token", "POST /rest/v1/backups")) {
+        for (late in listOf("grant_type=refresh_token", "GET /rest/v1/backups", "POST /rest/v1/backups")) {
             signedInWithAnExpiredToken()
             val answer = CountDownLatch(1)
             server.holds = late to answer
             launchApp()
-            pollUntil(timeoutMs = 20_000) { server.holding }
-            tapTab("Settings")
-            tap("Delete all data")
-            tap("Delete everything")
-            waitFor("All data deleted")
-
-            answer.countDown()
-            pollUntil { !server.holding }
-            SystemClock.sleep(1_000)
+            deleteBefore(answer)
             waitFor("Offline — nothing uploaded")
             fun stored(name: String) = app.getSharedPreferences(name, Context.MODE_PRIVATE)
             assertEquals("$late: signed out", null, stored("wt_account").getString("access", null))
             assertEquals("$late: the copy is nobody's here", 0L, stored("wt_backup").getLong("ownedAt", 0L))
+            assertEquals("$late: nor its id", null, stored("wt_backup").getString("lastUploadId", null))
+            // Only the upload that had already left when everything was deleted.
+            assertEquals("$late: uploads", if (late.startsWith("POST")) 1 else 0, server.uploads)
             server.holds = null
         }
-        assertEquals("the copy that went up is still there", 1, server.uploads)
+    }
+
+    /** The same while the cloud copy is on its way down: everything came back. */
+    @Test
+    fun deletingEverythingIsNotUndoneByARestore() {
+        signedInWithAnExpiredToken()
+        launchApp()
+        pollUntil(timeoutMs = 20_000) { server.uploads > 0 }
+        tapTab("Settings")
+        tap("Account & backup")
+        waitFor("Last backup date:")
+        tap("Restore from the backup")
+        waitFor("Restore from the backup?")
+        val copy = CountDownLatch(1)
+        server.holds = "GET /rest/v1/backups" to copy
+        tap("Restore everything")
+        pollUntil { server.holding }
+        device.pressBack()
+        deleteBefore(copy)
+        assertEquals("nothing came back", 0, runBlocking { repo.entries().size })
+    }
+
+    /** Deletes everything once the server is holding an answer back, then lets it go. */
+    private fun deleteBefore(answer: CountDownLatch) {
+        pollUntil(timeoutMs = 20_000) { server.holding }
+        tapTab("Settings")
+        tap("Delete all data")
+        tap("Delete everything")
+        waitFor("All data deleted")
+        answer.countDown()
+        pollUntil { !server.holding }
+        SystemClock.sleep(1_000)
     }
 
     /**

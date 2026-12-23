@@ -23,6 +23,7 @@ import tech.idct.weighttracker.domain.WeightEntry
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Backup is one row per account: the whole local state as a JSON snapshot,
@@ -46,6 +47,13 @@ class BackupService(
     private companion object {
         /** One upload, restore or clear at a time, across every instance in the process. */
         val operationLock = Mutex()
+
+        /**
+         * How many times this phone's tie to the cloud copy was cut, by any instance. An
+         * upload or a restore that finds it moved since it began has outlived the data it
+         * was about: signed in to the same account again, nothing else would tell.
+         */
+        val forgotten = AtomicInteger()
     }
 
     @Serializable
@@ -147,6 +155,7 @@ class BackupService(
         // take a full network round trip, and Delete-all-data running in that window
         // used to turn this into an upload of the empty database.
         val uploadId = UUID.randomUUID().toString()
+        val began = forgotten.get()
         val payload = snapshot(uploadId)
 
         val token = auth.accessToken() ?: return noToken("Sign in to back up")
@@ -164,6 +173,7 @@ class BackupService(
                 }
             }
         }
+        if (forgotten.get() != began) return Result.Error("Sign in to back up")
         lastUploadId = uploadId
 
         val row = buildJsonObject {
@@ -185,7 +195,8 @@ class BackupService(
             ?.get("updated_at")?.jsonPrimitive?.content?.toEpochMilli()
         // Everything may have been deleted while that was going up. Recorded as this phone's
         // own all the same, the copy would be replaced by an empty one without a question.
-        if (auth.isSignedIn(userId)) storeLastBackup(at) else forgetLocalState()
+        if (forgotten.get() == began && auth.isSignedIn(userId)) storeLastBackup(at)
+        else forgetLocalState()
         return Result.Ok(at)
     }
 
@@ -260,6 +271,7 @@ class BackupService(
     suspend fun restore(): Result = operationLock.withLock { restoreLocked() }
 
     private suspend fun restoreLocked(): Result {
+        val began = forgotten.get()
         val token = auth.accessToken() ?: return noToken("Sign in to restore")
         val r = client.call("/rest/v1/backups?select=payload,updated_at", token = token)
         if (!r.ok) {
@@ -321,6 +333,11 @@ class BackupService(
             return Result.Error("Part of this backup is unreadable — nothing was changed")
         }
 
+        // Restored onto a phone that was emptied while the copy was on its way, everything
+        // came back.
+        if (forgotten.get() != began) {
+            return Result.Error("Signed out before the backup arrived — nothing was changed")
+        }
         repo.replaceAllFromBackup(
             entries = entries,
             tombstoneEpochDays = tombstones,
@@ -352,6 +369,7 @@ class BackupService(
 
     /** Called when the account changes hands or goes away. */
     fun forgetLocalState() {
+        forgotten.incrementAndGet()
         storeLastBackup(null)
         lastUploadId = null
     }

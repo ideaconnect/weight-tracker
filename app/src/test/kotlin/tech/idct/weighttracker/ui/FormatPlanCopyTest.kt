@@ -47,6 +47,16 @@ class FormatPlanCopyTest {
         PlanMath.stats(plan, entries.toList(), today)
 
     @Test
+    fun `a plan turned round says what it is now`() {
+        assertEquals(
+            "From 77.5 kg this is a plan to lose 2.5 kg. Tap again to start it.", Format.turnedRound(77.5f, 75f, kg),
+        )
+        assertEquals(
+            "From 74.7 kg this is a plan to gain 0.3 kg. Tap again to start it.", Format.turnedRound(74.7f, 75f, kg),
+        )
+    }
+
+    @Test
     fun `on the line is on plan, in the card and the chip alike`() {
         val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.6f))
         assertTrue(s.onPlan)

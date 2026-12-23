@@ -196,7 +196,13 @@ class BillingManager(
             )
             .build()
         val result = client.launchBillingFlow(activity, params)
-        if (result.responseCode != BillingClient.BillingResponseCode.OK) purchaseFailed(result)
+        // An item already bought is the listener's to answer: it is told as well, and a
+        // payment still under way has not failed.
+        val left = setOf(
+            BillingClient.BillingResponseCode.OK,
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED,
+        )
+        if (result.responseCode !in left) purchaseFailed(result)
     }
 
     private fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {

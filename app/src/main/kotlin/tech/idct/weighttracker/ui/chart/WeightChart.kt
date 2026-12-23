@@ -493,10 +493,13 @@ fun WeightChart(
                     drawText(label, topLeft = Offset(left, top))
                 }
                 val targetX = if (dated && span > 0) span.toFloat() else win.x1 - 6f
-                if (weights.goal) {
-                    // The ring is the finish. A window that opens after the target date has
-                    // the goal's level in it and not that day, so only the level is named.
-                    if (targetX in win.x0..win.x1) {
+                // The ring is the finish. A window that opens after the target date has the
+                // goal's level in it and not that day, and its figure is on the axis: written
+                // on the plot as well, it stood on the readings and named them the goal.
+                val finishInView = targetX in win.x0..win.x1
+                val goalOnAxis = yTicks.any { (_, label) -> label == Units.format(plan.targetKg, unit) }
+                if (weights.goal && (finishInView || !goalOnAxis)) {
+                    if (finishInView) {
                         drawCircle(
                             colors.onSurface,
                             radius = 3.5f * dpx,

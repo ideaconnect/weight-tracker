@@ -126,7 +126,7 @@ fun MissedScreen(
             Spacer(Modifier.height(14.dp))
             Text(
                 "Your plan ran to ${stats.targetDate?.format(Format.isoDate) ?: "its date"} " +
-                    "and ended ${Units.formatWithUnit(stats.leftKg, unit)} short of " +
+                    "and ended ${Units.formatWithUnit(stats.endedShortKg, unit)} short of " +
                     "${Units.format(stats.targetKg, unit)} ${unit.label}.",
                 style = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
                 color = colors.muted,
@@ -328,7 +328,7 @@ fun MissedPlanCard(stats: PlanStats, unit: WeightUnit, onNewPlan: () -> Unit) {
                 )
                 Text(
                     "The plan ran to ${stats.targetDate?.format(Format.isoDate) ?: "its date"} " +
-                        "and stopped ${Units.formatWithUnit(stats.leftKg, unit)} short. A new plan " +
+                        "and ended ${Units.formatWithUnit(stats.endedShortKg, unit)} short. A new plan " +
                         "keeps the goal and starts from today.",
                     style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
                     color = colors.muted,

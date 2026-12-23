@@ -534,9 +534,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The edit screen validated the target against a provisional start — the last
         // known weight, or the fallback. Today's confirmed weight is the one the plan
         // is really pinned to, so §13's rule is checked again against it: a plan that
-        // starts where it ends has no line and no progress to report, and one that starts
-        // past its end runs the other way.
-        PlanMath.validateStart(draft.fromKg, kg, draft.targetKg)?.let { problem ->
+        // starts where it ends has no line and no progress to report.
+        PlanMath.validateTarget(kg, draft.targetKg)?.let { problem ->
             showToast(problem)
             return problem
         }
@@ -549,6 +548,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )?.let { problem ->
             showToast(problem)
             return problem
+        }
+        // Asked once. The dialog stays, holding the plan as it is now, and the same tap
+        // again starts it.
+        if (PlanMath.turnsRound(draft.fromKg, kg, draft.targetKg)) {
+            overlay = Overlay.StartPlan(draft.copy(fromKg = kg))
+            return Format.turnedRound(kg, draft.targetKg, ui.value.settings.unit).also(::showToast)
         }
         viewModelScope.launch {
             repo.saveManualEntry(today, kg)

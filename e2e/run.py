@@ -70,6 +70,8 @@ SCENARIOS = [
     ("delete-during-upload", "RecoveryTest#deletingEverythingIsNotUndoneByALateAnswer",
      "Delete all data while the server is still answering: the late answer neither signs the "
      "account back in nor lets the emptied phone replace the cloud copy."),
+    ("delete-during-restore", "RecoveryTest#deletingEverythingIsNotUndoneByARestore",
+     "Delete all data while a restore is on its way down: nothing comes back."),
     ("paywall", "RecoveryTest#thePaywallAsksAgainAndClosesOncePaid",
      "With Play not answering, the paywall's button asks again; once paid for, the paywall closes."),
     ("celebration-once", "BackupTest#celebrationDoesNotReplayAfterRestore",
@@ -84,6 +86,9 @@ SCENARIOS = [
     ("plan-start-weight", "TrackingTest#startingAPlanAsksForTodaysWeight",
      "A plan is pinned to today's weight, so saving a goal with nothing logged asks for it "
      "first, and the answer becomes both the plan's origin and the chart's first reading."),
+    ("plan-start-turned", "TrackingTest#aPlanThatTurnsRoundAsksOnce",
+     "Today's weight is on the other side of the goal: the dialog says what the plan is now, and "
+     "starts it on the second tap."),
     ("plan-start-synced", "TrackingTest#aSyncedWeightIsConfirmedBeforeItBecomesAPlansOrigin",
      "A weight Health Connect supplied for today is offered for confirmation, not taken: "
      "starting from it makes it the user's own entry."),

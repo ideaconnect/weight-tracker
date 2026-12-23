@@ -68,4 +68,13 @@ class UnitsTest {
             "$goalKg kg already met at ${shown + 0.1f} ${unit.label}".takeIf { reachedAt(shown + 0.1f) },
         )
     }
+
+    /** The first morning of a plan to gain has gained nothing, and said "-0.0 kg". */
+    @Test
+    fun `nothing has no sign, and less than nothing has a proper one`() {
+        assertEquals("0.0", Units.format(-0f, WeightUnit.KG))
+        assertEquals("0.0", Units.format(-0.04f, WeightUnit.KG))
+        assertEquals("0.0", Units.format(-0.02f, WeightUnit.LB))
+        assertEquals("\u22121.2 kg", Units.formatWithUnit(-1.2f, WeightUnit.KG))
+    }
 }

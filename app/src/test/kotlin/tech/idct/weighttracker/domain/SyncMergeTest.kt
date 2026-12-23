@@ -16,7 +16,8 @@ class SyncMergeTest {
         stored: WeightEntry? = null,
         deleted: Set<LocalDate> = emptySet(),
         unit: WeightUnit = WeightUnit.KG,
-    ) = SyncMerge.toStore(listOf(incoming), listOfNotNull(stored).associateBy { it.date }, deleted, unit)
+        plan: Plan? = null,
+    ) = SyncMerge.toStore(listOf(incoming), listOfNotNull(stored).associateBy { it.date }, deleted, unit, plan)
 
     @Test
     fun `an empty day is filled`() {
@@ -54,12 +55,26 @@ class SyncMergeTest {
         assertEquals(emptyList<WeightEntry>(), store(synced(79.1520f, 700), stored = stored, unit = WeightUnit.LB))
     }
 
-    /** Rounded again in the other unit, 75.02 kg moved by enough to take back a goal of 75.0. */
+    /** The welcome connects Health Connect before anybody can choose pounds. */
     @Test
-    fun `a change of unit rewrites nothing`() {
-        for (unit in WeightUnit.entries) for (other in WeightUnit.entries) {
-            val stored = store(synced(75.02f, 700), unit = unit).single()
-            assertEquals("$unit to $other", emptyList<WeightEntry>(), store(synced(75.02f, 700), stored, unit = other))
-        }
+    fun `a change of unit reads every synced day in the new one`() {
+        val scale = synced(75.0696f, 700) // 165.5 lb
+        val asKg = store(scale).single()
+        assertEquals("165.6", Units.format(asKg.kg, WeightUnit.LB))
+        val asLb = store(scale, asKg, unit = WeightUnit.LB).single()
+        assertEquals("165.5", Units.format(asLb.kg, WeightUnit.LB))
+        assertEquals("and back", asKg, store(scale, asLb).single())
+    }
+
+    /** 75.02 kg is 75.0 in kilograms, the goal, and 165.4 lb, which is a step over it. */
+    @Test
+    fun `a change of unit never takes back a goal reached`() {
+        val plan = Plan(day.minusDays(60), 80f, 75f, PlanMode.BY_DATE, day.plusDays(9), null)
+        val scale = synced(75.02f, 700)
+        val reached = store(scale).single()
+        fun inPounds(plan: Plan) = store(scale, reached, unit = WeightUnit.LB, plan = plan)
+        assertEquals(emptyList<WeightEntry>(), inPounds(plan))
+        assertEquals("no goal at stake", 1, inPounds(plan.copy(targetKg = 70f)).size)
+        assertEquals("before the plan began", 1, inPounds(plan.copy(startDate = day.plusDays(1))).size)
     }
 }

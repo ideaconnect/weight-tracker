@@ -209,9 +209,9 @@ fun PlanScreen(
                 // far 2.0 kg" for someone whose goal is to gain read as the opposite.
                 StatLine(
                     if (stats.direction < 0f) "Gained so far" else "Lost so far",
-                    if (stats.lostKg < 0f) "\u2212" + Units.formatWithUnit(-stats.lostKg, unit)
-                    else Units.formatWithUnit(stats.lostKg, unit),
-                    valueColor = if (stats.lostKg < 0f) colors.behind else colors.onTrack,
+                    Units.formatWithUnit(stats.lostKg, unit),
+                    valueColor = if (stats.lostKg < 0f && !Units.isNoChange(stats.lostKg, unit)) colors.behind
+                    else colors.onTrack,
                 )
                 if (stats.reached) StatLine("Against the goal", Format.aheadLine(stats, unit))
                 else StatLine("Left to go", Units.formatWithUnit(stats.leftKg, unit))

@@ -39,9 +39,9 @@ than adjusting a screen.
 win, Health Connect fills gaps, deleted days keep a tombstone. What a sync may write is
 decided in `domain/SyncMerge.kt`, away from the database, and `SyncMergeTest` pins it: a
 synced day takes whatever is read for it now, so the earliest reading wins whenever it
-arrives. The exception is a record already stored as the other unit rounds it: rewritten
-after a change of unit, it could take back a goal reached. The merge and a manual save are
-transactions, or one typed during a sync is lost.
+arrives. After a change of unit it is rounded again in the new one, except where that would
+take back a goal reached. The merge and a manual save are transactions, or one typed during a
+sync is lost.
 
 A phone without Health Connect is never asked about it: no step after the welcome, no
 line on Home, no rows in Settings. Android 13 and older have it only where somebody
@@ -473,9 +473,12 @@ wrong.
 - Back is `leave(route)`, never a bare `popBackStack()`. A screen can be tapped while it
   fades out, and the second pop took the one underneath as well. `back-twice` is the test.
 - Whatever waited for a server or for Health Connect looks again before it writes. "Delete
-  all data" during a token refresh signed the account back in on an empty phone, and during
-  an upload it let that phone replace the cloud copy. `delete-during-upload` holds the
-  stand-in server's answer back to walk it.
+  all data" during a token refresh signed the account back in on an empty phone, during an
+  upload it let that phone replace the cloud copy, and during a restore everything came back.
+  `BackupService.forgotten` counts the times the tie to the cloud copy was cut, because "is
+  this account signed in" is true again as soon as somebody signs back in.
+  `delete-during-upload` and `delete-during-restore` hold the stand-in server's answers back
+  to walk it.
 - Deleting a day is not just removing a row: §4 writes a tombstone, so the day is
   held empty against the next sync until it is logged by hand again. It used to be
   one tap on a bin icon with a toast saying "Entry removed" — irreversible, with a
@@ -603,7 +606,9 @@ wrong.
   weight is CONFIRM_SYNCED, not READY, for the same reason the reminder does not
   claim it. `AppViewModel.startPlan` writes the confirmed weight as today's entry
   *and* as the plan's origin, so the two cannot disagree; `savePlan` remains the
-  edit path and leaves a running plan's origin alone.
+  edit path and leaves a running plan's origin alone. A weight on the other side of the goal
+  turns the plan round, and `PlanMath.turnsRound` has the dialog say so once. Refused
+  outright, somebody back over an old goal could not start at all.
 - A finished plan is not a plan to edit. Both endings — the trophy and the missed
   deadline — route to `Routes.PLAN_RESTART`, which is the same screen with
   `restart = true`: the old plan supplies the goal to aim at again, and everything
