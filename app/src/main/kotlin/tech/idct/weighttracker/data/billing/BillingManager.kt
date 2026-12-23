@@ -16,6 +16,7 @@ import com.android.billingclient.api.QueryPurchasesParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,8 +30,9 @@ import tech.idct.weighttracker.widget.WidgetUpdater
  * banner permanently. No subscriptions, no tiers.
  *
  * Section 3: the entitlement is cached locally and re-verified against Play Billing
- * on launch, but a cached true stays true offline — this class only ever writes a
- * grant, never revokes one because the network was missing.
+ * on launch, but a cached true stays true offline. Only Play saying that it does not hold
+ * the purchase counts against it, and [tech.idct.weighttracker.domain.Unlock] decides what
+ * that takes away.
  */
 class BillingManager(
     private val context: Context,
@@ -45,6 +47,9 @@ class BillingManager(
         private const val NOT_ON_SALE = "Google Play isn't offering the unlock right now."
         private const val PENDING =
             "The payment is pending. Widgets unlock as soon as it goes through."
+
+        /** Google takes a purchase back that nobody acknowledged within three days. */
+        private val ACKNOWLEDGE_AGAIN_MS = listOf(2_000L, 10_000L, 60_000L)
     }
 
     /** The single non-consumable in-app product, from res/values/oauth.xml. */
@@ -165,21 +170,23 @@ class BillingManager(
                     else -> state.message
                 },
             )
+            // Play has just reached its server, and it sells what this looks for. Only a
+            // list asked for now can say that the purchase is gone.
+            if (details != null) queryPurchases(conclusive = true)
         }
     }
 
-    /**
-     * Re-verify on launch. A missing or failed response leaves any cached grant
-     * exactly as it was.
-     */
-    fun restorePurchases() {
+    /** Re-verify on launch. A failed response leaves the unlock exactly as it was. */
+    fun restorePurchases() = queryPurchases(conclusive = false)
+
+    private fun queryPurchases(conclusive: Boolean) {
         client.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder()
                 .setProductType(BillingClient.ProductType.INAPP)
                 .build()
         ) { result, purchases ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) return@queryPurchasesAsync
-            take(purchases)
+            take(purchases, conclusive)
         }
     }
 
@@ -207,7 +214,7 @@ class BillingManager(
 
     private fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
         when (result.responseCode) {
-            BillingClient.BillingResponseCode.OK -> take(purchases.orEmpty())
+            BillingClient.BillingResponseCode.OK -> take(purchases.orEmpty(), conclusive = false)
 
             BillingClient.BillingResponseCode.USER_CANCELED -> Unit
 
@@ -218,12 +225,16 @@ class BillingManager(
         }
     }
 
-    /** What Play holds for this app: the unlock where it is paid for, or that it is on its way. */
-    private fun take(purchases: List<Purchase>) {
+    /**
+     * What Play holds for this app: the unlock where it is paid for, or that it is on its
+     * way. Only a [conclusive] list says something by what is not in it.
+     */
+    private fun take(purchases: List<Purchase>, conclusive: Boolean) {
         val ours = purchases.filter { productId in it.products }
         val paid = ours.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         paid.forEach { acknowledgeIfNeeded(it) }
-        if (paid.isNotEmpty()) grant()
+        val unclear = ours.any { it.purchaseState == Purchase.PurchaseState.UNSPECIFIED_STATE }
+        if (paid.isNotEmpty() || (conclusive && !unclear)) note(owned = paid.isNotEmpty())
         val pending = paid.isEmpty() && ours.any { it.purchaseState == Purchase.PurchaseState.PENDING }
         _state.value = _state.value.copy(pending = pending)
     }
@@ -241,19 +252,25 @@ class BillingManager(
         )
     }
 
-    private fun acknowledgeIfNeeded(purchase: Purchase) {
+    private fun acknowledgeIfNeeded(purchase: Purchase, attempt: Int = 0) {
         if (purchase.isAcknowledged) return
         client.acknowledgePurchase(
             AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build()
-        ) { /* A failed acknowledgement is retried on the next launch. */ }
+        ) { result ->
+            if (result.responseCode == BillingClient.BillingResponseCode.OK) return@acknowledgePurchase
+            Log.w(TAG, "Acknowledging answered ${result.responseCode}: ${result.debugMessage}")
+            // After these it is the next open that tries again.
+            val wait = ACKNOWLEDGE_AGAIN_MS.getOrNull(attempt) ?: return@acknowledgePurchase
+            scope.launch {
+                delay(wait)
+                acknowledgeIfNeeded(purchase, attempt + 1)
+            }
+        }
     }
 
-    private fun grant() {
+    private fun note(owned: Boolean) {
         scope.launch {
-            if (!repo.isUnlocked()) {
-                repo.setUnlocked(true)
-                WidgetUpdater.updateAll(context)
-            }
+            if (repo.noteFromPlay(owned)) WidgetUpdater.updateAll(context)
         }
     }
 

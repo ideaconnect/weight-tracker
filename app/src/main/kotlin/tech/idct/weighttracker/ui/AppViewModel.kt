@@ -39,6 +39,7 @@ import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.Unlock
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.widget.WidgetKind
@@ -105,9 +106,10 @@ data class AppUiState(
     val entries: List<WeightEntry> = emptyList(),
     val plan: Plan? = null,
     val settings: AppSettings = AppSettings(),
-    val unlocked: Boolean = false,
+    val unlock: Unlock = Unlock(),
     val today: LocalDate = LocalDate.now(),
 ) {
+    val unlocked: Boolean get() = unlock.unlocked
     val stats: PlanStats? = plan?.let { PlanMath.stats(it, entries, today) }
     val behind: Boolean get() = stats?.behind == true
     /** The last weight up to today: a row dated after it is not the current one. */
@@ -185,15 +187,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         repo.observeEntries(),
         repo.observePlan(),
         repo.observeSettings(),
-        repo.observeUnlocked(),
+        repo.observeUnlock(),
         today,
-    ) { entries, plan, settings, unlocked, today ->
+    ) { entries, plan, settings, unlock, today ->
         AppUiState(
             loading = false,
             entries = entries,
             plan = plan,
             settings = settings,
-            unlocked = unlocked,
+            unlock = unlock,
             today = today,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppUiState())
@@ -326,14 +328,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Paid for, the paywall has nothing left to sell: it closes and says what changed. */
+    /**
+     * Paid for, the paywall has nothing left to sell: it closes and says what changed. Taken
+     * back, it is said as it happens, and the paywall goes on saying why.
+     */
     private fun watchUnlock() {
         viewModelScope.launch {
-            repo.observeUnlocked().distinctUntilChanged().collect { unlocked ->
-                if (unlocked && overlay is Overlay.Paywall) {
+            var unlocked = repo.isUnlocked()
+            repo.observeUnlock().collect { unlock ->
+                if (unlock.unlocked && overlay is Overlay.Paywall) {
                     dismissOverlay()
                     showToast("Widgets unlocked · the ad banner is gone")
                 }
+                if (unlocked && unlock.takenBack) {
+                    showToast("Google Play lists no purchase · widgets locked")
+                }
+                unlocked = unlock.unlocked
             }
         }
     }

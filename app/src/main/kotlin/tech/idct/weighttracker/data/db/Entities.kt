@@ -53,8 +53,8 @@ data class SettingsRow(
 )
 
 /**
- * §3 entitlement — a single boolean, cached locally and re-verified against Play
- * Billing on launch. Its own table because §13 keeps it when all other data is
+ * §3 entitlement — cached locally and re-verified against Play Billing on launch. What the
+ * two times mean is said in [tech.idct.weighttracker.domain.Unlock]. Its own table because §13 keeps it when all other data is
  * deleted.
  */
 @Entity(tableName = "entitlement")
@@ -62,6 +62,7 @@ data class EntitlementRow(
     @PrimaryKey val id: Int = 1,
     val widgetsUnlocked: Boolean = false,
     val verifiedAt: Long? = null,
+    val missingSince: Long? = null,
 )
 
 /**

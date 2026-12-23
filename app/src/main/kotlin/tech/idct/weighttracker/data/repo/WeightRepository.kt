@@ -3,6 +3,7 @@ package tech.idct.weighttracker.data.repo
 import android.content.Context
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import tech.idct.weighttracker.data.db.AppDatabase
 import tech.idct.weighttracker.data.db.EntitlementRow
@@ -16,6 +17,7 @@ import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.SyncMerge
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.Unlock
 import tech.idct.weighttracker.domain.WeightEntry
 import java.time.LocalDate
 import java.time.LocalTime
@@ -139,19 +141,31 @@ class WeightRepository(private val db: AppDatabase) {
 
     // ---- entitlement -------------------------------------------------------
 
-    /**
-     * §3: a cached true stays true offline — the flow never consults the network,
-     * and Play Billing only ever writes into it.
-     */
+    /** §3: a cached true stays true offline. Nothing here asks the network. */
+    fun observeUnlock(): Flow<Unlock> =
+        db.entitlement().observe().map { it.toDomain() }.distinctUntilChanged()
+
     fun observeUnlocked(): Flow<Boolean> =
-        db.entitlement().observe().map { it?.widgetsUnlocked == true }
+        observeUnlock().map { it.unlocked }.distinctUntilChanged()
 
-    suspend fun isUnlocked(): Boolean = db.entitlement().get()?.widgetsUnlocked == true
+    suspend fun isUnlocked(): Boolean = db.entitlement().get().toDomain().unlocked
 
+    /**
+     * What Google Play has just said about the purchase, true where it holds it. Answers
+     * whether that changed what the reader can use. The rule is [Unlock.afterPlay].
+     */
+    suspend fun noteFromPlay(owned: Boolean, now: Long = System.currentTimeMillis()): Boolean =
+        db.withTransaction {
+            val before = db.entitlement().get().toDomain()
+            val after = before.afterPlay(owned, now)
+            if (after != before) db.entitlement().put(after.toRow())
+            after.unlocked != before.unlocked
+        }
+
+    /** The unlock without Play, for the debug build and the tests. */
     suspend fun setUnlocked(unlocked: Boolean) {
-        db.entitlement().put(
-            EntitlementRow(widgetsUnlocked = unlocked, verifiedAt = System.currentTimeMillis())
-        )
+        val now = System.currentTimeMillis()
+        db.entitlement().put(Unlock(unlocked, verifiedAt = now.takeIf { unlocked }).toRow())
     }
 
     // ---- backup ------------------------------------------------------------
@@ -217,6 +231,15 @@ class WeightRepository(private val db: AppDatabase) {
 }
 
 // ---- mapping ---------------------------------------------------------------
+
+private fun EntitlementRow?.toDomain() =
+    if (this == null) Unlock() else Unlock(widgetsUnlocked, verifiedAt, missingSince)
+
+private fun Unlock.toRow() = EntitlementRow(
+    widgetsUnlocked = unlocked,
+    verifiedAt = verifiedAt,
+    missingSince = missingSince,
+)
 
 private fun EntryRow.toDomain() = WeightEntry(
     date = LocalDate.ofEpochDay(date),

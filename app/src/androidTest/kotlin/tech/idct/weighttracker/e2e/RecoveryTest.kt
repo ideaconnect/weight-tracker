@@ -214,6 +214,36 @@ class RecoveryTest : E2eTestBase() {
         screenshot("paywall-paid")
     }
 
+    /**
+     * Nor can an emulator be given its money back. What Play would have said is said for it:
+     * the purchase is not in its list, and a week later it still is not.
+     */
+    @Test
+    fun aRefundTakesTheUnlockBack() {
+        resetApp(seed = true, unlock = true)
+        launchApp()
+        waitForHome()
+        val now = System.currentTimeMillis()
+        runBlocking { repo.noteFromPlay(owned = false, now = now) }
+        tapTab("Settings")
+        waitFor("Widgets unlocked")
+
+        runBlocking { repo.noteFromPlay(owned = false, now = now + 7 * 24 * 60 * 60 * 1000L) }
+        waitFor("Google Play lists no purchase · widgets locked")
+        waitUntilGone("Google Play lists no purchase · widgets locked")
+        tap("Widgets & no ads")
+        waitFor("Preview · unlock to place them")
+        tap("Unlock")
+        waitFor("If you paid with another Google account", substring = true)
+        screenshot("paywall-taken-back")
+
+        // Found again, with the account back on the phone.
+        runBlocking { repo.noteFromPlay(owned = true, now = now) }
+        waitUntilGone("Keep using the free version")
+        waitFor("Widgets unlocked · the ad banner is gone")
+        screenshot("unlock-found-again")
+    }
+
     private companion object {
         const val EMAIL = "stand-in@example.com"
     }

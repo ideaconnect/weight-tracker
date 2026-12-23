@@ -982,6 +982,10 @@ Five things asked for after living with the app on a phone.
 - **A payment that takes its time is not an unlock yet.** Paying by cash at a shop could
   unlock the widgets before Google Play had the money. The paywall says it is under way.
 
+- **A refund takes the unlock back.** The terms said so and the app never did it. Once
+  Google Play has gone a week without listing the purchase, the widgets lock, the banner
+  returns and the paywall says why. Play being out of reach still takes nothing away.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

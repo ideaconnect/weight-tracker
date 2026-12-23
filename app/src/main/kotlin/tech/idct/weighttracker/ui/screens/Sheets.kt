@@ -358,6 +358,8 @@ fun PaywallSheet(
     price: String?,
     /** Play did not answer, so the button asks it again. */
     unreachable: Boolean,
+    /** It was paid for once, and Play does not list the purchase any more. */
+    takenBack: Boolean,
     message: String?,
     onBuy: () -> Unit,
     onDismiss: () -> Unit,
@@ -370,9 +372,15 @@ fun PaywallSheet(
             color = colors.onSurface,
         )
         Text(
-            "One payment, yours for good. It also switches the ad banner off everywhere in the app.",
+            if (takenBack) {
+                "Google Play no longer lists your purchase, which is what a refund does. " +
+                    "If you paid with another Google account, add that account to this phone " +
+                    "and open the app again: you won't need to pay twice."
+            } else {
+                "One payment, yours for good. It also switches the ad banner off everywhere in the app."
+            },
             style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
-            color = colors.muted,
+            color = if (takenBack) colors.onSurface else colors.muted,
         )
     }
     Spacer(Modifier.height(18.dp))

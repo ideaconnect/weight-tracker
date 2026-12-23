@@ -105,7 +105,11 @@ tests drive. It should not be.
       test units as AdMob policy asks. Without the file the release falls back
       to test values and logs a warning.
 - [ ] **Real Play Billing product ID.** Still a placeholder in
-      `app/src/main/res/values/config.xml` (see the README).
+      `app/src/main/res/values/config.xml` (see the README). Settle it before the first
+      sale: with another ID in a later version, every earlier buyer looks refunded.
+- [ ] **Refund one purchase for real.** With a licence tester: buy, refund, and see that
+      the widgets lock a week later. A refund given in the Play Console has to revoke the
+      purchase as well, or Google goes on listing it and the app keeps the unlock.
 
 ## Known residual behaviour
 

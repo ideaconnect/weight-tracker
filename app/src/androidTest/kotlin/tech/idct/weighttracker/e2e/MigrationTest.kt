@@ -111,16 +111,40 @@ class MigrationTest {
         }
     }
 
+    /** v4 added since when Google Play has not listed the purchase. A paid unlock stays one. */
+    @Test
+    fun migrate3To4KeepsThePurchase() {
+        helper.createDatabase(db, 3).use { old ->
+            old.execSQL(
+                "INSERT INTO entry (date, kg, source, hcRecordId, recordedAt) " +
+                    "VALUES (20000, 82.4, 'MANUAL', NULL, 1234)"
+            )
+            old.execSQL("INSERT INTO entitlement (id, widgetsUnlocked, verifiedAt) VALUES (1, 1, 999)")
+        }
+        helper.runMigrationsAndValidate(db, 4, true, *AppDatabase.MIGRATIONS).use { migrated ->
+            migrated.query("SELECT kg FROM entry").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(82.4, cursor.getDouble(0), 0.001)
+            }
+            migrated.query("SELECT widgetsUnlocked, verifiedAt, missingSince FROM entitlement").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+                assertEquals(999, cursor.getLong(1))
+                assertTrue(cursor.isNull(2))
+            }
+        }
+    }
+
     /** And the whole ladder at once, which is what a long-dormant install does. */
     @Test
-    fun migrate1To3KeepsTheHistory() {
+    fun migrate1To4KeepsTheHistory() {
         helper.createDatabase(db, 1).use { old ->
             old.execSQL(
                 "INSERT INTO entry (date, kg, source, hcRecordId, recordedAt) " +
                     "VALUES (20000, 82.4, 'MANUAL', NULL, 1234)"
             )
         }
-        helper.runMigrationsAndValidate(db, 3, true, *AppDatabase.MIGRATIONS).use { migrated ->
+        helper.runMigrationsAndValidate(db, 4, true, *AppDatabase.MIGRATIONS).use { migrated ->
             migrated.query("SELECT kg FROM entry").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals(82.4, cursor.getDouble(0), 0.001)
