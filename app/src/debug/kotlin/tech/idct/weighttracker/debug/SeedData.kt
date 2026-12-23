@@ -15,6 +15,7 @@ import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetUpdater
@@ -132,7 +133,7 @@ object SeedData {
             val kg = trendKg(d) + noise * (0.32f * sin(d * 1.7f) + 0.18f * sin(d * 0.55f))
             WeightEntry(
                 date = startDate.plusDays(d.toLong()),
-                kg = Units.roundKg(kg),
+                kg = Units.asShown(kg, WeightUnit.KG),
                 source = if (d % 4 == 2) EntrySource.HEALTH_CONNECT else EntrySource.MANUAL,
                 recordedAt = System.currentTimeMillis() - (todayIndex - d) * 86_400_000L,
             )
@@ -147,7 +148,7 @@ object SeedData {
             else -> -0.4f
         }
         entries[entries.lastIndex] = entries.last().copy(
-            kg = Units.roundKg(PlanMath.planKgAt(plan, todayIndex) + offPlan),
+            kg = Units.asShown(PlanMath.planKgAt(plan, todayIndex) + offPlan, WeightUnit.KG),
             source = if (syncedToday) EntrySource.HEALTH_CONNECT else EntrySource.MANUAL,
         )
         return plan to entries

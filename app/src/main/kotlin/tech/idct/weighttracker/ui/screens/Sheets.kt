@@ -239,6 +239,8 @@ fun LogSheet(
                             key == "⌫" -> typed.dropLast(1)
                             key == "." && typed.contains('.') -> typed
                             key == "." && typed.isEmpty() -> "0."
+                            // One decimal is what is kept, so a second one is not taken.
+                            typed.substringAfter('.', "").isNotEmpty() -> typed
                             typed.replace(".", "").length >= 4 -> typed
                             else -> typed + key
                         }
@@ -271,12 +273,8 @@ fun EditEntrySheet(
 ) {
     val colors = WtTheme.colors
     var kg by remember(entry.date) { mutableFloatStateOf(entry.kg) }
-    // Stepped in the unit on screen. Converting a 0.1 lb step into kg gives 0.045,
-    // which the one-decimal rounding put straight back where it started, so in pounds
-    // the buttons did nothing at all.
     fun nudge(steps: Float) {
-        val shown = Units.toDisplay(kg, unit) + steps
-        kg = Units.roundKg(Units.fromDisplay(shown, unit)).coerceIn(20f, 400f)
+        kg = Units.stepped(kg, steps, unit)
     }
 
     Row(

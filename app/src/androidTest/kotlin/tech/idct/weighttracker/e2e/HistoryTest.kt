@@ -1,5 +1,6 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.compose.ui.test.onNodeWithContentDescription
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -10,6 +11,8 @@ import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.data.health.SyncService
 import tech.idct.weighttracker.debug.SeedData
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.widget.WidgetData
 import java.time.LocalDate
 
@@ -175,5 +178,63 @@ class HistoryTest : E2eTestBase() {
         }
         waitFor("80.5", substring = true)
         screenshot("history-logged-by-hand-again")
+    }
+
+    /**
+     * The figure somebody types in pounds is the figure they get back, from every place a
+     * weight goes in. Stored to 0.1 kg, more than half of them came back as another weight
+     * and the 0.1 steppers did nothing at all.
+     */
+    @Test
+    fun poundsComeBackAsTheyWereTyped() {
+        resetApp(seed = false)
+        val today = LocalDate.now()
+        fun shownInPounds(kg: Float) = Units.format(kg, WeightUnit.LB)
+        runBlocking { repo.updateSettings { it.copy(unit = WeightUnit.LB) } }
+        launchApp()
+
+        // Paces are round figures in pounds, not kilograms converted.
+        tapTab("Plan")
+        tap("Set a goal")
+        waitFor("Target weight")
+        tap("At a pace")
+        waitFor("1.50")
+        tap("1.00")
+        screenshot("plan-editor-in-pounds")
+        tapInScroll("Start this plan")
+
+        // 80 kg is where the dialog opens with nothing logged: 176.4 lb.
+        waitFor("What do you weigh today?")
+        waitFor("176.4")
+        tapByDescription("Raise by 0.1")
+        waitFor("176.5")
+        tap("+1.0")
+        waitFor("177.5")
+        screenshot("start-weight-in-pounds")
+        tap("Start from 177.5 lb")
+        waitFor("Lost so far")
+        runBlocking {
+            assertEquals("177.5", shownInPounds(repo.entry(today)!!.kg))
+            assertEquals("the plan starts at the entry", repo.entry(today)!!.kg, repo.plan()!!.startKg, 0f)
+        }
+
+        // The band is named in the unit too, and the keypad takes one decimal.
+        tapTab("Home")
+        waitForHome()
+        compose.onNodeWithContentDescription("plus or minus 1.3 band", useUnmergedTree = true).assertExists()
+        tapByDescription("Log weight")
+        logWeightViaKeypad("176.55")
+        waitFor("176.5")
+        runBlocking { assertEquals("176.5", shownInPounds(repo.entry(today)!!.kg)) }
+
+        tapTab("History")
+        tap(today.format(tech.idct.weighttracker.ui.Format.monthDay))
+        waitFor("Edit entry")
+        tapByDescription("Raise by 0.1")
+        waitFor("176.6")
+        screenshot("edit-in-pounds")
+        tap("Save changes")
+        waitUntilGone("Edit entry")
+        runBlocking { assertEquals("176.6", shownInPounds(repo.entry(today)!!.kg)) }
     }
 }

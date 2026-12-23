@@ -96,6 +96,9 @@ SCENARIOS = [
     ("history-edit", "HistoryTest#editingAnEntryFromTheListMovesEverythingDerivedFromIt",
      "Correct a weight from the History list: the row, the sheet's source sentence, Home's "
      "margin and the snapshot the widgets draw from all follow it."),
+    ("pounds", "HistoryTest#poundsComeBackAsTheyWereTyped",
+     "In pounds the figure typed is the figure kept: from the start-weight dialog, the keypad "
+     "and the edit sheet, whose 0.1 steps move it by exactly that."),
     ("history-delete-tombstone", "HistoryTest#aDeletedDayStaysEmptyUntilItIsLoggedByHand",
      "Section 4's tombstone, on screen: deleting a day Health Connect holds asks first and "
      "says what it costs, the day is not refilled by the next sync, and logging it by hand "

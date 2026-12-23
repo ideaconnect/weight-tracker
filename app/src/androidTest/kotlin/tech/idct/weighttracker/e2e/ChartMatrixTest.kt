@@ -112,7 +112,7 @@ class ChartMatrixTest {
     }
 
     private fun entry(date: LocalDate, kg: Float) =
-        WeightEntry(date, Units.roundKg(kg), EntrySource.MANUAL)
+        WeightEntry(date, Units.asShown(kg, WeightUnit.KG), EntrySource.MANUAL)
 
     private fun cases() = listOf(
         case("week-long, day 3", 82f, 81f, 7, 3),
