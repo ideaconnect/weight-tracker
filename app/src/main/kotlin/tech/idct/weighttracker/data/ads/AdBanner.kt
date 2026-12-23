@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -108,7 +109,7 @@ fun AdBanner(modifier: Modifier = Modifier) {
     }
 
     AndroidView(
-        modifier = modifier.width(320.dp).height(50.dp),
+        modifier = modifier.width(320.dp).height(50.dp).testTag("ad-banner"),
         factory = { context ->
             Ads.initialise(context)
             AdView(context).apply {

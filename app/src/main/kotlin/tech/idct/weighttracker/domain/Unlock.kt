@@ -32,7 +32,28 @@ data class Unlock(
         else -> copy(unlocked = false, missingSince = null)
     }
 
+    /**
+     * Whether this is somebody the banner is for, and so somebody Google may hear about.
+     * [owned] is what Play has said in this run of the app, see [ownedAfterList].
+     */
+    fun bannerDue(owned: Boolean?): Boolean = !unlocked && owned == false
+
     companion object {
+        /**
+         * Whether Play holds the purchase, after another of its lists. Null until that can be
+         * said: on a new phone an owner looks like anybody else, and must not be shown an ad.
+         * A list with the purchase settles it. One without it does only where it is
+         * [conclusive], asked for after Play has reached its server, and where that one fails
+         * there is none better to wait for.
+         */
+        fun ownedAfterList(before: Boolean?, paid: Boolean, conclusive: Boolean, answered: Boolean): Boolean? =
+            when {
+                paid -> true
+                !conclusive -> before
+                answered -> false
+                else -> before ?: false
+            }
+
         /**
          * How long a purchase has to stay missing. Google gives no figure for how long its
          * list can be wrong; developers have reported up to three days. It is measured by the

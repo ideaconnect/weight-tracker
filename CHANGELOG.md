@@ -986,6 +986,11 @@ Five things asked for after living with the app on a phone.
   Google Play has gone a week without listing the purchase, the widgets lock, the banner
   returns and the paywall says why. Play being out of reach still takes nothing away.
 
+- **Nobody sees an ad before they were asked.** In Europe the app shows Google's consent
+  form on Home before the first banner, never over a sheet or an ending, and "Ad privacy
+  choices" in Settings changes the answer. Once Google Play has confirmed the unlock, nobody
+  is asked and Google's consent service is not contacted.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

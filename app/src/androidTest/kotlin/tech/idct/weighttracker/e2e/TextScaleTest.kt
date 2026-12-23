@@ -1,7 +1,9 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.compose.ui.test.performScrollTo
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
+import tech.idct.weighttracker.data.ads.AdConsent
 
 /**
  * Every screen photographed at whatever text size the device is set to.
@@ -88,6 +90,15 @@ class TextScaleTest : E2eTestBase() {
         launchApp()
         waitFor("Suggested plan")
         screenshot("stopped")
+
+        // Settings as somebody sees it who has not paid and lives in Europe.
+        google.answer = AdConsent.State(adsAllowed = true, choicesOffered = true)
+        resetApp(seed = true)
+        launchApp()
+        tapTab("Settings")
+        waitFor("Ad privacy choices")
+        node("Ad privacy choices").performScrollTo()
+        screenshot("settings-ads")
 
         // And day one, where the app has nothing to show and says so.
         resetApp(seed = false)

@@ -21,11 +21,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import tech.idct.weighttracker.R
 import tech.idct.weighttracker.data.repo.WeightRepository
+import tech.idct.weighttracker.domain.Unlock
 import tech.idct.weighttracker.widget.WidgetUpdater
 import kotlin.coroutines.resume
 
@@ -73,6 +75,11 @@ class BillingManager(
         val message: String? = null,
         /** Paid for by a method that takes its time, cash at a shop for one. */
         val pending: Boolean = false,
+        /**
+         * Whether Play holds the purchase, as far as this run of the app has been told. Null
+         * until it has answered, or could not be asked. See [Unlock.ownedAfterList].
+         */
+        val owned: Boolean? = null,
     ) {
         /** What the paywall says: the last attempt, or the payment still under way. */
         val notice: String? get() = message ?: PENDING.takeIf { pending }
@@ -118,32 +125,35 @@ class BillingManager(
 
                 override fun onBillingServiceDisconnected() {
                     connecting = false
-                    _state.value = _state.value.copy(unreachable = true, message = UNREACHABLE)
+                    noAnswer(UNREACHABLE)
                 }
             })
         }.onFailure {
             connecting = false
             Log.w(TAG, "Could not connect to Play", it)
-            _state.value = _state.value.copy(unreachable = true, message = UNREACHABLE)
+            noAnswer(UNREACHABLE)
         }
     }
 
     /** Play's own text goes to the log: it names API versions and response codes. */
     private fun unreachable(result: BillingResult) {
         Log.w(TAG, "Play answered ${result.responseCode}: ${result.debugMessage}")
-        _state.value = _state.value.copy(
-            unreachable = true,
-            message = if (result.responseCode == BillingClient.BillingResponseCode.BILLING_UNAVAILABLE) {
+        noAnswer(
+            if (result.responseCode == BillingClient.BillingResponseCode.BILLING_UNAVAILABLE) {
                 NOT_SET_UP
             } else {
                 UNREACHABLE
-            },
+            }
         )
+    }
+
+    private fun noAnswer(message: String) {
+        _state.update { it.copy(unreachable = true, message = message, owned = it.owned ?: false) }
     }
 
     /** What the last attempt had to say is not news to somebody opening the paywall again. */
     fun onPaywallOpened() {
-        _state.value = _state.value.copy(message = null)
+        _state.update { it.copy(message = null) }
         connect()
     }
 
@@ -171,16 +181,19 @@ class BillingManager(
             }
             val details = queryResult.productDetailsList.firstOrNull { it.productId == productId }
             productDetails = details
-            val state = _state.value
-            _state.value = state.copy(
-                price = details?.oneTimePurchaseOfferDetails?.formattedPrice,
-                unreachable = details == null,
-                message = when {
-                    details == null -> NOT_ON_SALE
-                    state.unreachable -> null
-                    else -> state.message
-                },
-            )
+            _state.update { state ->
+                state.copy(
+                    price = details?.oneTimePurchaseOfferDetails?.formattedPrice,
+                    unreachable = details == null,
+                    // Not on sale, so no list that could settle it is asked for below.
+                    owned = if (details == null) state.owned ?: false else state.owned,
+                    message = when {
+                        details == null -> NOT_ON_SALE
+                        state.unreachable -> null
+                        else -> state.message
+                    },
+                )
+            }
             // Play has just reached its server, and it sells what this looks for. Only a
             // list asked for now can say that the purchase is gone.
             if (details != null) queryPurchases(conclusive = true)
@@ -198,7 +211,8 @@ class BillingManager(
                 .build()
         ) { result, purchases ->
             val answered = result.responseCode == BillingClient.BillingResponseCode.OK
-            if (answered) take(purchases, conclusive)
+            val paid = answered && take(purchases, conclusive)
+            _state.update { it.copy(owned = Unlock.ownedAfterList(it.owned, paid, conclusive, answered)) }
             then(answered && purchases.any { productId in it.products })
         }
     }
@@ -212,13 +226,13 @@ class BillingManager(
         if (!listed) scope.launch {
             delay(LIST_AGAIN_MS)
             queryPurchases(conclusive = false) { listedNow ->
-                if (!listedNow) _state.value = _state.value.copy(message = OWNED_NOT_LISTED)
+                if (!listedNow) _state.update { it.copy(message = OWNED_NOT_LISTED) }
             }
         }
     }
 
     fun launchPurchase(activity: Activity) {
-        _state.value = _state.value.copy(message = null)
+        _state.update { it.copy(message = null) }
         val details = productDetails.takeIf { client.isReady } ?: return connect()
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(
@@ -241,7 +255,8 @@ class BillingManager(
 
     private fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
         when (result.responseCode) {
-            BillingClient.BillingResponseCode.OK -> take(purchases.orEmpty(), conclusive = false)
+            BillingClient.BillingResponseCode.OK ->
+                if (take(purchases.orEmpty(), conclusive = false)) _state.update { it.copy(owned = true) }
 
             BillingClient.BillingResponseCode.USER_CANCELED -> Unit
 
@@ -253,29 +268,30 @@ class BillingManager(
 
     /**
      * What Play holds for this app: the unlock where it is paid for, or that it is on its
-     * way. Only a [conclusive] list says something by what is not in it.
+     * way. Only a [conclusive] list says something by what is not in it. True where it is
+     * paid for.
      */
-    private fun take(purchases: List<Purchase>, conclusive: Boolean) {
+    private fun take(purchases: List<Purchase>, conclusive: Boolean): Boolean {
         val ours = purchases.filter { productId in it.products }
         val paid = ours.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         paid.firstOrNull { !it.isAcknowledged }?.let { acknowledge(it) }
         val unclear = ours.any { it.purchaseState == Purchase.PurchaseState.UNSPECIFIED_STATE }
         if (paid.isNotEmpty() || (conclusive && !unclear)) note(owned = paid.isNotEmpty())
         val pending = paid.isEmpty() && ours.any { it.purchaseState == Purchase.PurchaseState.PENDING }
-        _state.value = _state.value.copy(pending = pending)
+        _state.update { it.copy(pending = pending) }
+        return paid.isNotEmpty()
     }
 
     private fun purchaseFailed(result: BillingResult) {
         Log.w(TAG, "Purchase answered ${result.responseCode}: ${result.debugMessage}")
-        _state.value = _state.value.copy(
-            message = when (result.responseCode) {
-                BillingClient.BillingResponseCode.SERVICE_DISCONNECTED,
-                BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
-                BillingClient.BillingResponseCode.NETWORK_ERROR -> UNREACHABLE
-                BillingClient.BillingResponseCode.BILLING_UNAVAILABLE -> NOT_SET_UP
-                else -> "The purchase did not complete. Nothing was charged."
-            }
-        )
+        val message = when (result.responseCode) {
+            BillingClient.BillingResponseCode.SERVICE_DISCONNECTED,
+            BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
+            BillingClient.BillingResponseCode.NETWORK_ERROR -> UNREACHABLE
+            BillingClient.BillingResponseCode.BILLING_UNAVAILABLE -> NOT_SET_UP
+            else -> "The purchase did not complete. Nothing was charged."
+        }
+        _state.update { it.copy(message = message) }
     }
 
     /**

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
 
 /**
@@ -86,4 +87,5 @@ object WtIcons {
     val DatePassed = Icons.Outlined.EventBusy
     val Restart = Icons.Outlined.RestartAlt
     val Scale = Icons.Outlined.Scale
+    val Tune = Icons.Outlined.Tune
 }

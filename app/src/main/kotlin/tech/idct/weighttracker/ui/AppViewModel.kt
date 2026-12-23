@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import tech.idct.weighttracker.data.account.BackupService
 import tech.idct.weighttracker.data.account.SupabaseAuth
 import tech.idct.weighttracker.data.account.SupabaseClient
+import tech.idct.weighttracker.data.ads.AdConsent
 import tech.idct.weighttracker.data.billing.BillingManager
 import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.data.health.SyncService
@@ -151,6 +152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val health = HealthConnectManager(app)
     private val syncService = SyncService(app, repo, health)
     val billing = BillingManager(app, repo)
+    val adConsent = AdConsent(app)
     private val supabase = SupabaseClient(app)
     val auth = SupabaseAuth(app, supabase)
     val backup = BackupService(app, supabase, auth, repo)

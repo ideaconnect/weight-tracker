@@ -74,6 +74,42 @@ class UnlockTest {
         assertFalse(free.takenBack)
     }
 
+    /** The lists Play answers with in one run of the app: paid, conclusive, answered. */
+    private fun owned(vararg lists: Triple<Boolean, Boolean, Boolean>): Boolean? =
+        lists.fold(null as Boolean?) { before, (paid, conclusive, answered) ->
+            Unlock.ownedAfterList(before, paid, conclusive, answered)
+        }
+
+    private val early = Triple(false, false, true)
+    private val sure = Triple(false, true, true)
+    private val listed = Triple(true, false, true)
+
+    @Test
+    fun `an early list without the purchase says nothing about who owns it`() {
+        assertEquals(null, owned())
+        assertEquals(null, owned(early))
+        assertEquals(false, owned(early, sure))
+        assertEquals(true, owned(early, Triple(true, true, true)))
+        assertEquals("the early one arrives late", true, owned(listed, early))
+        assertEquals("refunded while the app was open", false, owned(listed, sure))
+    }
+
+    @Test
+    fun `a conclusive list that fails leaves nothing to wait for`() {
+        val failed = Triple(false, true, false)
+        assertEquals(false, owned(early, failed))
+        assertEquals(true, owned(listed, failed))
+    }
+
+    @Test
+    fun `the banner waits for Play to say that nobody paid`() {
+        val free = Unlock()
+        assertFalse(free.bannerDue(owned = null))
+        assertFalse(free.bannerDue(owned = true))
+        assertTrue(free.bannerDue(owned = false))
+        listOf(null, true, false).forEach { assertFalse(paid.bannerDue(it)) }
+    }
+
     @Test
     fun `a clock put back starts the week again rather than ending it late`() {
         val doubted = paid.after(40 to false, 2 to false)

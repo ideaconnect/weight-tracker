@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onRoot
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.data.ads.AdConsent
 
 /**
  * The one rule, in one place, for both speech tests.
@@ -141,6 +142,14 @@ class ScreenSpeechTest : E2eTestBase() {
         tapTab("Plan")
         waitFor("Suggested plan")
         check("Plan with a stopped plan", spoken())
+
+        // Settings has one more row for somebody who sees the banner in Europe.
+        google.answer = AdConsent.State(adsAllowed = true, choicesOffered = true)
+        resetApp(seed = true)
+        launchApp()
+        tapTab("Settings")
+        waitFor("Ad privacy choices")
+        check("Settings with the ad choices", spoken())
     }
 
     /** Onboarding is the one screen a first-time user cannot avoid. */

@@ -53,7 +53,12 @@ class MainActivity : ComponentActivity() {
         // The launch intent is sticky: a recreation — dark mode flipping, a font
         // size change, a return from Recents after process death — arrives with the
         // same intent, and the log sheet a reminder had opened hours ago came back.
-        if (savedInstanceState == null) pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
+        // One that was not followed yet is kept, though.
+        pendingRoute = if (savedInstanceState == null) {
+            intent?.getStringExtra(EXTRA_ROUTE)
+        } else {
+            savedInstanceState.getString(EXTRA_ROUTE)
+        }
 
         setContent {
             WeightTrackerApp(
@@ -69,6 +74,11 @@ class MainActivity : ComponentActivity() {
                 viewModel.onAppResumed()
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(EXTRA_ROUTE, pendingRoute)
     }
 
     override fun onNewIntent(intent: Intent) {
