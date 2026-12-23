@@ -80,6 +80,9 @@ SCENARIOS = [
     ("plan-edit", "TrackingTest#editingAPlanKeepsItsOriginAndAsksNothing",
      "Editing a running plan moves the goal and leaves its pinned origin — and its start "
      "weight — exactly where they were."),
+    ("plan-edit-too-far", "TrackingTest#aGoalTooFarForAnEditStartsAgainFromToday",
+     "A goal the plan was never on course for starts again from today instead of stopping on the "
+     "spot, and a second weigh-in that morning cannot turn it into a different plan."),
     ("missed-plan", "TrackingTest#missedPlan",
      "A target date that goes by unmet: the app says so once, with the calendar struck out, "
      "and the new plan it offers keeps the original goal and starts from today."),

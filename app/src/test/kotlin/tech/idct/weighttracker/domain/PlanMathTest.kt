@@ -3,6 +3,7 @@ package tech.idct.weighttracker.domain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -820,5 +821,48 @@ class PlanMathTest {
         assertEquals(PlanMode.AT_PACE, next.mode)
         assertNull(next.targetDate)
         assertEquals(0.35f, next.ratePerWeek!!, 0.001f)
+    }
+
+    // ---- figures that follow the state ---------------------------------------
+
+    /**
+     * Past its date with the fitted line across the goal and the readings short of it,
+     * a missed plan said "On pace: tomorrow", every day.
+     */
+    @Test
+    fun `a missed plan projects no finish`() {
+        val entries = (0..50).map { WeightEntry(start.plusDays(it.toLong()), 82.4f - it * 0.14f, EntrySource.MANUAL) }
+        val plan = samplePlan.copy(targetDate = start.plusDays(50))
+        assertNotNull(PlanMath.stats(plan, entries, start.plusDays(49)).projectedFinish)
+        val missed = PlanMath.stats(plan, entries, start.plusDays(57))
+        assertEquals(PlanState.MISSED, missed.state)
+        assertNull(missed.projectedFinish)
+    }
+
+    @Test
+    fun `a second weigh-in on the first day moves the start`() {
+        assertEquals(82.9f, PlanMath.startedFrom(samplePlan, 82.9f)!!.startKg, 0.001f)
+    }
+
+    /** 74.8 over 75.5 turned a plan down to 75.0 into a plan to gain 0.2 kg. */
+    @Test
+    fun `a second weigh-in never makes it a different plan`() {
+        val nearly = samplePlan.copy(startKg = 75.5f)
+        assertNull("past the goal", PlanMath.startedFrom(nearly, 74.8f))
+        assertNull("on the goal", PlanMath.startedFrom(nearly, 75.0f))
+        val month = samplePlan.copy(targetDate = start.plusDays(35))
+        assertNull("out of reach by the date", PlanMath.startedFrom(month, 84.4f))
+    }
+
+    /** An edit keeps the first day, so the new line runs through weeks already lived. */
+    @Test
+    fun `an edit that would end the plan on the spot is noticed`() {
+        val daily = (0..57).map { WeightEntry(start.plusDays(it.toLong()), 82.4f - it * 0.056f, EntrySource.MANUAL) }
+        fun over(plan: Plan) = PlanMath.overOnceSaved(plan, daily, today)
+        assertFalse("half a kilo further is the same plan", over(samplePlan.copy(targetKg = 74.5f)))
+        assertTrue("eight weeks short of 65.0's line", over(samplePlan.copy(targetKg = 65f)))
+        val pace = samplePlan.edited(80f, PlanMode.AT_PACE, samplePlan.targetDate, 0.5f)
+        assertNull("a pace has no date of its own", pace.targetDate)
+        assertTrue("2.4 kg at half a kilo a week ended on day 34", over(pace.copy(targetKg = 79f)))
     }
 }

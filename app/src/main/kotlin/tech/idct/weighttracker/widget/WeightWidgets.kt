@@ -704,7 +704,10 @@ class RingWidget : BaseWeightWidget() {
                 val spokenKcal = Format.spokenKcal(stats) ?: kcal
                 Text(
                     kcal,
-                    style = TextStyle(color = ColorProvider(Color(palette.muted)), fontSize = kcalSp.sp),
+                    style = TextStyle(
+                        color = ColorProvider(Color(kcalColour(stats, palette))),
+                        fontSize = kcalSp.sp,
+                    ),
                     maxLines = 1,
                     modifier = GlanceModifier.semantics { contentDescription = spokenKcal },
                 )
@@ -793,7 +796,7 @@ class BarWidget : BaseWeightWidget() {
                     Text(
                         kcal,
                         style = TextStyle(
-                            color = ColorProvider(Color(palette.muted)),
+                            color = ColorProvider(Color(kcalColour(stats, palette))),
                             fontSize = (footerSp * k).sp,
                         ),
                         maxLines = 1,
@@ -1142,7 +1145,7 @@ class BigWidget : BaseWeightWidget() {
                 Text(
                     shownKcal,
                     style = TextStyle(
-                        color = ColorProvider(Color(palette.muted)),
+                        color = ColorProvider(Color(kcalColour(stats, palette))),
                         fontSize = kcalSp.sp,
                         textAlign = TextAlign.Center,
                     ),
@@ -1274,18 +1277,36 @@ class GlanceWidget : BaseWeightWidget() {
                         ),
                         maxLines = 1,
                     )
-                    val spokenLine = remainingLabel(stats, data) +
-                        (Format.spokenKcal(stats)?.let { ", $it" } ?: "")
-                    Text(
-                        if (kcal != null) "${remainingLabel(stats, data)} · $kcal"
-                        else remainingLabel(stats, data),
-                        style = TextStyle(
-                            color = ColorProvider(Color(palette.muted)),
-                            fontSize = (subSp * k).sp,
-                        ),
-                        maxLines = 1,
-                        modifier = GlanceModifier.semantics { contentDescription = spokenLine },
-                    )
+                    val left = remainingLabel(stats, data)
+                    val spokenKcal = Format.spokenKcal(stats)
+                    Row {
+                        Text(
+                            if (kcal != null) "$left · " else left,
+                            style = TextStyle(
+                                color = ColorProvider(Color(palette.muted)),
+                                fontSize = (subSp * k).sp,
+                            ),
+                            maxLines = 1,
+                            // Too narrow for the energy line, the strip still says it.
+                            modifier = GlanceModifier.semantics {
+                                contentDescription =
+                                    if (kcal != null || spokenKcal == null) left else "$left, $spokenKcal"
+                            },
+                        )
+                        if (kcal != null) {
+                            Text(
+                                kcal,
+                                style = TextStyle(
+                                    color = ColorProvider(Color(kcalColour(stats, palette))),
+                                    fontSize = (subSp * k).sp,
+                                ),
+                                maxLines = 1,
+                                modifier = GlanceModifier.semantics {
+                                    contentDescription = spokenKcal ?: kcal
+                                },
+                            )
+                        }
+                    }
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 Text(

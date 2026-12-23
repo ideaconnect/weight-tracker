@@ -48,6 +48,9 @@ already stopped when its date comes stays stopped, because one plan gets one end
 A plan with nothing logged against it just lapses. The trophy and "Time is up" are
 each shown once, marked off by `celebratedPlanKey` and `missedPlanKey`.
 
+Only a RUNNING plan has a rate, an energy figure or a projected finish. The other three
+are over, and a missed one used to say "On pace: tomorrow" every day.
+
 A dated plan stops after `STOP_AFTER_DAYS` (7) days in a row more than `TOLERANCE_KG`
 (0.6) on the wrong side of its line — outside the band the chart draws. A day without a
 weigh-in counts with the last weight known by then, and today counts only once it has a
@@ -571,6 +574,15 @@ wrong.
   first day. The route is an optional argument (`planEdit?restart={restart}`) so
   `Routes.PLAN_EDIT` still names the same destination — but `currentRoute` is then
   the *pattern*, so never compare it to `PLAN_EDIT`.
+- An edit keeps the plan's first day, so the new line runs through weeks already lived,
+  and some edits are over the moment they are saved: a faster pace can put the end in
+  the past, and a much lower goal leaves the last seven days outside its band.
+  `PlanMath.overOnceSaved` is the question, asked by the editor on every change, and
+  the answer turns "Save plan" into "Start this plan", from today. Without it the app
+  accepted the edit and showed "Time is up" or "Plan stopped" as the next screen.
+- The start weight follows a second weigh-in on the plan's first day only to where the
+  plan could have been started from (`PlanMath.startedFrom`). Moved blindly, 74.8 logged
+  over 75.5 turned a plan down to 75.0 into a plan to gain 0.2 kg.
 - An ending screen is a takeover, not a layer: Home is still composed underneath it
   and still hit-testable. `MissedScreen` and `SuccessScreen` therefore consume
   touches on their root. Without it a tap that missed a button reached whatever was

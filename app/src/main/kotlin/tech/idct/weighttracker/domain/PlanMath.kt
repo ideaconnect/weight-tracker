@@ -550,9 +550,10 @@ object PlanMath {
         // and on the 4x4's tile weeks after the trophy.
         val trend = if (reached) null
         else trend(counted, direction, since = plan.startDate, minDays = trendMinDays(plan))
-        // A stopped plan does not project either: the suggestion in its place carries
-        // the date worth reading, and two dates for one goal is one too many.
-        val projected = trend?.takeIf { it.perDay > 0.001f && state != PlanState.STOPPED }?.let {
+        // Nor on one that is over. A stopped plan has a suggestion carrying the date worth
+        // reading, and a missed one said "On pace: tomorrow" for as long as its fitted
+        // line had crossed a goal the readings had not.
+        val projected = trend?.takeIf { it.perDay > 0.001f && running }?.let {
             // From where the fitted line stands rather than from this morning's
             // reading, so one heavy breakfast does not move the finish by a week. A
             // line that has crossed ahead of the readings lands tomorrow, not today:
@@ -728,6 +729,39 @@ object PlanMath {
     fun validateTarget(startKg: Float, targetKg: Float): String? = when {
         abs(startKg - targetKg) < 0.05f -> "Target is the same as your starting weight."
         else -> null
+    }
+
+    /**
+     * [plan] begun from [kg] instead, or null where that is no longer the plan that was
+     * set: it would run the other way, start where it ends, or ask for more than
+     * [MAX_ACTIONABLE_KCAL].
+     *
+     * For a second weigh-in on the plan's first day, which moves the start to the later
+     * reading. Moved without these checks, 74.8 logged over 75.5 turned a plan down to
+     * 75.0 into a plan to gain 0.2 kg on the morning its goal was reached.
+     */
+    fun startedFrom(plan: Plan, kg: Float): Plan? {
+        val moved = plan.copy(startKg = kg)
+        val before = stats(plan, emptyList(), plan.startDate)
+        val after = stats(moved, emptyList(), plan.startDate)
+        return moved.takeIf {
+            validateTarget(kg, plan.targetKg) == null &&
+                after.direction == before.direction &&
+                after.pace != PlanPace.OUT_OF_REACH
+        }
+    }
+
+    /**
+     * Whether [plan], as edited, would be over the moment it was saved.
+     *
+     * An edit keeps the plan's first day, so the new line is drawn through weeks already
+     * lived. A faster pace can put its end in the past, and a lower goal can leave the
+     * last seven days outside its band. Both are fair plans from today and neither is one
+     * from then, so the editor starts them today instead.
+     */
+    fun overOnceSaved(plan: Plan, entries: List<WeightEntry>, today: LocalDate): Boolean {
+        val stats = stats(plan, entries, today)
+        return stats.stopped || stats.missed || stats.targetDatePassed
     }
 
     /** The grade for a daily energy figure. One rule, so no two surfaces differ. */

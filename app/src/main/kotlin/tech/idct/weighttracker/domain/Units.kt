@@ -28,8 +28,10 @@ object Units {
 
     /** A signed delta using the typographic minus the design uses throughout. */
     fun formatSigned(kg: Float, unit: WeightUnit, decimals: Int = 1): String {
-        val sign = if (kg > 0) "+" else "\u2212"
-        return sign + format(abs(kg), unit, decimals)
+        val size = format(abs(kg), unit, decimals)
+        // Judged on the figure printed: a change too small to print is not a direction.
+        val sign = if (size.none { it in '1'..'9' }) "" else if (kg > 0) "+" else "\u2212"
+        return sign + size
     }
 
     /** Round a stored kilogram value to the one decimal the schema keeps. */

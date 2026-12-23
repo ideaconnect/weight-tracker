@@ -31,7 +31,15 @@ data class Plan(
     val mode: PlanMode,
     val targetDate: LocalDate?,
     val ratePerWeek: Float?,
-)
+) {
+    /** The same plan aimed elsewhere: the first day and its weight stay (section 3). */
+    fun edited(targetKg: Float, mode: PlanMode, targetDate: LocalDate?, ratePerWeek: Float?): Plan = copy(
+        targetKg = targetKg,
+        mode = mode,
+        targetDate = targetDate.takeIf { mode == PlanMode.BY_DATE },
+        ratePerWeek = ratePerWeek.takeIf { mode == PlanMode.AT_PACE },
+    )
+}
 
 data class AppSettings(
     val unit: WeightUnit = WeightUnit.KG,

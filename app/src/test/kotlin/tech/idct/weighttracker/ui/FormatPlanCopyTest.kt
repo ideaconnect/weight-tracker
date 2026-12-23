@@ -286,7 +286,15 @@ class FormatPlanCopyTest {
             entry(day57.minusDays(7), 79.2f),
             entry(day57, 79.2f),
         )
+        assertEquals("0.0", Format.weekChange(flat, kg))
         assertEquals("no change over seven days", Format.spokenWeekChange(flat, kg))
+
+        // Too small to print is no direction either: it used to say "−0.0".
+        val still = flat.copy(weekChangeKg = 0.04f)
+        assertEquals("0.0", Format.weekChange(still, kg))
+        assertEquals("no change over seven days", Format.spokenWeekChange(still, kg))
+        assertEquals("−0.1", Format.weekChange(still, WeightUnit.LB))
+        assertEquals("0.1 lb down over seven days", Format.spokenWeekChange(still, WeightUnit.LB))
 
         // Nothing to compare against is not a change of zero.
         val alone = stats(entry(start, 82.4f), entry(day57, 79.2f))

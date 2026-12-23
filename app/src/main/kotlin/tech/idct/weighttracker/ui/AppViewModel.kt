@@ -105,7 +105,8 @@ data class AppUiState(
 ) {
     val stats: PlanStats? = plan?.let { PlanMath.stats(it, entries, today) }
     val behind: Boolean get() = stats?.behind == true
-    val currentKg: Float? get() = entries.lastOrNull()?.kg
+    /** The last weight up to today: a row dated after it is not the current one. */
+    val currentKg: Float? get() = entries.lastOrNull { !it.date.isAfter(today) }?.kg
     val hasEntries: Boolean get() = entries.isNotEmpty()
 
     /** One celebration per plan; the key survives edits that keep the same goal. */
@@ -455,35 +456,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Section 3: startDate and startKg are pinned when the plan is created and the
      * plan line always begins there, so editing an existing plan leaves them alone.
+     * A first plan, and one that replaces another, goes through [startPlan].
      */
-    fun savePlan(
-        targetKg: Float,
-        mode: PlanMode,
-        targetDate: LocalDate?,
-        ratePerWeek: Float?,
-        startKg: Float? = null,
-    ) {
+    fun savePlan(targetKg: Float, mode: PlanMode, targetDate: LocalDate?, ratePerWeek: Float?) {
         viewModelScope.launch {
-            val existing = repo.plan()
-            val entries = repo.entries()
-            val plan = if (existing != null) {
-                existing.copy(
-                    targetKg = targetKg,
-                    mode = mode,
-                    targetDate = if (mode == PlanMode.BY_DATE) targetDate else null,
-                    ratePerWeek = if (mode == PlanMode.AT_PACE) ratePerWeek else null,
-                )
-            } else {
-                PlanMath.newPlan(
-                    today = LocalDate.now(),
-                    // Exactly the weight the edit screen said it would start from.
-                    startKg = startKg ?: entries.lastOrNull()?.kg ?: DEFAULT_START_KG,
-                    targetKg = targetKg,
-                    mode = mode,
-                    targetDate = targetDate,
-                    ratePerWeek = ratePerWeek,
-                )
-            }
+            val existing = repo.plan() ?: return@launch
+            val plan = existing.edited(targetKg, mode, targetDate, ratePerWeek)
             // The same gate as startPlan's, on the plan as it would really be
             // saved — an edit keeps §3's pinned origin, so the pace is measured from
             // that weight and that date rather than from today's.
