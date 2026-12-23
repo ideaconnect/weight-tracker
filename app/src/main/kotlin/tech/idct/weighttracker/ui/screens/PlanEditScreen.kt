@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,17 +106,17 @@ fun PlanEditScreen(
     val today = state.today
     val currentKg = state.currentKg ?: plan?.startKg ?: DEFAULT_START_KG
 
-    var targetKg by remember { mutableFloatStateOf(goalBasis?.targetKg ?: (currentKg - 5f)) }
-    var mode by remember { mutableStateOf(goalBasis?.mode ?: PlanMode.BY_DATE) }
+    var targetKg by rememberSaveable { mutableFloatStateOf(goalBasis?.targetKg ?: (currentKg - 5f)) }
+    var mode by rememberSaveable { mutableStateOf(goalBasis?.mode ?: PlanMode.BY_DATE) }
     // Never adopt a stored date that has already gone by. §13 routes users here
     // precisely because the target date has passed, and offering it back as the
     // selected option made every derived figure divide by a clamped single day.
-    var targetDate by remember {
+    var targetDate by rememberSaveable {
         mutableStateOf(
             goalBasis?.targetDate?.takeIf { it.isAfter(today) } ?: defaultDateOptions(today).first()
         )
     }
-    var ratePerWeek by remember { mutableFloatStateOf(goalBasis?.ratePerWeek ?: 0.34f) }
+    var ratePerWeek by rememberSaveable { mutableFloatStateOf(goalBasis?.ratePerWeek ?: 0.34f) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val dateOptions = remember(today, targetDate) {

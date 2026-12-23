@@ -234,6 +234,12 @@ abstract class E2eTestBase {
         compose.waitForIdle()
     }
 
+    /** What a change of theme or font size does: the same screen, built again. */
+    protected fun rebuildScreen() {
+        checkNotNull(scenario) { "launchApp first" }.recreate()
+        compose.waitForIdle()
+    }
+
     /**
      * The launcher's own way in, and the only one that survives being sent to the
      * background and brought back: ActivityScenario cannot follow an activity

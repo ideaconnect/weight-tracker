@@ -470,7 +470,16 @@ wrong.
   bin on the edit sheet, read what deleting would cost and decided against it lost
   the screen they were on — a strange answer to "keep it". `AppViewModel.keepEntry`
   reopens the sheet rather than clearing the slot; anything else that stacks an
-  overlay on an overlay needs the same.
+  overlay on an overlay needs the same, on the dialog's own buttons and on system back.
+- A screen that is finished with is not left under the next one. The plan editor hands over
+  to the Plan *tab*, and the Health Connect step is replaced by Background sync; pushed on
+  top instead, back returned to a form that was already saved. The welcome runs on a stack
+  without Home in it, and `pastWelcome` asks the stack: `onboardingComplete` is written
+  before the last permission dialog opens, so by the time it answers the setting lies.
+- Android builds the screen again on a change of theme or font size. The view model and the
+  back stack survive that and `remember` does not: a flag beside the stack that said "not
+  started yet" sent the second step of the welcome back to the first. What somebody has
+  typed or stepped to is `rememberSaveable`. `welcome-survives` walks it.
 - Deleting a day is not just removing a row: §4 writes a tombstone, so the day is
   held empty against the next sync until it is logged by hand again. It used to be
   one tap on a bin icon with a toast saying "Entry removed" — irreversible, with a

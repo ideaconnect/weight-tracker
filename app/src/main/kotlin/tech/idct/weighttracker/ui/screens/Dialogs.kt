@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -465,10 +466,10 @@ fun StartWeightDialog(
     val colors = WtTheme.colors
     // The synced figure is offered, not taken: "enter a different weight" swaps this
     // panel for the stepper, still holding that figure as its starting point.
-    var overriding by remember(need) { mutableStateOf(false) }
+    var overriding by rememberSaveable(need) { mutableStateOf(false) }
     val confirming = need == StartWeightNeed.CONFIRM_SYNCED && !overriding
     val opening = syncedKg ?: lastKnownKg ?: DEFAULT_START_KG
-    var kg by remember(need, syncedKg) { mutableFloatStateOf(Units.asShown(opening, unit)) }
+    var kg by rememberSaveable(need, syncedKg) { mutableFloatStateOf(Units.asShown(opening, unit)) }
     val chosen = if (confirming) (syncedKg ?: kg) else kg
 
     fun step(by: Float) {

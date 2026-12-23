@@ -93,6 +93,12 @@ SCENARIOS = [
      "chart was, on Home and on the Plan screen, and one tap starts it and brings the chart back."),
     ("plan-resumed", "TrackingTest#aWeightBackInTheBandResumesAStoppedPlan",
      "A stopped plan is not final: one weigh-in back inside the band picks it up again."),
+    ("back-navigation", "NavigationTest#backGoesWhereItCameFrom",
+     "Back from a saved plan is Home and not the editor, back on \"Delete this day?\" keeps the "
+     "sheet, and back from Background sync leaves its switch alone."),
+    ("welcome-survives", "NavigationTest#theWelcomeSurvivesTheScreenBeingRebuilt",
+     "A change of theme or font size rebuilds the screen: the step of the welcome, the figure "
+     "typed on the keypad and the goal in the editor are all still there."),
     ("history-edit", "HistoryTest#editingAnEntryFromTheListMovesEverythingDerivedFromIt",
      "Correct a weight from the History list: the row, the sheet's source sentence, Home's "
      "margin and the snapshot the widgets draw from all follow it."),
