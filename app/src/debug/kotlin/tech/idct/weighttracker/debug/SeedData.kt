@@ -7,6 +7,9 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.util.SizeF
+import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.units.Mass
 import tech.idct.weighttracker.data.db.AppDatabase
 import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.data.repo.WeightRepository
@@ -184,19 +187,16 @@ object SeedData {
     suspend fun hcWrite(app: Context) {
         val health = HealthConnectManager(app)
         val today = LocalDate.now()
-        val written = listOf(
-            Triple(today.minusDays(2), 81.9f, 7),
-            Triple(today.minusDays(1), 81.1f, 6),
-            Triple(today.minusDays(1), 88.8f, 20),
-        ).count { (date, kg, hour) ->
-            health.writeWeight(
-                date = date,
-                kg = kg,
-                atTime = date.atTime(hour, 0)
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toInstant(),
-            )
+        val records = listOf(
+            Triple(today.minusDays(2), 81.9, 7),
+            Triple(today.minusDays(1), 81.1, 6),
+            Triple(today.minusDays(1), 88.8, 20),
+        ).map { (date, kg, hour) ->
+            // Unnamed, as another app writes them: the app's own are one a day.
+            val time = date.atTime(hour, 0).atZone(java.time.ZoneId.systemDefault())
+            WeightRecord(time.toInstant(), time.offset, Mass.kilograms(kg), Metadata.manualEntry())
         }
+        val written = health.client?.insertRecords(records)?.recordIdsList?.size ?: 0
         val db = AppDatabase.get(app)
         listOf(today.minusDays(1), today.minusDays(2)).forEach { date ->
             db.entries().deleteByDate(date.toEpochDay())

@@ -911,6 +911,19 @@ Five things asked for after living with the app on a phone.
   say the step they take ("+1.0", not "+2.2"), paces are round figures in pounds, the
   chart names its band in the unit in use, and the keypad stops at the one decimal kept.
 
+- **Sync ends, and ends with the same answer every time.** On Android 13 and older it
+  read the first page of Health Connect for ever. A synced day takes the earliest reading
+  however late it arrives, and a reading corrected at its source is corrected here. A
+  weight typed while a sync is running is safe from it. Readings no scale of an adult
+  gives (under 20 kg) are left out.
+
+- **One record a day in Health Connect.** Logging twice or correcting a day replaces the
+  app's own record there instead of adding another, and a correction from History is
+  written too. Records written before this stay as they are.
+
+- **A phone without Health Connect is not asked about it.** The step after the welcome,
+  the card and the line on Home and the rows in Settings are gone there.
+
 - **A goal met before the plan began no longer finishes it.** Anybody who had
   ever weighed the target — last winter, before putting it back on — was shown
   the trophy and a full bar on the first morning of the new plan. Only readings

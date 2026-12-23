@@ -193,7 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppUiState())
 
-    private val _healthState = MutableStateFlow(HealthState())
+    private val _healthState = MutableStateFlow(HealthState(available = health.isAvailable))
     val healthState: StateFlow<HealthState> = _healthState
 
     var overlay by mutableStateOf<Overlay>(Overlay.None)
@@ -395,6 +395,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             repo.updateEntry(date, kg)
             dismissOverlay()
+            syncService.writeBack(date, kg)
             WidgetUpdater.updateAll(getApplication())
             if (date == LocalDate.now()) Reminder.dismiss(getApplication())
             showToast("Entry saved")

@@ -14,6 +14,7 @@ import tech.idct.weighttracker.domain.AppSettings
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.SyncMerge
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import java.time.LocalDate
@@ -39,7 +40,7 @@ class WeightRepository(private val db: AppDatabase) {
      * Saving by hand also lifts any tombstone, since the user has clearly changed
      * their mind about that day.
      */
-    suspend fun saveManualEntry(date: LocalDate, kg: Float) {
+    suspend fun saveManualEntry(date: LocalDate, kg: Float) = db.withTransaction {
         val rounded = Units.asShown(kg, settings().unit)
         db.tombstones().clear(date.toEpochDay())
         db.entries().upsert(
@@ -83,44 +84,29 @@ class WeightRepository(private val db: AppDatabase) {
      * §4 rule 5: deleting removes the entry locally and it must not be re-imported,
      * so the date keeps a tombstone.
      */
-    suspend fun deleteEntry(date: LocalDate) {
+    suspend fun deleteEntry(date: LocalDate) = db.withTransaction {
         db.entries().deleteByDate(date.toEpochDay())
         db.tombstones().put(TombstoneRow(date.toEpochDay()))
     }
 
     /**
-     * §4 rule 2, applied per day. The incoming list is expected to hold at most one
-     * record per day already (§4 rule 3 picks the earliest of the day).
+     * Stores what [SyncMerge] takes from [incoming], which holds at most one reading per
+     * day, and returns how many days are new.
+     *
+     * In one transaction with the read it is judged on: a weight typed while a sync was
+     * running used to be written over by the reading it had just replaced.
      */
-    suspend fun mergeHealthConnectEntries(incoming: List<WeightEntry>): Int {
-        if (incoming.isEmpty()) return 0
-        val unit = settings().unit
-        val tombstoned = db.tombstones().allDates().toSet()
-        val existing = db.entries().all().associateBy { it.date }
-        val toWrite = mutableListOf<EntryRow>()
-
-        for (record in incoming) {
-            val key = record.date.toEpochDay()
-            if (key in tombstoned) continue
-            val local = existing[key]
-            val row = record.copy(kg = Units.asShown(record.kg, unit)).toRow()
-            when {
-                local == null -> toWrite += row
-
-                local.source == EntrySource.MANUAL -> Unit // manual entries win
-
-                // An existing synced entry is overwritten by the newer record, and by the
-                // same one read again: corrected at its source, or rounded for a unit the
-                // reader has since changed.
-                (record.recordedAt ?: 0L) > (local.recordedAt ?: 0L) ||
-                    record.recordedAt == local.recordedAt && row.kg != local.kg -> toWrite += row
-            }
-        }
-        if (toWrite.isNotEmpty()) db.entries().upsertAll(toWrite)
-        toWrite.lastOrNull { it.date == LocalDate.now().toEpochDay() }?.let {
-            repinPlanStartIfToday(LocalDate.ofEpochDay(it.date), it.kg)
-        }
-        return toWrite.size
+    suspend fun mergeHealthConnectEntries(incoming: List<WeightEntry>): Int = db.withTransaction {
+        val stored = entries().associateBy { it.date }
+        val toStore = SyncMerge.toStore(
+            incoming = incoming,
+            stored = stored,
+            deleted = db.tombstones().allDates().map(LocalDate::ofEpochDay).toSet(),
+            unit = settings().unit,
+        )
+        db.entries().upsertAll(toStore.map { it.toRow() })
+        toStore.lastOrNull()?.let { repinPlanStartIfToday(it.date, it.kg) }
+        toStore.count { it.date !in stored }
     }
 
     // ---- plan --------------------------------------------------------------

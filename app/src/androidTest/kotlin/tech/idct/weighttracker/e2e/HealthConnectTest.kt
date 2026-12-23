@@ -1,13 +1,16 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.debug.SeedData
 import java.time.LocalDate
+import kotlin.math.abs
 
 /**
  * §4 both ways: records written by other apps come in on app open (earliest of
@@ -60,7 +63,20 @@ class HealthConnectTest : E2eTestBase() {
     @Test
     fun syncToHealthConnect() {
         resetApp(seed = true)
-        runBlocking { repo.updateSettings { it.copy(healthConnectEnabled = true) } }
+        val today = LocalDate.now()
+        val health = HealthConnectManager(app)
+        val zone = java.time.ZoneId.systemDefault()
+        val thisMorning = TimeRangeFilter.between(
+            today.atStartOfDay(zone).toInstant(), today.plusDays(1).atStartOfDay(zone).toInstant(),
+        )
+        fun writtenToday(): List<Double> = runBlocking {
+            health.client!!.readRecords(ReadRecordsRequest(WeightRecord::class, thisMorning))
+                .records.map { it.weight.inKilograms }
+        }
+        runBlocking {
+            health.client!!.deleteRecords(WeightRecord::class, thisMorning)
+            repo.updateSettings { it.copy(healthConnectEnabled = true) }
+        }
         launchApp()
         waitFor("79.2", substring = true)
 
@@ -68,15 +84,21 @@ class HealthConnectTest : E2eTestBase() {
         logWeightViaKeypad("78.9")
         waitFor("78.9", substring = true)
         screenshot("logged-locally")
+        pollUntil(timeoutMs = 40_000) { writtenToday().singleOrNull()?.let { abs(it - 78.9) < 0.01 } == true }
 
-        val today = LocalDate.now()
-        val health = HealthConnectManager(app)
-        pollUntil(timeoutMs = 40_000) {
-            runBlocking {
-                health.readWeights(today, today).any { kotlin.math.abs(it.kg - 78.9f) < 0.01f }
-            }
-        }
-        assertTrue(runBlocking { health.readWeights(today, today) }.isNotEmpty())
+        // Logged again and then corrected from History: still one record for the day, with
+        // the last word in it. Every save used to leave another.
+        tapByDescription("Log weight")
+        logWeightViaKeypad("78.7")
+        waitFor("78.7", substring = true)
+        pollUntil(timeoutMs = 40_000) { writtenToday().singleOrNull()?.let { abs(it - 78.7) < 0.01 } == true }
+        tapTab("History")
+        tap(today.format(tech.idct.weighttracker.ui.Format.monthDay))
+        waitFor("Edit entry")
+        tapByDescription("Lower by 0.1")
+        tap("Save changes")
+        waitUntilGone("Edit entry")
+        pollUntil(timeoutMs = 40_000) { writtenToday().singleOrNull()?.let { abs(it - 78.6) < 0.01 } == true }
         screenshot("written-to-health-connect")
     }
 }

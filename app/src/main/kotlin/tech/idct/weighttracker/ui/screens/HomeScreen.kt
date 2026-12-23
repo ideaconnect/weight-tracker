@@ -61,6 +61,8 @@ fun HomeScreen(
     onNewPlan: () -> Unit,
     /** Start the plan suggested in place of one that has stopped. */
     onStartSuggested: (SuggestedPlan) -> Unit,
+    /** Whether this phone has Health Connect. One that has not is never asked about it. */
+    healthAvailable: Boolean,
     onHealthConnect: () -> Unit,
     onLog: () -> Unit,
     onSyncNow: () -> Unit,
@@ -294,36 +296,38 @@ fun HomeScreen(
         }
 
         // The sync line, with a manual "Sync now" beside it.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                Format.syncLine(state.settings),
-                style = TextStyle(fontSize = 11.5.sp),
-                color = colors.muted,
-                modifier = Modifier.weight(1f, fill = false),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (healthAvailable) {
             Row(
-                modifier = Modifier
-                    .height(WtDimens.touchTarget)
-                    .clip(RoundedCornerShape(22.dp))
-                    .clickable(enabled = !syncing) {
-                        if (state.settings.healthConnectEnabled) onSyncNow() else onHealthConnect()
-                    }
-                    .padding(horizontal = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Icon(WtIcons.Sync, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onTrack)
                 Text(
-                    if (syncing) "Syncing…" else if (state.settings.healthConnectEnabled) "Sync now" else "Connect",
-                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-                    color = colors.onTrack,
+                    Format.syncLine(state.settings),
+                    style = TextStyle(fontSize = 11.5.sp),
+                    color = colors.muted,
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Row(
+                    modifier = Modifier
+                        .height(WtDimens.touchTarget)
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(enabled = !syncing) {
+                            if (state.settings.healthConnectEnabled) onSyncNow() else onHealthConnect()
+                        }
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(WtIcons.Sync, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onTrack)
+                    Text(
+                        if (syncing) "Syncing…" else if (state.settings.healthConnectEnabled) "Sync now" else "Connect",
+                        style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+                        color = colors.onTrack,
+                    )
+                }
             }
         }
 
@@ -361,7 +365,8 @@ private fun NoPlanCard(onPlanEdit: () -> Unit) {
 fun EmptyHomeScreen(
     state: AppUiState,
     onLogFirst: () -> Unit,
-    onImport: () -> Unit,
+    /** Null on a phone without Health Connect. */
+    onImport: (() -> Unit)?,
     onSetGoal: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -428,12 +433,14 @@ fun EmptyHomeScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ShortcutCard(
-                icon = WtIcons.EcgHeart,
-                title = "Import from Health Connect",
-                subtitle = "Pull in history your scale already recorded",
-                onClick = onImport,
-            )
+            if (onImport != null) {
+                ShortcutCard(
+                    icon = WtIcons.EcgHeart,
+                    title = "Import from Health Connect",
+                    subtitle = "Pull in history your scale already recorded",
+                    onClick = onImport,
+                )
+            }
             ShortcutCard(
                 icon = WtIcons.Flag,
                 title = "Set a goal",
@@ -452,7 +459,7 @@ private fun ShortcutCard(
     onClick: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    WtCard(onClick = onClick, contentPadding = 15.dp) {
+    WtCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, contentPadding = 15.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp), tint = colors.muted)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

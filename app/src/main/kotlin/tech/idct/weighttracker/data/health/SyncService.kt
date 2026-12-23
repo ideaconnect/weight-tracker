@@ -21,8 +21,8 @@ class SyncService(
 
     /**
      * Section 4: the optional write-back of a manual entry, on whenever the write
-     * grant exists. Both ways of logging — the sheet and the notification's inline
-     * field — come through here, so they cannot diverge again. Fails quietly: the
+     * grant exists. Every way of logging — the sheet, a correction from History and the
+     * notification's inline field — comes through here, so they cannot diverge again. Fails quietly: the
      * local database is the source of truth and already holds the entry.
      */
     suspend fun writeBack(date: LocalDate, kg: Float): Boolean = runCatching {
@@ -47,6 +47,10 @@ class SyncService(
         // the first sync with a plan never looked before the plan at all, so the
         // history a scale already held was left behind. Reading is cheap: a year
         // of weigh-ins is a few hundred rows, paged.
+        //
+        // What comes back is less than a year on a new connection. Health Connect gives
+        // an app nothing other apps wrote more than 30 days before its first grant,
+        // unless it holds READ_HEALTH_DATA_HISTORY, which this one does not ask for.
         val plan = repo.plan()
         val from = listOfNotNull(
             LocalDate.now().minusYears(1),
