@@ -954,6 +954,12 @@ Five things asked for after living with the app on a phone.
   and after midnight into the new day's prompt. It stays now until it is swiped away
   or the next morning's reminder takes its place, and goes if the entry is deleted.
 
+- **A bad moment no longer needs a restart.** With Google Play out of reach the paywall's
+  button was disabled until the app was started again; it says "Try again" now, and the
+  app asks again by itself on every return. Once paid for, the paywall closes. A busy
+  account server no longer signs anybody out. And a backup that stopped because another
+  device holds a newer copy says so on the Settings row, not only on the Account screen.
+
 ### Known gaps
 
 

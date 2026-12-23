@@ -38,18 +38,23 @@ class BillingManager(
 ) {
     companion object {
         private const val TAG = "BillingManager"
+
+        private const val UNREACHABLE = "Google Play can't be reached right now."
+        private const val NOT_SET_UP =
+            "Google Play can't take payments on this phone. Check that you're signed in to the Play Store."
+        private const val NOT_ON_SALE = "Google Play isn't offering the unlock right now."
+        private const val PENDING =
+            "The payment is pending. Widgets unlock as soon as it goes through."
     }
 
     /** The single non-consumable in-app product, from res/values/oauth.xml. */
     private val productId: String get() = context.getString(R.string.billing_product_id)
 
-    enum class Availability { UNKNOWN, READY, UNAVAILABLE }
-
     data class State(
-        val availability: Availability = Availability.UNKNOWN,
         /** Localised price from Play, e.g. "$1.50". Null until Play answers. */
         val price: String? = null,
-        val purchaseInFlight: Boolean = false,
+        /** Play did not answer the last time it was asked. */
+        val unreachable: Boolean = false,
         val message: String? = null,
     )
 
@@ -65,41 +70,60 @@ class BillingManager(
         .enablePendingPurchases(
             PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
         )
+        // Not enableAutoServiceReconnection: with it `isReady` says yes to a connection that
+        // never opened, and every call spends four seconds on retries before it fails.
         .build()
 
+    /**
+     * Connects, or asks Play again over the connection there is. One that failed, or that
+     * Play dropped to update itself, is opened again on every return to the app, when the
+     * paywall opens and by its button: it used to stay closed, with the button disabled,
+     * until the app was started again.
+     */
     fun connect() {
-        if (client.isReady || connecting) {
-            if (client.isReady) refresh()
-            return
-        }
+        if (client.isReady) return refresh()
+        if (connecting) return
         connecting = true
         runCatching {
             client.startConnection(object : BillingClientStateListener {
                 override fun onBillingSetupFinished(result: BillingResult) {
                     connecting = false
                     if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                        _state.value = _state.value.copy(availability = Availability.READY, message = null)
                         refresh()
                     } else {
-                        _state.value = _state.value.copy(
-                            availability = Availability.UNAVAILABLE,
-                            message = result.debugMessage.ifBlank { "Google Play billing is unavailable" },
-                        )
+                        unreachable(result)
                     }
                 }
 
                 override fun onBillingServiceDisconnected() {
                     connecting = false
-                    _state.value = _state.value.copy(availability = Availability.UNAVAILABLE)
+                    _state.value = _state.value.copy(unreachable = true, message = UNREACHABLE)
                 }
             })
         }.onFailure {
             connecting = false
-            _state.value = _state.value.copy(
-                availability = Availability.UNAVAILABLE,
-                message = "Google Play billing is unavailable on this device",
-            )
+            Log.w(TAG, "Could not connect to Play", it)
+            _state.value = _state.value.copy(unreachable = true, message = UNREACHABLE)
         }
+    }
+
+    /** Play's own text goes to the log: it names API versions and response codes. */
+    private fun unreachable(result: BillingResult) {
+        Log.w(TAG, "Play answered ${result.responseCode}: ${result.debugMessage}")
+        _state.value = _state.value.copy(
+            unreachable = true,
+            message = if (result.responseCode == BillingClient.BillingResponseCode.BILLING_UNAVAILABLE) {
+                NOT_SET_UP
+            } else {
+                UNREACHABLE
+            },
+        )
+    }
+
+    /** What the last attempt had to say is not news to somebody opening the paywall again. */
+    fun onPaywallOpened() {
+        _state.value = _state.value.copy(message = null)
+        connect()
     }
 
     private fun refresh() {
@@ -120,13 +144,21 @@ class BillingManager(
             .build()
         client.queryProductDetailsAsync(params) { result, queryResult ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-                Log.w(TAG, "Product query failed: ${result.debugMessage}")
+                // A price Play has already given stays good for as long as it can be bought.
+                if (productDetails == null) unreachable(result)
                 return@queryProductDetailsAsync
             }
             val details = queryResult.productDetailsList.firstOrNull { it.productId == productId }
             productDetails = details
-            _state.value = _state.value.copy(
-                price = details?.oneTimePurchaseOfferDetails?.formattedPrice
+            val state = _state.value
+            _state.value = state.copy(
+                price = details?.oneTimePurchaseOfferDetails?.formattedPrice,
+                unreachable = details == null,
+                message = when {
+                    details == null -> NOT_ON_SALE
+                    state.unreachable -> null
+                    else -> state.message
+                },
             )
         }
     }
@@ -153,15 +185,8 @@ class BillingManager(
     }
 
     fun launchPurchase(activity: Activity) {
-        val details = productDetails
-        if (details == null) {
-            _state.value = _state.value.copy(
-                message = "This device cannot reach Google Play right now.",
-            )
-            connect()
-            return
-        }
-        _state.value = _state.value.copy(purchaseInFlight = true, message = null)
+        _state.value = _state.value.copy(message = null)
+        val details = productDetails.takeIf { client.isReady } ?: return connect()
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(
                 listOf(
@@ -172,24 +197,20 @@ class BillingManager(
             )
             .build()
         val result = client.launchBillingFlow(activity, params)
-        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-            _state.value = _state.value.copy(
-                purchaseInFlight = false,
-                message = result.debugMessage.ifBlank { "Could not open the Play billing sheet" },
-            )
-        }
+        if (result.responseCode != BillingClient.BillingResponseCode.OK) purchaseFailed(result)
     }
 
     private fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
-        _state.value = _state.value.copy(purchaseInFlight = false)
         when (result.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
-                purchases.orEmpty()
-                    .filter { productId in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED }
-                    .forEach {
-                        acknowledgeIfNeeded(it)
-                        grant()
-                    }
+                val ours = purchases.orEmpty().filter { productId in it.products }
+                ours.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }.forEach {
+                    acknowledgeIfNeeded(it)
+                    grant()
+                }
+                if (ours.any { it.purchaseState == Purchase.PurchaseState.PENDING }) {
+                    _state.value = _state.value.copy(message = PENDING)
+                }
             }
 
             BillingClient.BillingResponseCode.USER_CANCELED -> Unit
@@ -199,10 +220,21 @@ class BillingManager(
                 restorePurchases()
             }
 
-            else -> _state.value = _state.value.copy(
-                message = result.debugMessage.ifBlank { "The purchase did not complete" }
-            )
+            else -> purchaseFailed(result)
         }
+    }
+
+    private fun purchaseFailed(result: BillingResult) {
+        Log.w(TAG, "Purchase answered ${result.responseCode}: ${result.debugMessage}")
+        _state.value = _state.value.copy(
+            message = when (result.responseCode) {
+                BillingClient.BillingResponseCode.SERVICE_DISCONNECTED,
+                BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
+                BillingClient.BillingResponseCode.NETWORK_ERROR -> UNREACHABLE
+                BillingClient.BillingResponseCode.BILLING_UNAVAILABLE -> NOT_SET_UP
+                else -> "The purchase did not complete. Nothing was charged."
+            }
+        )
     }
 
     private fun acknowledgeIfNeeded(purchase: Purchase) {
@@ -219,10 +251,6 @@ class BillingManager(
                 WidgetUpdater.updateAll(context)
             }
         }
-    }
-
-    fun dismissMessage() {
-        _state.value = _state.value.copy(message = null)
     }
 
     fun release() {

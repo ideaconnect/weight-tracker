@@ -109,6 +109,8 @@ fun AccountScreen(
 
     // Signing in and out are the only ways across this line, whichever panel
     // they happen on.
+    LaunchedEffect(Unit) { viewModel.onAccountOpened() }
+
     LaunchedEffect(session) {
         if (session != null && panel !in signedInPanels) {
             panel = Panel.SIGNED_IN
@@ -617,8 +619,8 @@ fun AccountScreen(
 
     // §11: a wholesale replace must never silently win. When the stored backup was
     // written by another device, the user picks which copy survives.
-    val conflict = viewModel.backupConflict
-    DialogScaffold(visible = conflict != null, onDismiss = viewModel::dismissBackupConflict) {
+    val conflict = viewModel.backupConflict.takeUnless { viewModel.backupConflictPutOff }
+    DialogScaffold(visible = conflict != null, onDismiss = viewModel::putOffBackupConflict) {
         conflict?.let { BackupConflictPanel(it, viewModel) }
     }
 }
@@ -660,7 +662,7 @@ private fun BackupConflictPanel(
             label = "Restore that backup instead",
             icon = WtIcons.Restore,
             onClick = {
-                viewModel.dismissBackupConflict()
+                viewModel.putOffBackupConflict()
                 viewModel.backupRestore()
             },
         )
@@ -672,7 +674,7 @@ private fun BackupConflictPanel(
         )
         Box(
             modifier = Modifier.fillMaxWidth().height(46.dp)
-                .clickable(onClick = viewModel::dismissBackupConflict),
+                .clickable(onClick = viewModel::putOffBackupConflict),
             contentAlignment = Alignment.Center,
         ) {
             Text(

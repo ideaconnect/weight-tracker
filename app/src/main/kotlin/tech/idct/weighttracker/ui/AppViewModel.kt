@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -213,8 +214,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var backupMessage by mutableStateOf<String?>(null)
         private set
 
-    /** Set when the stored backup was written by some other device. */
+    /**
+     * Set while the stored backup is some other device's and nobody has said which copy
+     * to keep. Uploads fail until then, so it stands until it is settled: Settings says
+     * "Backup paused" from it.
+     */
     var backupConflict by mutableStateOf<BackupService.Result.Conflict?>(null)
+        private set
+
+    /** "Decide later": the question waits for the next visit to the Account screen. */
+    var backupConflictPutOff by mutableStateOf(false)
         private set
 
     /** Distinguishes "we signed out" from "the session died under us". */
@@ -227,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshHealthState()
         watchForBackup()
         watchSession()
+        watchUnlock()
         tickOverMidnight()
     }
 
@@ -266,7 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (email == null) {
                     if (settings.signedInEmail != null) {
                         repo.updateSettings { it.copy(signedInEmail = null, backupEnabled = false) }
-                        backup.forgetLocalState()
+                        forgetBackup()
                         WidgetUpdater.updateAll(getApplication())
                         if (hadSession && !sessionEndExpected) {
                             showToast("Signed out — backups have stopped")
@@ -303,10 +313,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Paid for, the paywall has nothing left to sell: it closes and says what changed. */
+    private fun watchUnlock() {
+        viewModelScope.launch {
+            repo.observeUnlocked().distinctUntilChanged().collect { unlocked ->
+                if (unlocked && overlay is Overlay.Paywall) {
+                    dismissOverlay()
+                    showToast("Widgets unlocked · the ad banner is gone")
+                }
+            }
+        }
+    }
+
     // ---- overlays ----------------------------------------------------------
 
     fun openOverlay(next: Overlay) {
         overlay = next
+        if (next is Overlay.Paywall) billing.onPaywallOpened()
     }
 
     fun dismissOverlay() {
@@ -336,7 +359,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // comparison when nothing has changed.
         DayChange.markToday()
         refreshHealthState()
-        billing.restorePurchases()
+        billing.connect()
         viewModelScope.launch {
             val settings = repo.settings()
             if (settings.healthConnectEnabled) syncService.syncNow()
@@ -706,18 +729,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (error == null) {
             forgetAccountLocally()
             showToast("Account deleted · data stays on this phone")
+        } else {
+            sessionEndExpected = false
         }
         return error
     }
 
-    private fun forgetAccountLocally() {
+    private fun forgetBackup() {
         backup.forgetLocalState()
+        backupConflict = null
+        backupMessage = null
+    }
+
+    private fun forgetAccountLocally() {
+        forgetBackup()
         mutateSettings({ it.copy(signedInEmail = null, backupEnabled = false) })
     }
 
     // ---- backup ------------------------------------------------------------
 
     fun setBackupEnabled(enabled: Boolean) {
+        backupConflict = null
+        backupMessage = null
         mutateSettings({ it.copy(backupEnabled = enabled) }) {
             if (enabled) runBackup("Backed up") { backup.backupNow() }
         }
@@ -725,16 +758,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The user has seen what another device stored and chosen to replace it. */
     fun backupReplaceRemote() {
-        backupConflict = null
+        putOffBackupConflict()
         runBackup("Backed up") { backup.backupNow(force = true) }
     }
 
-    fun dismissBackupConflict() {
-        backupConflict = null
+    fun putOffBackupConflict() {
+        backupConflictPutOff = true
     }
 
-    fun clearBackupMessage() {
-        backupMessage = null
+    /** The question is asked again on every visit; what went wrong last time is not. */
+    fun onAccountOpened() {
+        backupConflictPutOff = false
+        if (backupConflict == null) backupMessage = null
     }
 
     fun refreshBackupInfo() {
@@ -771,12 +806,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         successMessage: String?,
     ) {
         when (result) {
-            is BackupService.Result.Ok -> if (successMessage != null) {
-                WidgetUpdater.updateAll(getApplication())
-                showToast(successMessage)
+            is BackupService.Result.Ok -> {
+                backupConflict = null
+                backupMessage = null
+                if (successMessage != null) {
+                    WidgetUpdater.updateAll(getApplication())
+                    showToast(successMessage)
+                }
             }
 
             is BackupService.Result.Conflict -> {
+                // Asked again when somebody just tried, or when the other copy has
+                // changed since; every upload meets the same conflict until it is settled.
+                val news = result != backupConflict
+                if (news || successMessage != null) backupConflictPutOff = false
+                if (news && successMessage == null) {
+                    showToast("Backup paused · another device has a newer copy")
+                }
                 backupConflict = result
                 backupMessage =
                     "Another device has backed up more recently — choose which copy to keep."
@@ -831,8 +877,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun deleteAllData() {
         viewModelScope.launch {
+            sessionEndExpected = auth.session.value != null
             auth.clearSession()
-            backup.forgetLocalState()
+            forgetBackup()
             repo.deleteAllData()
             // The theme went back to SYSTEM with the settings; the launch-window
             // mirror has to follow, or the next cold start paints the old colour.

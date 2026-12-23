@@ -356,7 +356,8 @@ fun EditEntrySheet(
 @Composable
 fun PaywallSheet(
     price: String?,
-    billingAvailable: Boolean,
+    /** Play did not answer, so the button asks it again. */
+    unreachable: Boolean,
     message: String?,
     onBuy: () -> Unit,
     onDismiss: () -> Unit,
@@ -408,10 +409,13 @@ fun PaywallSheet(
         )
     }
     PrimaryButton(
-        label = price?.let { "Unlock for $it" } ?: "Unlock widgets",
+        label = when {
+            unreachable -> "Try again"
+            price != null -> "Unlock for $price"
+            else -> "Unlock widgets"
+        },
         icon = WtIcons.LockOpen,
         height = 54.dp,
-        enabled = billingAvailable,
         onClick = onBuy,
     )
     Spacer(Modifier.height(6.dp))

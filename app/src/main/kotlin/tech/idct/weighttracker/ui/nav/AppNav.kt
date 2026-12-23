@@ -495,6 +495,7 @@ fun WeightTrackerApp(
                                 // purchase", which only means anything if someone who
                                 // has not paid can look at them.
                                 onWidgets = { navController.navigateSingle(Routes.WIDGETS) },
+                                backupPaused = viewModel.backupConflict != null,
                                 onDeleteAll = { viewModel.openOverlay(Overlay.ConfirmDeleteAll) },
                             )
                         }
@@ -611,8 +612,7 @@ fun WeightTrackerApp(
             ) {
                 PaywallSheet(
                     price = billingState.price,
-                    billingAvailable = billingState.availability !=
-                        tech.idct.weighttracker.data.billing.BillingManager.Availability.UNAVAILABLE,
+                    unreachable = billingState.unreachable,
                     message = billingState.message,
                     onBuy = { activity?.let { viewModel.purchase(it) } },
                     onDismiss = viewModel::dismissOverlay,
