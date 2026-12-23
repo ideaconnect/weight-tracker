@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
@@ -36,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -184,6 +187,8 @@ fun SegmentedControl(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            // As tall as the tallest label, where large text puts one of them on two lines.
+            .height(IntrinsicSize.Min)
             .clip(shape)
             .background(WtTheme.colors.outline)
             .border(WtDimens.hairline, WtTheme.colors.outline, shape),
@@ -194,6 +199,7 @@ fun SegmentedControl(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     // The padding alone left a segment 41 dp tall.
                     .heightIn(min = WtDimens.touchTarget)
                     .background(if (on) WtTheme.colors.onSurface else WtTheme.colors.surface)
@@ -203,7 +209,9 @@ fun SegmentedControl(
             ) {
                 Text(
                     text = label,
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    style = TextStyle(
+                        fontSize = 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                    ),
                     color = if (on) WtTheme.colors.background else WtTheme.colors.muted,
                 )
             }

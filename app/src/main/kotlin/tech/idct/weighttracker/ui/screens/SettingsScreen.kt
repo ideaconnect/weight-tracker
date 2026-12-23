@@ -65,6 +65,10 @@ fun SettingsScreen(
 ) {
     val colors = WtTheme.colors
     val settings = state.settings
+    val connected = settings.healthConnectEnabled && health.readGranted
+    // The switch is kept while Health Connect is off, so that connecting again brings the
+    // background sync back. Until then it does nothing, and the row says that.
+    val backgroundOn = settings.backgroundSyncEnabled && connected
 
     Column(
         modifier = modifier
@@ -133,10 +137,10 @@ fun SettingsScreen(
                         }
                         WtBadge(
                             label = when {
-                                settings.healthConnectEnabled && health.readGranted -> "Connected"
+                                connected -> "Connected"
                                 else -> "Off"
                             },
-                            contentColor = if (settings.healthConnectEnabled && health.readGranted) {
+                            contentColor = if (connected) {
                                 colors.onTrack
                             } else {
                                 colors.muted
@@ -150,7 +154,8 @@ fun SettingsScreen(
                             Text(
                                 when {
                                     !health.backgroundSupported -> "Health Connect here can't read in the background"
-                                    settings.backgroundSyncEnabled -> "Every 30 minutes, app closed"
+                                    !connected -> "Off while Health Connect is off"
+                                    backgroundOn -> "Every 30 minutes, app closed"
                                     else -> "Off — syncs on app open"
                                 },
                                 style = TextStyle(fontSize = 11.5.sp),
@@ -158,8 +163,8 @@ fun SettingsScreen(
                             )
                         }
                         WtBadge(
-                            label = if (settings.backgroundSyncEnabled) "On" else "Off",
-                            contentColor = if (settings.backgroundSyncEnabled) colors.onTrack else colors.muted,
+                            label = if (backgroundOn) "On" else "Off",
+                            contentColor = if (backgroundOn) colors.onTrack else colors.muted,
                         )
                     }
                 }

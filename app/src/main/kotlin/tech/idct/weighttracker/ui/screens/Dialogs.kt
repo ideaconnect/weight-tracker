@@ -31,12 +31,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
@@ -462,6 +466,8 @@ fun StartWeightDialog(
     onSyncNow: () -> Unit,
     onConfirm: (Float) -> Unit,
     onDismiss: () -> Unit,
+    /** The goal, once today's weight turned out to be on the other side of it. */
+    turnedTowardsKg: Float? = null,
 ) {
     val colors = WtTheme.colors
     // The synced figure is offered, not taken: "enter a different weight" swaps this
@@ -617,9 +623,23 @@ fun StartWeightDialog(
         }
     }
 
+    val aim = turnedTowardsKg
+        ?.takeIf { PlanMath.validateTarget(chosen, it) == null }
+        ?.let { Format.planAim(chosen, it, unit) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (aim != null) {
+            Text(
+                "Your goal is ${Units.formatWithUnit(turnedTowardsKg, unit)}, so from " +
+                    "${Units.formatWithUnit(chosen, unit)} this is $aim.",
+                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
+                color = colors.onSurface,
+                modifier = Modifier
+                    .padding(bottom = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         PrimaryButton(
-            label = "Start from " + Units.formatWithUnit(chosen, unit),
+            label = aim?.let { "Start $it" } ?: ("Start from " + Units.formatWithUnit(chosen, unit)),
             icon = WtIcons.Flag,
             onClick = { onConfirm(chosen) },
         )

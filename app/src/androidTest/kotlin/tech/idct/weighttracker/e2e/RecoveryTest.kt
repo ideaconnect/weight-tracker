@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.e2e
 
 import android.content.Context
+import android.os.SystemClock
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,6 +14,7 @@ import java.io.Closeable
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
 /**
@@ -109,6 +111,86 @@ class RecoveryTest : E2eTestBase() {
     }
 
     /**
+     * The row is written and the answer lost on the way back. The timestamp on it is one this
+     * phone never heard of, and it used to report its own backup as another device's.
+     */
+    @Test
+    fun aLostAnswerIsNotAnotherDevice() {
+        server.losesAnswers = true
+        signedInWithAnExpiredToken()
+        launchApp()
+        pollUntil(timeoutMs = 20_000) { server.lost > 0 }
+        waitForHome()
+
+        server.losesAnswers = false
+        tapByDescription("Log weight")
+        logWeightViaKeypad("78.8")
+        pollUntil(timeoutMs = 20_000) { server.uploads > 0 }
+        tapTab("Settings")
+        waitFor("$EMAIL · backup on")
+    }
+
+    /**
+     * Everything deleted while the server is still answering. The late answer used to sign the
+     * account back in, or to claim the cloud copy for this phone: the next backup, of an empty
+     * phone, then replaced it without a question.
+     */
+    @Test
+    fun deletingEverythingIsNotUndoneByALateAnswer() {
+        // The look at the cloud copy twice: before there is one, and at the one that went up.
+        val look = "GET /rest/v1/backups"
+        val steps = listOf("grant_type=refresh_token" to 0, look to 0, "POST /rest/v1/backups" to 1, look to 1)
+        for ((late, uploads) in steps) {
+            signedInWithAnExpiredToken()
+            val answer = CountDownLatch(1)
+            server.holds = late to answer
+            launchApp()
+            deleteBefore(answer)
+            waitFor("Offline — nothing uploaded")
+            fun stored(name: String) = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+            assertEquals("$late: signed out", null, stored("wt_account").getString("access", null))
+            assertEquals("$late: the copy is nobody's here", 0L, stored("wt_backup").getLong("ownedAt", 0L))
+            assertEquals("$late: nor its id", null, stored("wt_backup").getString("lastUploadId", null))
+            // Only the upload that had already left when everything was deleted.
+            assertEquals("$late: uploads", uploads, server.uploads)
+            assertNotVisible("Backup paused · another device has a newer copy")
+            server.holds = null
+        }
+    }
+
+    /** The same while the cloud copy is on its way down: everything came back. */
+    @Test
+    fun deletingEverythingIsNotUndoneByARestore() {
+        signedInWithAnExpiredToken()
+        launchApp()
+        pollUntil(timeoutMs = 20_000) { server.uploads > 0 }
+        tapTab("Settings")
+        tap("Account & backup")
+        waitFor("Last backup date:")
+        tap("Restore from the backup")
+        waitFor("Restore from the backup?")
+        val copy = CountDownLatch(1)
+        server.holds = "GET /rest/v1/backups" to copy
+        tap("Restore everything")
+        pollUntil { server.holding }
+        device.pressBack()
+        deleteBefore(copy)
+        assertEquals("nothing came back", 0, runBlocking { repo.entries().size })
+    }
+
+    /** Deletes everything once the server is holding an answer back, then lets it go. */
+    private fun deleteBefore(answer: CountDownLatch) {
+        pollUntil(timeoutMs = 20_000) { server.holding }
+        tapTab("Settings")
+        tap("Delete all data")
+        tap("Delete everything")
+        waitFor("All data deleted")
+        answer.countDown()
+        pollUntil { !server.holding }
+        SystemClock.sleep(1_000)
+    }
+
+    /**
      * No emulator can buy anything, which makes it the phone Play does not answer: the
      * paywall says so and its button asks again. Once paid for, the paywall goes.
      */
@@ -150,6 +232,14 @@ private class StandIn : Closeable {
     @Volatile var uploads = 0
     @Volatile private var row: JSONObject? = null
 
+    /** Writes the row and closes the connection without a word. */
+    @Volatile var losesAnswers = false
+    @Volatile var lost = 0
+
+    /** Requests with this in them are answered only once the latch opens. */
+    @Volatile var holds: Pair<String, CountDownLatch>? = null
+    @Volatile var holding = false
+
     private val socket = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
     val url = "http://127.0.0.1:${socket.localPort}"
 
@@ -187,14 +277,19 @@ private class StandIn : Closeable {
         var read = 0
         while (read < length) read += input.read(body, read, length - read).also { check(it > 0) }
 
+        holds?.takeIf { (part) -> part in request }?.let { (_, latch) ->
+            holding = true
+            latch.await()
+        }
         val (status, text) = when {
             "grant_type=refresh_token" in request -> refresh.also { refreshes++ }
             request.startsWith("GET /rest/v1/backups") ->
                 200 to JSONArray().apply { row?.let { put(it) } }.toString()
             request.startsWith("POST /rest/v1/backups") -> {
-                uploads++
+                if (losesAnswers) lost++ else uploads++
                 row = JSONArray(String(body)).getJSONObject(0)
-                    .put("updated_at", "2026-08-27T07:00:%02d+00:00".format(uploads))
+                    .put("updated_at", "2026-08-27T07:00:%02d+00:00".format(lost + uploads))
+                if (losesAnswers) return
                 200 to JSONArray().put(row).toString()
             }
             else -> 404 to "{}"
@@ -208,6 +303,7 @@ private class StandIn : Closeable {
             write(bytes)
             flush()
         }
+        holding = false
     }
 
     override fun close() = socket.close()

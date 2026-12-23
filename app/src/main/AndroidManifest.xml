@@ -46,6 +46,10 @@
         <meta-data
             android:name="com.google.android.gms.ads.flag.OPTIMIZE_INITIALIZATION"
             android:value="true" />
+        <!-- The ad SDK measures nothing until the first banner starts it. See Ads.initialise. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT"
+            android:value="true" />
 
         <!-- singleTop: a notification or widget tap while the app is already running
              reaches the existing instance through onNewIntent instead of stacking a

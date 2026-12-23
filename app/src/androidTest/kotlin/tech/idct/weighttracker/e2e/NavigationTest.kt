@@ -1,5 +1,7 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,5 +86,44 @@ class NavigationTest : E2eTestBase() {
         waitFor("75.5")
         rebuildScreen()
         waitFor("75.5")
+        tapByDescription("Back")
+
+        // A sheet stays open on every screen, not only on Home.
+        tapTab("History")
+        tap(LocalDate.now().format(Format.monthDay))
+        waitFor("Edit entry")
+        tapByDescription("Lower by 0.1")
+        waitFor("80.9")
+        rebuildScreen()
+        waitFor("Edit entry")
+        waitFor("80.9")
+    }
+
+    /**
+     * The arrow can still be tapped while its screen fades out. The second tap took the screen
+     * underneath away as well, and after the welcome that left nothing at all.
+     */
+    @Test
+    fun aBackArrowTappedTwiceLeavesOneScreen() {
+        resetApp(seed = false)
+        runBlocking { repo.updateSettings { it.copy(onboardingComplete = false) } }
+        launchApp()
+        tapInScroll("Sign in or create account")
+        doubleTapBackArrow()
+        waitFor("Continue offline")
+
+        resetApp(seed = true)
+        launchApp()
+        tapTab("Plan")
+        tap("Edit")
+        doubleTapBackArrow()
+        waitFor("Lost so far")
+    }
+
+    private fun doubleTapBackArrow() {
+        val arrow = checkNotNull(device.wait(Until.findObject(By.desc("Back")), 10_000)) { "no arrow" }
+            .visibleCenter
+        repeat(2) { device.click(arrow.x, arrow.y) }
+        compose.waitForIdle()
     }
 }

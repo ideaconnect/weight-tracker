@@ -103,6 +103,7 @@ class WeightRepository(private val db: AppDatabase) {
             stored = stored,
             deleted = db.tombstones().allDates().map(LocalDate::ofEpochDay).toSet(),
             unit = settings().unit,
+            plan = plan(),
         )
         db.entries().upsertAll(toStore.map { it.toRow() })
         toStore.lastOrNull()?.let { repinPlanStartIfToday(it.date, it.kg) }
@@ -197,7 +198,7 @@ class WeightRepository(private val db: AppDatabase) {
      * user back into the first-run flow on the next launch, as if the app had been
      * reinstalled.
      */
-    suspend fun deleteAllData() {
+    suspend fun deleteAllData() = db.withTransaction {
         val seenOnboarding = db.settings().get()?.onboardingComplete == true
         db.entries().deleteAll()
         db.plans().deleteAll()

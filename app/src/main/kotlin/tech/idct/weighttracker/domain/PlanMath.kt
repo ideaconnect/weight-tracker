@@ -60,6 +60,13 @@ data class PlanStats(
     val overGoalKg: Float,
 
     /**
+     * How far from the goal the plan was on its last day, off the last reading by then.
+     * [leftKg] moves on with every weigh-in after it, and "ran to 12-16 and ended 1.4 kg
+     * short" was then a figure from January.
+     */
+    val endedShortKg: Float,
+
+    /**
      * The day the goal was first met, or null on a plan that never has been.
      *
      * The *first* crossing, not the latest, so a fortnight of holding is not
@@ -307,7 +314,7 @@ object PlanMath {
 
     /**
      * Two weights this close are one weight: half of 0.1 lb, the finest step either unit
-     * prints. A goal set in one unit and met at the same figure in the other is met.
+     * prints. See [meets].
      */
     const val SAME_KG = 0.0227f
 
@@ -464,7 +471,7 @@ object PlanMath {
      * [today] is passed in rather than read from the clock so this stays testable.
      */
     fun stats(plan: Plan, entries: List<WeightEntry>, today: LocalDate): PlanStats {
-        val direction = if (plan.targetKg <= plan.startKg) 1f else -1f
+        val direction = directionOf(plan)
         val dated = plan.mode != PlanMode.NO_DEADLINE
         val span = spanDays(plan)
         val daysSince = dayIndex(plan.startDate, today)
@@ -504,9 +511,7 @@ object PlanMath {
         //
         // The first crossing and not the latest one: a week of holding is not
         // restarted by a good morning in the middle of it.
-        val reachedOn = counted.firstOrNull {
-            !it.date.isBefore(plan.startDate) && (it.kg - plan.targetKg) * direction <= SAME_KG
-        }?.date
+        val reachedOn = counted.firstOrNull { reaches(it, plan) }?.date
         val reached = reachedOn != null
 
         // Where the reader stands against the goal itself: positive is over it, on
@@ -517,6 +522,8 @@ object PlanMath {
 
         val lostKg = (plan.startKg - currentKg) * direction
         val leftKg = max(0f, (currentKg - plan.targetKg) * direction)
+        val lastInPlan = counted.lastOrNull { targetDate == null || !it.date.isAfter(targetDate) }
+        val endedShortKg = max(0f, ((lastInPlan?.kg ?: currentKg) - plan.targetKg) * direction)
 
         // The target date itself still counts: the plan has not lapsed until the day
         // after it. `>=` retired the rate a day early and made the Plan screen invite
@@ -598,6 +605,7 @@ object PlanMath {
             leftKg = leftKg,
             state = state,
             overGoalKg = overGoalKg,
+            endedShortKg = endedShortKg,
             reachedOn = reachedOn,
             todayDate = today,
             planRatePerDay = planRatePerDay,
@@ -610,6 +618,28 @@ object PlanMath {
             targetDatePassed = targetDatePassed,
             scheduleStarted = scheduleStarted,
         )
+    }
+
+    /** 1 for a plan to lose, -1 for one to gain. */
+    private fun directionOf(plan: Plan): Float = if (plan.targetKg <= plan.startKg) 1f else -1f
+
+    /** Whether [entry] finishes [plan]: logged since it began, at its goal or past it. */
+    fun reaches(entry: WeightEntry, plan: Plan): Boolean =
+        !entry.date.isBefore(plan.startDate) && meets(entry.kg, plan.targetKg, directionOf(plan))
+
+    /**
+     * Whether [kg] is at the goal or past it. A goal set in one unit is met at the same
+     * figure in the other.
+     *
+     * Read in kilograms, a goal set in pounds is up to 0.05 kg under the figure printed for
+     * it, so a weight that is a whole tenth of a kilogram is held against that figure. The
+     * allowance cannot simply be that wide: it is a tenth of a pound, and somebody weighing
+     * in pounds would reach every goal one step early.
+     */
+    private fun meets(kg: Float, targetKg: Float, direction: Float): Boolean {
+        val weighedInKg = kg == Units.asShown(kg, WeightUnit.KG)
+        val goal = if (weighedInKg) Units.asShown(targetKg, WeightUnit.KG) else targetKg
+        return (kg - goal) * direction <= SAME_KG
     }
 
     /**
@@ -738,6 +768,16 @@ object PlanMath {
     }
 
     /**
+     * Whether a plan drawn up from [drawnFromKg], the last weight known, runs the other way
+     * from [startKg], the one confirmed as it starts. A plan to lose the last 0.6 kg became
+     * one to gain 0.3 kg without a word. It is a question and not a refusal, because nobody
+     * but the reader knows which is meant: back over an old goal since the last weigh-in,
+     * they want exactly the plan this describes.
+     */
+    fun turnsRound(drawnFromKg: Float?, startKg: Float, targetKg: Float): Boolean =
+        drawnFromKg != null && (drawnFromKg - targetKg) * (startKg - targetKg) < 0f
+
+    /**
      * [plan] begun from [kg] instead, or null where that is no longer the plan that was
      * set: it would run the other way, start where it ends, or ask for more than
      * [MAX_ACTIONABLE_KCAL].
@@ -762,12 +802,16 @@ object PlanMath {
      *
      * An edit keeps the plan's first day, so the new line is drawn through weeks already
      * lived. A faster pace can put its end in the past, and a lower goal can leave the
-     * last seven days outside its band. Both are fair plans from today and neither is one
-     * from then, so the editor starts them today instead.
+     * last seven days outside its band. An easier goal can have been met already, by one
+     * light morning weeks ago. All are fair plans from today and none is one from then, so
+     * the editor starts them today instead. A goal today's own weight meets is reached,
+     * unless the edit turned the plan round to get there: from 75.6 to 75.0 and now at 76.4,
+     * a goal moved to 76.0 is 0.4 kg still to lose and not a gain already made.
      */
-    fun overOnceSaved(plan: Plan, entries: List<WeightEntry>, today: LocalDate): Boolean {
+    fun overOnceSaved(plan: Plan, before: Plan, entries: List<WeightEntry>, today: LocalDate): Boolean {
         val stats = stats(plan, entries, today)
-        return stats.stopped || stats.missed || stats.targetDatePassed
+        return stats.stopped || stats.missed || stats.targetDatePassed || stats.overGoal ||
+            stats.reached && stats.direction != directionOf(before)
     }
 
     /** The grade for a daily energy figure. One rule, so no two surfaces differ. */

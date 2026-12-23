@@ -1,5 +1,7 @@
 package tech.idct.weighttracker.e2e
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -23,6 +25,7 @@ import org.json.JSONObject
 import android.graphics.Bitmap
 import androidx.test.uiautomator.Until
 import tech.idct.weighttracker.widget.WidgetData
+import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetPalette
 import kotlin.math.abs
 import org.junit.After
@@ -475,9 +478,24 @@ abstract class E2eTestBase {
         waitFor("Unlocked · ads off")
     }
 
+    /** Nothing on the launcher, so whatever is placed next lands on its first page. */
+    protected fun emptyLauncher() {
+        device.executeShellCommand("pm clear com.google.android.apps.nexuslauncher")
+        device.pressHome()
+        SystemClock.sleep(1_500)
+    }
+
+    /**
+     * How many of [kind] are placed. Asked of Android by id: `dumpsys appwidget` names every
+     * provider that is installed, so looking for a name in it was true of an empty launcher.
+     */
+    protected fun placed(kind: String): Int = AppWidgetManager.getInstance(app)
+        .getAppWidgetIds(ComponentName(app, WidgetKind.valueOf(kind).receiver)).size
+
     /** Pins the widget named by [kind] — a WidgetKind — from the gallery. The
      * confirmation is the launcher's own dialog, so UiAutomator taps it. */
     protected fun placeWidget(kind: String) {
+        val before = placed(kind)
         compose.onNodeWithTag("widget-$kind").performScrollTo().performClick()
         compose.waitForIdle()
         tap("Add to home screen")
@@ -487,6 +505,7 @@ abstract class E2eTestBase {
         // of them cleared the launcher. Close it before giving up.
         if (!added) device.pressBack()
         check(added) { "the launcher never offered to pin the $kind widget" }
+        pollUntil { placed(kind) > before }
         SystemClock.sleep(1_500)
     }
 
@@ -520,6 +539,9 @@ abstract class E2eTestBase {
     /** Whether the launcher is showing [text] — the widget's own rendered words. */
     protected fun onLauncher(text: String): Boolean =
         device.wait(Until.hasObject(By.text(text)), 10_000) == true
+
+    /** The opposite, asked once: for a launcher already seen to have been redrawn. */
+    protected fun notOnLauncher(text: String): Boolean = !device.hasObject(By.text(text))
 
     protected fun statusPixels(): StatusPixels {
         val palette = WidgetPalette(dark = runBlocking { WidgetData.load(app).dark }, behind = false)

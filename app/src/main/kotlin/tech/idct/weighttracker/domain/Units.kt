@@ -18,9 +18,11 @@ object Units {
     fun fromDisplay(value: Float, unit: WeightUnit): Float =
         if (unit == WeightUnit.KG) value else value / LB_PER_KG
 
-    /** One decimal, in the display unit, without a unit suffix. */
-    fun format(kg: Float, unit: WeightUnit, decimals: Int = 1): String =
-        String.format(Locale.US, "%.${decimals}f", toDisplay(kg, unit))
+    /** One decimal, in the display unit, without a unit suffix. Never "-0.0". */
+    fun format(kg: Float, unit: WeightUnit, decimals: Int = 1): String {
+        val size = String.format(Locale.US, "%.${decimals}f", abs(toDisplay(kg, unit)))
+        return if (kg < 0f && !isZero(size)) "\u2212$size" else size
+    }
 
     /** One decimal plus the unit label, e.g. "79.2 kg". */
     fun formatWithUnit(kg: Float, unit: WeightUnit, decimals: Int = 1): String =
@@ -29,10 +31,15 @@ object Units {
     /** A signed delta using the typographic minus the design uses throughout. */
     fun formatSigned(kg: Float, unit: WeightUnit, decimals: Int = 1): String {
         val size = format(abs(kg), unit, decimals)
-        // Judged on the figure printed: a change too small to print is not a direction.
-        val sign = if (size.none { it in '1'..'9' }) "" else if (kg > 0) "+" else "\u2212"
+        val sign = if (isNoChange(kg, unit, decimals)) "" else if (kg > 0) "+" else "\u2212"
         return sign + size
     }
+
+    /** Judged on the figure printed: a change too small to print is not a direction. */
+    fun isNoChange(kg: Float, unit: WeightUnit, decimals: Int = 1): Boolean =
+        isZero(format(abs(kg), unit, decimals))
+
+    private fun isZero(figure: String) = figure.none { it in '1'..'9' }
 
     /**
      * [kg] as it is stored: exactly the figure [unit] prints, one decimal, in kilograms.

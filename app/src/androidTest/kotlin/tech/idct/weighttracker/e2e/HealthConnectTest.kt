@@ -3,13 +3,17 @@ package tech.idct.weighttracker.e2e
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.debug.SeedData
 import java.time.LocalDate
+import java.util.regex.Pattern
 import kotlin.math.abs
 
 /**
@@ -100,5 +104,34 @@ class HealthConnectTest : E2eTestBase() {
         waitUntilGone("Edit entry")
         pollUntil(timeoutMs = 40_000) { writtenToday().singleOrNull()?.let { abs(it - 78.6) < 0.01 } == true }
         screenshot("written-to-health-connect")
+    }
+
+    /**
+     * "Review permissions" asked for the ones already granted, which shows nothing. It opens
+     * Health Connect, where they can be taken back. And a connection turned off takes the
+     * background sync with it on the Settings row, which went on saying "Every 30 minutes".
+     */
+    @Test
+    fun permissionsAreReviewedWhereTheyCanBeTakenBack() {
+        resetApp(seed = true)
+        runBlocking {
+            repo.updateSettings { it.copy(healthConnectEnabled = true, backgroundSyncEnabled = true) }
+        }
+        launchApp()
+        tapTab("Settings")
+        waitFor("Every 30 minutes, app closed")
+        tapInScroll("Health Connect")
+        tapInScroll("Review permissions")
+        // Health Connect names this app on its first page, or behind "App permissions" in older ones.
+        val listsItsApps = By.pkg(Pattern.compile(".*healthconnect.*"))
+            .text(Pattern.compile("Weight Tracker|App permissions"))
+        assertTrue("Health Connect's own page", device.wait(Until.hasObject(listsItsApps), 10_000))
+        screenshot("health-connect-app-permissions")
+
+        device.pressBack()
+        tapInScroll("Turn Health Connect off")
+        waitFor("Off while Health Connect is off")
+        assertTrue("the switch is kept", runBlocking { repo.settings().backgroundSyncEnabled })
+        screenshot("settings-with-health-connect-off")
     }
 }

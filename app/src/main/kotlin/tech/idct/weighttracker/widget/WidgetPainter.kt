@@ -162,8 +162,15 @@ object WidgetPainter {
      * in a left gutter and dates underneath, and at this size the widget can afford
      * the same. [maxTicks] and [maxDates] are budgets: the labels land on round
      * weights and calendar boundaries, as many as fit.
+     *
+     * [nameGoal] is for a widget with no room to print the goal beside its chart.
      */
-    class Axes(val unit: WeightUnit, val textSp: Float, val typeface: Typeface)
+    class Axes(
+        val unit: WeightUnit,
+        val textSp: Float,
+        val typeface: Typeface,
+        val nameGoal: Boolean = false,
+    )
 
     /**
      * §12's Roboto Mono, the face the home screen's chart sets its figures in. The
@@ -533,14 +540,19 @@ object WidgetPainter {
             canvas.drawCircle(x(day.toFloat()), y(entry.kg), 4f * density, dotPaint)
         }
 
-        // Out of view, the goal is still named, with the way to it.
-        if (axes != null && !weights.goal) {
+        // Out of view, the goal is still named, with the way to it. In view its ring says
+        // where it is, and its figure is on the axis or in the widget's own header, or here.
+        val figure = axes?.let { Units.format(stats.targetKg, it.unit) }
+        val onAxis = scale?.ticks.orEmpty().any { ChartScale.label(it) == figure }
+        if (axes != null && (!weights.goal || axes.nameGoal && !onAxis)) {
             val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.onSurface
                 textSize = labelPx
                 typeface = axes.typeface
             }
-            val label = Format.goalPointer(stats, axes.unit)
+            val label =
+                if (weights.goal) Format.goalLabel(stats.targetKg, axes.unit)
+                else Format.goalPointer(stats, axes.unit)
             val pad = 3f * density
             val width = text.measureText(label)
             val left = if (frame.goalLabelRight) widthPx - padX - width else plotL + 2f * pad

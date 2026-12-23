@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanPace
+import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
@@ -125,7 +126,7 @@ fun PlanEditScreen(
     // The plan as this edit would leave it, unless that plan would be over already: then
     // the same figures start a new one from today. See PlanMath.overOnceSaved.
     val edited = plan?.edited(targetKg, mode, targetDate, ratePerWeek)
-        ?.takeIf { !PlanMath.overOnceSaved(it, state.entries, today) }
+        ?.takeIf { !PlanMath.overOnceSaved(it, plan, state.entries, today) }
     // Where the plan line begins: pinned for an existing plan, today for a new one, whose
     // weight is provisional here and confirmed by the start dialog before it is saved.
     val startKg = edited?.startKg ?: currentKg
@@ -142,7 +143,11 @@ fun PlanEditScreen(
     // has already run past what the app will put a number on is not a plan, it is a
     // sentence the home screen would have to print every morning. Refused here, at
     // the moment it can still be changed, rather than diagnosed on day five.
-    val error = PlanMath.validateTarget(startKg, targetKg)
+    // The first rule waits for a start weight that is known: judged on the last weigh-in, it
+    // shut out somebody who once stopped at 75.0, is back at 77.5 and wants 75.0 again.
+    val startIsKnown = edited != null ||
+        PlanMath.startWeightNeed(state.entries, today) == StartWeightNeed.READY
+    val error = PlanMath.validateTarget(startKg, targetKg).takeIf { startIsKnown }
         ?: if (draft.pace == PlanPace.OUT_OF_REACH) energy else null
 
     Column(
@@ -425,7 +430,7 @@ fun PlanEditScreen(
                 val date = if (mode == PlanMode.BY_DATE) targetDate else null
                 val rate = if (mode == PlanMode.AT_PACE) ratePerWeek else null
                 // Editing keeps the pinned origin (§3); starting has to establish it.
-                if (edited == null) onStart(PlanDraft(target, mode, date, rate))
+                if (edited == null) onStart(PlanDraft(target, mode, date, rate, state.currentKg))
                 else onSave(target, mode, date, rate)
             },
         )

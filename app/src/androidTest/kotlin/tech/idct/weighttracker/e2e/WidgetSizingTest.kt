@@ -22,6 +22,7 @@ import tech.idct.weighttracker.widget.GlanceCompactWidget
 import tech.idct.weighttracker.widget.GlanceWidget
 import tech.idct.weighttracker.widget.RingWidget
 import java.io.File
+import java.time.LocalDate
 
 /**
  * Renders every §8 widget at an explicit dp cell and writes a PNG per cell, so a
@@ -93,10 +94,15 @@ class WidgetSizingTest {
 
         // Every state, because §8's locked widget and a stopped plan's are layouts like
         // any other, and a layout nobody measures is one that can overrun.
-        listOf("", "locked-", "stopped-").forEach { state ->
+        val repo = WeightRepository.get(app)
+        listOf("", "locked-", "stopped-", "no-plan-").forEach { state ->
         runBlocking {
             if (state == "stopped-") SeedData.seed(app, stopped = true)
-            WeightRepository.get(app).setUnlocked(state != "locked-")
+            if (state == "no-plan-") {
+                repo.deleteAllData()
+                repo.saveManualEntry(LocalDate.now(), 81.3f)
+            }
+            repo.setUnlocked(state != "locked-")
         }
         cases().forEach { case ->
             case.cells.forEach { (wDp, hDp) ->

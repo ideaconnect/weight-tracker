@@ -282,7 +282,7 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
                 ) {
                     when {
                         !data.unlocked -> LockedState(data, palette, locked)
-                        !data.hasPlan -> NoPlanState(palette)
+                        !data.hasPlan -> NoPlanState(data, palette, locked)
                         data.stats?.stopped == true -> StoppedState(data, palette, locked)
                         else -> Content(data, palette)
                     }
@@ -339,17 +339,29 @@ private fun StoppedState(data: WidgetData, palette: WidgetPalette, design: Locke
     val suggested = data.stats?.suggestion
     BriefState(
         data, palette, design,
-        notes = listOf("${Format.STOPPED}. Tap for a new one", Format.STOPPED),
+        // The last is for a strip at large type, where the weight leaves room for one word.
+        notes = listOf("${Format.STOPPED}. $TAP_FOR_NEW", Format.STOPPED, "Stopped"),
         noteColor = palette.behindColor,
         details = { note ->
             listOfNotNull(
                 // What to do about it, on the tiles too narrow to say both at once.
-                "Tap for a new one".takeIf { note == Format.STOPPED },
+                TAP_FOR_NEW.takeIf { it !in note },
                 suggested?.let { "Suggested: " + Format.suggestedGoal(it, data.unit) },
             )
         },
     )
 }
+
+private const val TAP_FOR_NEW = "Tap for a new one"
+
+/** Unlocked and nothing to draw yet: the weight, where there is one, and what to do. */
+@Composable
+private fun NoPlanState(data: WidgetData, palette: WidgetPalette, design: LockedDesign) =
+    BriefState(
+        data, palette, design,
+        notes = listOf("No plan yet. Tap to set a goal", "Tap to set a goal", "Set a goal"),
+        noteColor = palette.onTrack,
+    )
 
 /**
  * A weight, the goal beside it, and one line in place of the picture: what a widget
@@ -372,7 +384,7 @@ private fun BriefState(
     val gap = c.space(5f)
 
     val weightText = data.latestKg?.let { Units.formatWithUnit(it, data.unit) }
-    val goalText = data.plan?.let { Units.format(it.targetKg, data.unit) + " goal" }
+    val goalText = data.plan?.let { Format.goalLabel(it.targetKg, data.unit) }
 
     // Shrink to fit rather than drop a line, which is what the 2x1's own unlocked
     // layout does with the same two rows in the same 110x40 dp: at a reader's 1.3x
@@ -509,29 +521,6 @@ private fun BriefState(
     }
 }
 
-@Composable
-private fun NoPlanState(palette: WidgetPalette) {
-    Column(
-        modifier = GlanceModifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "No plan yet",
-            style = TextStyle(
-                color = ColorProvider(Color(palette.onSurface)),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-        )
-        Spacer(GlanceModifier.height(4.dp))
-        Text(
-            "Tap to set a goal",
-            style = TextStyle(color = ColorProvider(Color(palette.onTrack)), fontSize = 11.sp),
-        )
-    }
-}
-
 /**
  * The progress bar, as a picture. It is a bitmap rather than a box inside a box
  * because Glance has no fractional width, and the dp arithmetic that stood in for one
@@ -633,9 +622,6 @@ private fun spokenChart(stats: PlanStats, data: WidgetData): String {
     )
 }
 
-private fun remainingLabel(stats: PlanStats, data: WidgetData) =
-    "${Units.formatWithUnit(stats.leftKg, data.unit)} left"
-
 private fun pctLabel(stats: PlanStats) = "${(stats.progress * 100).roundToInt()}%"
 
 // ---- 2x2 progress ring -----------------------------------------------------
@@ -698,7 +684,7 @@ class RingWidget : BaseWeightWidget() {
             if (label) {
                 Spacer(GlanceModifier.height(gap.dp))
                 Text(
-                    remainingLabel(stats, data),
+                    Format.remaining(stats, data.unit),
                     style = TextStyle(color = ColorProvider(Color(palette.muted)), fontSize = labelSp.sp),
                     maxLines = 1,
                 )
@@ -842,7 +828,7 @@ class BarWidget : BaseWeightWidget() {
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 Text(
-                    remainingLabel(stats, data),
+                    Format.remaining(stats, data.unit),
                     style = TextStyle(
                         color = ColorProvider(Color(palette.muted)),
                         fontSize = (footerSp * k).sp,
@@ -904,7 +890,7 @@ class ChartWidget : BaseWeightWidget() {
         val room = c.width - GLANCE_TEXT_SLACK - 6f - c.space(6f) - small(data.unit.label) -
             WidgetPainter.textWidthDp(context, Units.format(stats.currentKg, data.unit), bigSp, medium = true)
         val week = Format.weekChange(stats, data.unit) + " / 7d"
-        val goal = (Units.format(stats.targetKg, data.unit) + " goal")
+        val goal = Format.goalLabel(stats.targetKg, data.unit)
             .takeIf { !strip || small(it) + small(week) + 10f <= room }
 
         // The energy figure sits beside the goal where there is room for both, and on a
@@ -1017,6 +1003,7 @@ class ChartWidget : BaseWeightWidget() {
                             data.unit,
                             textSp = c.axis(9.5f),
                             typeface = WidgetPainter.mono(context),
+                            nameGoal = goal == null,
                         ),
                     )
                 ),
@@ -1185,8 +1172,9 @@ class BigWidget : BaseWeightWidget() {
             Spacer(GlanceModifier.height(gap.dp))
             Row(modifier = GlanceModifier.fillMaxWidth().height(tileH.dp)) {
                 Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
+                    val (label, value) = Format.remainingTile(stats, data.unit)
                     StatTile(
-                        "Left", Units.formatWithUnit(stats.leftKg, data.unit), palette,
+                        label, value, palette,
                         tileLabelSp, tileValueSp, tilePadV,
                     )
                 }
@@ -1263,7 +1251,7 @@ class GlanceWidget : BaseWeightWidget() {
         // em counts this replaces (`subSp * 13f`) could not see the reader's text
         // setting, so the same strip fitted or clipped by the font scale alone.
         val kcal = Format.kcalCompact(stats)?.takeIf { label ->
-            val line = "${remainingLabel(stats, data)} · $label"
+            val line = "${Format.remaining(stats, data.unit)} · $label"
             val ink = WidgetPainter.textWidthDp(context, line, subSp * k) +
                 WidgetPainter.textWidthDp(context, pctLabel(stats), weightSp * k, medium = true)
             c.width - diameter - 12f - GLANCE_TEXT_SLACK - ink >= c.space(10f)
@@ -1301,7 +1289,7 @@ class GlanceWidget : BaseWeightWidget() {
                         ),
                         maxLines = 1,
                     )
-                    val left = remainingLabel(stats, data)
+                    val left = Format.remaining(stats, data.unit)
                     val spokenKcal = Format.spokenKcal(stats)
                     Row {
                         Text(

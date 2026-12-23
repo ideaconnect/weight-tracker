@@ -858,11 +858,61 @@ class PlanMathTest {
     @Test
     fun `an edit that would end the plan on the spot is noticed`() {
         val daily = (0..57).map { WeightEntry(start.plusDays(it.toLong()), 82.4f - it * 0.056f, EntrySource.MANUAL) }
-        fun over(plan: Plan) = PlanMath.overOnceSaved(plan, daily, today)
+        fun over(plan: Plan) = PlanMath.overOnceSaved(plan, samplePlan, daily, today)
         assertFalse("half a kilo further is the same plan", over(samplePlan.copy(targetKg = 74.5f)))
         assertTrue("eight weeks short of 65.0's line", over(samplePlan.copy(targetKg = 65f)))
         val pace = samplePlan.edited(80f, PlanMode.AT_PACE, samplePlan.targetDate, 0.5f)
         assertNull("a pace has no date of its own", pace.targetDate)
         assertTrue("2.4 kg at half a kilo a week ended on day 34", over(pace.copy(targetKg = 79f)))
+    }
+
+    /** One light morning, and a goal eased to it: saved, it showed the trophy. */
+    @Test
+    fun `an edit to a goal already touched starts again from today`() {
+        val eased = samplePlan.copy(targetKg = 79f)
+        fun over(vararg kg: Pair<Int, Float>) = PlanMath.overOnceSaved(
+            eased, samplePlan, kg.map { (day, at) -> WeightEntry(start.plusDays(day.toLong()), at, EntrySource.MANUAL) }, today,
+        )
+        assertTrue("touched on day 50 and over it again", over(50 to 78.9f, 57 to 79.2f))
+        assertFalse("never touched", over(50 to 79.3f, 57 to 79.2f))
+        assertFalse("met today, so the trophy is right", over(50 to 79.3f, 57 to 78.9f))
+    }
+
+    /** At 76.4 on a plan from 75.6 down to 75.0, 76.0 is a goal to lose to, not one gained. */
+    @Test
+    fun `an edit that turns the plan round into a goal met starts again from today`() {
+        val before = samplePlan.copy(startKg = 75.6f, startDate = today.minusDays(5))
+        fun over(target: Float, kg: Float) = PlanMath.overOnceSaved(
+            before.copy(targetKg = target), before, listOf(WeightEntry(today, kg, EntrySource.MANUAL)), today,
+        )
+        assertTrue(over(76f, 76.4f))
+        assertFalse("a gain still to make", over(78f, 76.4f))
+        assertFalse("the same way, and met", over(75.2f, 75.1f))
+    }
+
+    /** The last weight known was 75.6, and this morning is 74.7: no longer a plan to lose. */
+    @Test
+    fun `a plan started from the other side of its goal is noticed`() {
+        assertFalse(PlanMath.turnsRound(75.6f, 75.4f, 75f))
+        assertTrue("past it", PlanMath.turnsRound(75.6f, 74.7f, 75f))
+        assertTrue("back over an old goal", PlanMath.turnsRound(74.8f, 77.5f, 75f))
+        assertFalse("asked, and tapped again", PlanMath.turnsRound(77.5f, 77.5f, 75f))
+        assertFalse("no weight was known", PlanMath.turnsRound(null, 90f, 85f))
+    }
+
+    /** The card names the day the plan ran to, so the figure beside it is that day's. */
+    @Test
+    fun `how short a plan ended does not change with what is weighed later`() {
+        val end = samplePlan.targetDate!!
+        fun short(vararg after: Pair<Long, Float>) = PlanMath.stats(
+            samplePlan,
+            listOf(WeightEntry(end.minusDays(1), 75.5f, EntrySource.MANUAL)) +
+                after.map { (days, kg) -> WeightEntry(end.plusDays(days), kg, EntrySource.MANUAL) },
+            end.plusDays(19),
+        )
+        assertEquals(PlanState.MISSED, short().state)
+        assertEquals(0.5f, short().endedShortKg, 0.001f)
+        assertEquals(0.5f, short(19L to 76.4f).endedShortKg, 0.001f)
+        assertEquals("what is left is today's", 1.4f, short(19L to 76.4f).leftKg, 0.001f)
     }
 }

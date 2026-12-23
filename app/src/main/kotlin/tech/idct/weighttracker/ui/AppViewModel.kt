@@ -49,6 +49,7 @@ import tech.idct.weighttracker.work.Reminder
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 
 /**
  * A plan the user has finished describing but not yet started: everything the edit
@@ -60,11 +61,13 @@ data class PlanDraft(
     val mode: PlanMode,
     val targetDate: LocalDate?,
     val ratePerWeek: Float?,
+    /** The weight all this was chosen against; null where none was known. */
+    val fromKg: Float?,
 )
 
 /** The plan suggested in place of a stopped one, as something the start flow can take. */
 fun SuggestedPlan.toDraft(): PlanDraft =
-    PlanDraft(plan.targetKg, plan.mode, plan.targetDate, plan.ratePerWeek)
+    PlanDraft(plan.targetKg, plan.mode, plan.targetDate, plan.ratePerWeek, fromKg = plan.startKg)
 
 /** Overlays: sheets, dialogs and the notification preview. */
 sealed interface Overlay {
@@ -85,7 +88,8 @@ sealed interface Overlay {
     data class ConfirmDeleteEntry(val entry: WeightEntry) : Overlay
 
     /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
-    data class StartPlan(val draft: PlanDraft) : Overlay
+    /** [turned] once today's weight has turned the plan round, and the dialog says so. */
+    data class StartPlan(val draft: PlanDraft, val turned: Boolean = false) : Overlay
 }
 
 data class HealthState(
@@ -199,6 +203,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var overlay by mutableStateOf<Overlay>(Overlay.None)
         private set
+
+    /**
+     * What the sheets keep their saved state under. An overlay lives here and not in the
+     * saved state, so it ends with the process, while what had been stepped or typed in it
+     * waited to be restored: the next day opened on the edit sheet showed the weight of the
+     * day before the process was killed, and saved it. Under a key that ends with this
+     * object nobody asks for it.
+     */
+    val overlaySession: String = UUID.randomUUID().toString()
 
     var toast by mutableStateOf<String?>(null)
         private set
@@ -536,6 +549,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )?.let { problem ->
             showToast(problem)
             return problem
+        }
+        // Asked once, in the dialog and not in a toast: whoever missed one would have
+        // started the other plan with the next tap. From here on the dialog names the plan
+        // it starts, so there is no side left to compare with.
+        if (PlanMath.turnsRound(draft.fromKg, kg, draft.targetKg)) {
+            overlay = Overlay.StartPlan(draft.copy(fromKg = null), turned = true)
+            return "The plan runs the other way"
         }
         viewModelScope.launch {
             repo.saveManualEntry(today, kg)

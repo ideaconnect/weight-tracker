@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -21,6 +22,8 @@ import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.WeightEntry
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Backup is one row per account: the whole local state as a JSON snapshot,
@@ -44,6 +47,13 @@ class BackupService(
     private companion object {
         /** One upload, restore or clear at a time, across every instance in the process. */
         val operationLock = Mutex()
+
+        /**
+         * How many times this phone's tie to the cloud copy was cut, by any instance. An
+         * upload or a restore that finds it moved since it began has outlived the data it
+         * was about: signed in to the same account again, nothing else would tell.
+         */
+        val forgotten = AtomicInteger()
     }
 
     @Serializable
@@ -76,6 +86,8 @@ class BackupService(
          * plan, or restoring a finished one replays the trophy on the new device.
          */
         val celebratedPlanKey: String? = null,
+        /** Which upload wrote this, so that the phone it came from knows its own. */
+        val uploadId: String? = null,
     )
 
     private val prefs: SharedPreferences =
@@ -97,6 +109,17 @@ class BackupService(
             prefs.edit().putLong("ownedAt", value ?: 0L).apply()
         }
 
+    /**
+     * The id sent with the last upload. The row can be written and the answer lost on the
+     * way back, by a dropped signal or a closed app. The timestamp is then one this phone
+     * never heard of, and it used to report its own backup as another device's.
+     */
+    private var lastUploadId: String?
+        get() = prefs.getString("lastUploadId", null)
+        set(value) {
+            prefs.edit().putString("lastUploadId", value).apply()
+        }
+
     sealed interface Result {
         data class Ok(val at: Long?) : Result
         data class Error(val message: String) : Result
@@ -109,7 +132,7 @@ class BackupService(
     }
 
     private sealed interface Remote {
-        data class Present(val at: Long?, val entryCount: Int) : Remote
+        data class Present(val at: Long?, val entryCount: Int, val uploadId: String?) : Remote
         data object Absent : Remote
         data class Unreachable(val message: String) : Remote
     }
@@ -131,21 +154,25 @@ class BackupService(
         // Read the database before suspending on anything else. Fetching a token can
         // take a full network round trip, and Delete-all-data running in that window
         // used to turn this into an upload of the empty database.
-        val payload = snapshot()
+        val uploadId = UUID.randomUUID().toString()
+        val began = forgotten.get()
+        val payload = snapshot(uploadId)
 
         val token = auth.accessToken() ?: return noToken("Sign in to back up")
         val userId = auth.session.value?.userId ?: return Result.Error("Sign in to back up")
 
-        if (!force) {
-            when (val remote = remote(token)) {
-                is Remote.Unreachable -> return Result.Error(remote.message)
-                is Remote.Absent -> Unit
-                is Remote.Present ->
-                    if (remote.at != ownedAt) {
-                        return Result.Conflict(remote.at, remote.entryCount)
-                    }
+        val remote = if (force) null else remote(token)
+        // Before the copy is looked at: with the tie cut, this phone's own looks foreign.
+        if (forgotten.get() != began) return Result.Error("Sign in to back up")
+        when (remote) {
+            null, is Remote.Absent -> Unit
+            is Remote.Unreachable -> return Result.Error(remote.message)
+            is Remote.Present -> {
+                if (remote.uploadId != null && remote.uploadId == lastUploadId) ownedAt = remote.at
+                if (remote.at != ownedAt) return Result.Conflict(remote.at, remote.entryCount)
             }
         }
+        lastUploadId = uploadId
 
         val row = buildJsonObject {
             put("user_id", JsonPrimitive(userId))
@@ -164,7 +191,10 @@ class BackupService(
         }
         val at = r.body.jsonArray.firstOrNull()?.jsonObject
             ?.get("updated_at")?.jsonPrimitive?.content?.toEpochMilli()
-        storeLastBackup(at)
+        // Everything may have been deleted while that was going up. Recorded as this phone's
+        // own all the same, the copy would be replaced by an empty one without a question.
+        if (forgotten.get() == began && auth.isSignedIn(userId)) storeLastBackup(at)
+        else forgetLocalState()
         return Result.Ok(at)
     }
 
@@ -174,7 +204,7 @@ class BackupService(
         else "Couldn't reach the server — check your connection"
     )
 
-    private suspend fun snapshot(): JsonElement = SupabaseClient.json.encodeToJsonElement(
+    private suspend fun snapshot(uploadId: String): JsonElement = SupabaseClient.json.encodeToJsonElement(
         BackupPayload.serializer(),
         BackupPayload(
             entries = repo.entries().map { entry ->
@@ -198,6 +228,7 @@ class BackupService(
                 )
             },
             celebratedPlanKey = repo.settings().celebratedPlanKey,
+            uploadId = uploadId,
         ),
     )
 
@@ -209,10 +240,11 @@ class BackupService(
             )
         }
         val row = r.body.jsonArray.firstOrNull()?.jsonObject ?: return Remote.Absent
-        val entries = row["payload"]?.jsonObject?.get("entries")?.jsonArray?.size ?: 0
+        val payload = row["payload"]?.jsonObject
         return Remote.Present(
             at = row["updated_at"]?.jsonPrimitive?.content?.toEpochMilli(),
-            entryCount = entries,
+            entryCount = payload?.get("entries")?.jsonArray?.size ?: 0,
+            uploadId = payload?.get("uploadId")?.jsonPrimitive?.contentOrNull,
         )
     }
 
@@ -237,6 +269,7 @@ class BackupService(
     suspend fun restore(): Result = operationLock.withLock { restoreLocked() }
 
     private suspend fun restoreLocked(): Result {
+        val began = forgotten.get()
         val token = auth.accessToken() ?: return noToken("Sign in to restore")
         val r = client.call("/rest/v1/backups?select=payload,updated_at", token = token)
         if (!r.ok) {
@@ -298,6 +331,11 @@ class BackupService(
             return Result.Error("Part of this backup is unreadable — nothing was changed")
         }
 
+        // Restored onto a phone that was emptied while the copy was on its way, everything
+        // came back.
+        if (forgotten.get() != began) {
+            return Result.Error("Signed out before the backup arrived — nothing was changed")
+        }
         repo.replaceAllFromBackup(
             entries = entries,
             tombstoneEpochDays = tombstones,
@@ -328,7 +366,11 @@ class BackupService(
     }
 
     /** Called when the account changes hands or goes away. */
-    fun forgetLocalState() = storeLastBackup(null)
+    fun forgetLocalState() {
+        forgotten.incrementAndGet()
+        storeLastBackup(null)
+        lastUploadId = null
+    }
 
     /** Records a row this device owns: both displayed and claimable. */
     private fun storeLastBackup(at: Long?) {

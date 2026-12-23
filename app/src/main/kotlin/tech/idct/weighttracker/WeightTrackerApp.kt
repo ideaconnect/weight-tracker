@@ -7,7 +7,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import tech.idct.weighttracker.data.ads.Ads
 import tech.idct.weighttracker.data.repo.ThemePrefs
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.widget.WidgetUpdater
@@ -21,7 +20,6 @@ class WeightTrackerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Reminder.ensureChannel(this)
-        Ads.initialise(this)
 
         // Bring the scheduled work back in line with whatever the settings say, and
         // refresh the widgets so a cold start never leaves them stale. Logged, not

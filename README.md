@@ -240,7 +240,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-Sixty-seven scenarios drive the real UI on an emulator, the account ones against
+Seventy-four scenarios drive the real UI on an emulator, the account ones against
 the real Supabase project — accounts (sign-up with the emailed code, login, password reset and
 change, email change, deletion), the backup round trip, Health Connect in both
 directions, manual logging, widget placement (in both status colours), deleting all data,
@@ -251,9 +251,10 @@ widget and every main screen read out the way a screen reader reads them, the
 weigh-in a plan has to start from, and the plan verdicts including both endings —
 the trophy and the missed deadline — and a plan that stops and resumes, plus the
 paths people hit by accident: a wrong password, a wrong code, a resend, and signing
-up with an address that already has an account. `busy-server` and `backup-paused`
-use a stand-in server on the phone, for answers the real one cannot be asked for. Each scenario captures screenshots as it
-goes, and every account it creates is deleted afterwards even if it fails.
+up with an address that already has an account. `busy-server`, `backup-paused`,
+`backup-lost-answer`, `delete-during-upload` and `delete-during-restore` use a stand-in
+server on the phone, for answers the real one cannot be asked for. Each scenario captures screenshots as it goes,
+and every account it creates is deleted afterwards even if it fails.
 
 Thirteen of them are temporal: they move the emulator's clock across the life of the
 plan and then only watch. `temporal-plan` walks day 57 to day 92 without logging
@@ -280,7 +281,7 @@ python3 e2e/run.py --skip-build      # reuse the installed APKs
 python3 e2e/run.py backup restore    # a subset
 python3 e2e/text_scale.py            # every screen at 1.0x, 1.3x, 1.5x and 2.0x
 python3 e2e/widget_sizing.py         # every widget at every cell and density
-python3 e2e/chart_matrix.py          # 26 plans, near and far, on one sheet
+python3 e2e/chart_matrix.py          # 28 plans, near and far, on one sheet
 python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
 ```
 
