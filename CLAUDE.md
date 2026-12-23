@@ -591,6 +591,10 @@ wrong.
   answer. A synced one is attributed ("Health Connect has 79.2 kg for today") and
   keeps the inline Log field, so the real number can go in over it. The in-app
   preview reads the same function, or the two drift.
+- The confirmation after an inline reply stands in the reminder's place, under the same
+  id, and carries the day it confirms (`EXTRA_CONFIRMS`). `Reminder.refreshIfShowing`
+  leaves it alone while that entry stands. Taken for a reminder, "Logged 79.2 kg" was back
+  to asking to be snoozed within the hour.
 - A plan is not started until today has a weight. §3 pins startDate and startKg at
   creation, so the whole plan line hangs off what the user weighs that day; from a
   reading taken last week the line is drawn through a number that is no longer true

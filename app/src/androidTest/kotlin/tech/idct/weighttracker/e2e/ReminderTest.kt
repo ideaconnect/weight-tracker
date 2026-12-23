@@ -17,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.MainActivity
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.work.Reminder
 import tech.idct.weighttracker.work.ReminderReceiver
@@ -212,6 +213,24 @@ class ReminderTest : E2eTestBase() {
         SystemClock.sleep(1_200)
         screenshot("logged-confirmation")
         device.pressBack()
+
+        // The hourly refresh leaves it alone, on the day and after midnight, for as long as
+        // the entry it confirms is there.
+        runBlocking { Reminder.refreshIfShowing(app) }
+        assertEquals("Logged 80.1 kg", waitForReminder { true }.title())
+        val yesterday = LocalDate.now().minusDays(1)
+        runBlocking {
+            repo.saveManualEntry(yesterday, 80.4f)
+            Reminder.postLogged(app, 80.4f, WeightUnit.KG, yesterday)
+        }
+        waitForReminder { it.title() == "Logged 80.4 kg" }
+        runBlocking { Reminder.refreshIfShowing(app) }
+        assertEquals("Logged 80.4 kg", waitForReminder { true }.title())
+        runBlocking {
+            repo.deleteEntry(yesterday)
+            Reminder.refreshIfShowing(app)
+        }
+        pollUntil { reminder() == null }
 
         // Posted again now that today is logged: informational, no inline field.
         runBlocking { Reminder.post(app) }
