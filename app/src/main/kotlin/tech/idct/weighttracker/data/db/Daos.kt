@@ -30,9 +30,6 @@ interface EntryDao {
 
     @Query("DELETE FROM entry")
     suspend fun deleteAll()
-
-    @Query("SELECT COUNT(*) FROM entry")
-    fun observeCount(): Flow<Int>
 }
 
 @Dao

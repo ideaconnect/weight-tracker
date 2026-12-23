@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -421,15 +420,3 @@ fun StepperButton(
         Text(label, style = TextStyle(fontSize = 21.sp), color = WtTheme.colors.onSurface)
     }
 }
-
-@Composable
-fun MutedText(
-    text: String,
-    modifier: Modifier = Modifier,
-    style: TextStyle = MaterialTheme.typography.bodySmall,
-) {
-    Text(text, modifier = modifier, style = style, color = WtTheme.colors.muted)
-}
-
-/** A minimum-height helper so text rows still meet the 44 dp target. */
-fun Modifier.minTouchTarget(): Modifier = defaultMinSize(minHeight = WtDimens.touchTarget)

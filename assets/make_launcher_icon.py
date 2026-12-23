@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Refit assets/icon.png into the launcher's adaptive-icon layers.
 
-    python assets/make_launcher_icon.py
+    python3 assets/make_launcher_icon.py
 
 Writes ic_launcher_background/foreground/monochrome.png into every
 app/src/main/res/mipmap-*dpi directory.  Requires numpy, scipy and Pillow.

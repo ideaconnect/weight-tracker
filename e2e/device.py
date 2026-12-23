@@ -1,0 +1,172 @@
+"""What the runners share: finding emulators, installing, and leaving no trace.
+
+A runner works on every emulator that is up, and splits its work between them, so
+a second emulator halves the wait. A physical phone is never picked by itself: a
+run clears the app's data, the launcher's layout and the clock. Name it on purpose
+(`ANDROID_SERIAL=<serial>`, or a comma-separated list) if that is really wanted.
+"""
+
+import contextlib
+import os
+import pathlib
+import queue
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PKG = "tech.idct.weighttracker.debug"
+RUNNER = f"{PKG}.test/androidx.test.runner.AndroidJUnitRunner"
+FILES = f"/storage/emulated/0/Android/data/{PKG}/files"
+APKS = (
+    ROOT / "app/build/outputs/apk/debug/app-debug.apk",
+    ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+)
+
+# A tap that lands mid-animation lands on nothing, so animations are off while the
+# suite runs. Google Password Manager offers to save every password the account
+# scenarios submit, in a system sheet that outlives the app: it stayed on screen
+# into the next scenario, where a back press dismissed it instead of leaving the
+# Account screen.
+TEST_SETTINGS = (
+    ("global", "window_animation_scale", "0"),
+    ("global", "transition_animation_scale", "0"),
+    ("global", "animator_duration_scale", "0"),
+    ("secure", "autofill_service", "null"),
+)
+
+
+class Device:
+    def __init__(self, serial):
+        self.serial = serial
+
+    def adb(self, *args, timeout=900):
+        # UTF-8, and never the locale's encoding: a test whose failure message
+        # quotes the app's own copy sends back a true minus sign or an ellipsis.
+        return subprocess.run(
+            ["adb", "-s", self.serial, *args], capture_output=True, text=True,
+            timeout=timeout, encoding="utf-8", errors="replace",
+        ).stdout
+
+    def shell(self, *args, timeout=900):
+        return self.adb("shell", *args, timeout=timeout)
+
+    def screenshot(self):
+        r = subprocess.run(
+            ["adb", "-s", self.serial, "exec-out", "screencap", "-p"],
+            capture_output=True, timeout=60,
+        )
+        return r.stdout if r.returncode == 0 else None
+
+    def instrument(self, test, timeout=900, **extras):
+        args = [x for k, v in extras.items() for x in ("-e", k, str(v))]
+        out = self.shell("am", "instrument", "-w", "-e", "class", test, *args, RUNNER,
+                         timeout=timeout)
+        # JUnit prints "OK (3 tests)" only when every one of them passed.
+        return "\nOK (" in out and "FAILURES" not in out, out
+
+    @contextlib.contextmanager
+    def test_settings(self):
+        was = {(ns, key): self.shell("settings", "get", ns, key).strip()
+               for ns, key, _ in TEST_SETTINGS}
+        try:
+            for ns, key, value in TEST_SETTINGS:
+                self.shell("settings", "put", ns, key, value)
+            yield
+        finally:
+            for (ns, key), value in was.items():
+                if value and value != "null":
+                    self.shell("settings", "put", ns, key, value)
+                else:
+                    self.shell("settings", "delete", ns, key)
+
+
+def devices():
+    """The emulators that are up, or exactly what ANDROID_SERIAL names."""
+    out = subprocess.run(["adb", "devices"], capture_output=True, text=True, timeout=60).stdout
+    up = [line.split()[0] for line in out.splitlines()[1:] if line.endswith("\tdevice")]
+    named = [s for s in os.environ.get("ANDROID_SERIAL", "").split(",") if s]
+    if named:
+        missing = [s for s in named if s not in up]
+        if missing:
+            sys.exit(f"not connected: {', '.join(missing)}")
+        return [Device(s) for s in named]
+    found = [Device(s) for s in up if s.startswith("emulator-")]
+    if not found:
+        sys.exit("no emulator is running; start one, or name a device in ANDROID_SERIAL")
+    return found
+
+
+def build_and_install(targets):
+    print("building the app and test APKs ...")
+    r = subprocess.run(
+        [str(ROOT / "gradlew"), ":app:assembleDebug", ":app:assembleDebugAndroidTest", "-q"],
+        cwd=ROOT, capture_output=True, text=True, timeout=1800,
+    )
+    if r.returncode != 0:
+        print(r.stdout[-4000:])
+        print(r.stderr[-4000:])
+        sys.exit("build failed")
+    for device in targets:
+        for apk in APKS:
+            r = subprocess.run(
+                ["adb", "-s", device.serial, "install", "-r", "-t", str(apk)],
+                capture_output=True, text=True, timeout=600,
+            )
+            if r.returncode != 0:
+                sys.exit(f"install failed on {device.serial}: {r.stdout}{r.stderr}")
+    print(f"installed on {', '.join(d.serial for d in targets)}")
+
+
+def share_out(targets, jobs, work):
+    """Runs `work(device, job)` for every job, each device taking the next one as it
+    becomes free. Results come back in the order the jobs were given."""
+    waiting = queue.Queue()
+    for item in enumerate(jobs):
+        waiting.put(item)
+    results = {}
+    errors = []
+
+    def serve(device):
+        while not errors:
+            try:
+                index, job = waiting.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                results[index] = work(device, job)
+            except Exception as e:  # noqa: BLE001 - re-raised on the main thread
+                errors.append(e)
+
+    threads = [threading.Thread(target=serve, args=(d,)) for d in targets]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise errors[0]
+    return [results[i] for i in sorted(results)]
+
+
+def restore_clock(device):
+    """The temporal scenarios move the emulator's clock and put it back themselves,
+    but only if their process lives long enough to. Doing it again here means a
+    crash mid-time-travel cannot leave the next scenario — or the developer's
+    emulator — living three weeks in the future."""
+    device.shell("cmd", "alarm", "set-time", str(int(time.time() * 1000)), timeout=60)
+    device.shell("settings", "put", "global", "auto_time", "1", timeout=60)
+
+
+def downscale(src, dst=None, width=540):
+    """A full-resolution phone screenshot is ~500 KB and a report holds sixty of
+    them; every committed run used to add megabytes to the repository for ever."""
+    from PIL import Image
+
+    with Image.open(src) as im:
+        if im.width <= width and dst is None:
+            return
+        im = im.convert("RGB")
+        if im.width > width:
+            im.thumbnail((width, width * 4), Image.LANCZOS)
+        im.save(dst or src, "PNG", optimize=True)

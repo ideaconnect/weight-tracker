@@ -8,7 +8,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,12 +117,6 @@ object WidgetUpdater {
 
     @Volatile
     private var lastPaintedAt: Long = 0L
-
-    /** Whether any size is currently placed on a home screen. */
-    suspend fun placedCount(context: Context): Int {
-        val manager = GlanceAppWidgetManager(context)
-        return widgets.sumOf { runCatching { manager.getGlanceIds(it::class.java).size }.getOrDefault(0) }
-    }
 
     /**
      * Section 8: the second of the two documented routes to adding a widget — tapping

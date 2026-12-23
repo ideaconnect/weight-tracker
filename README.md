@@ -128,7 +128,7 @@ foreground (the figure, cropped by the mask below the hands, as the Play Store
 icon is). Regenerate after changing the artwork:
 
 ```
-python assets/make_launcher_icon.py     # needs numpy, scipy, Pillow
+python3 assets/make_launcher_icon.py     # needs numpy, scipy, Pillow
 ```
 
 It rewrites `ic_launcher_background/foreground/monochrome.png` in every
@@ -180,14 +180,14 @@ adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ei cellw 
 adb shell am instrument -w -e class   tech.idct.weighttracker.e2e.WidgetSizingTest   $PKG.test/androidx.test.runner.AndroidJUnitRunner
 
 # That renders one grid on one screen. e2e/widget_sizing.py runs the same test on
-# every connected device at several densities and text sizes, measures how much
+# the running emulators at several densities and text sizes, measures how much
 # magenta each cell left showing, and writes a contact sheet of the lot to
 # e2e/report/widget-sizing/index.html. Densities are the variable worth moving:
 # dp become pixels at the display's density, so it decides how large every bitmap
 # the widgets draw actually is. It puts each screen back the way it found it.
-python e2e/widget_sizing.py                # the whole matrix, building first
-python e2e/widget_sizing.py --skip-build   # reuse what is installed
-python e2e/widget_sizing.py emulator-5554  # one device
+python3 e2e/widget_sizing.py                # the whole matrix, building first
+python3 e2e/widget_sizing.py --skip-build   # reuse what is installed
+python3 e2e/widget_sizing.py mdpi-240       # one density
 
 # Seed with the daily reminder switched on. Seeding and clearing wipe the
 # settings (section 13), which turns the reminder off, and a reminder that is
@@ -271,12 +271,12 @@ out of time. The clock is restored by the test and again by the runner, so a
 crash mid-travel cannot leave the emulator living in the future.
 
 ```
-python e2e/run.py                   # build, install, run everything
-python e2e/run.py --skip-build      # reuse the installed APKs
-python e2e/run.py backup restore    # a subset
-python e2e/text_scale.py            # every screen at 1.0x, 1.3x, 1.5x and 2.0x
-python e2e/widget_sizing.py         # every widget at every cell and density
-python e2e/contrast_search.py       # the nearest readable colour to a failing one
+python3 e2e/run.py                   # build, install, run everything
+python3 e2e/run.py --skip-build      # reuse the installed APKs
+python3 e2e/run.py backup restore    # a subset
+python3 e2e/text_scale.py            # every screen at 1.0x, 1.3x, 1.5x and 2.0x
+python3 e2e/widget_sizing.py         # every widget at every cell and density
+python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
 ```
 
 `text_scale.py` and `widget_sizing.py` answer the two questions a single run
@@ -284,7 +284,9 @@ cannot: what the reader's text setting does to a layout, and what a launcher's
 grid does to a widget. Both put the device back the way they found it, and both
 write an index page beside the report.
 
-Needs a running emulator, and `secrets/` populated (see `e2e/supa.py`) so the
+Needs a running emulator — with more than one up, all three runners share the work
+out between them, and a physical phone is only used when `ANDROID_SERIAL` names it —
+and `secrets/` populated (see `e2e/supa.py`) so the
 runner can hand the admin secret to the tests at run time — it is never baked
 into an APK. The report with screenshots lands at `e2e/report/report.html`;
 the committed one is from the latest full run. `e2e/verify_backend.py` checks

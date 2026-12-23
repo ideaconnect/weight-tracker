@@ -1,6 +1,6 @@
 """The nearest readable colour to the one the designer chose.
 
-    python e2e/contrast_search.py
+    python3 e2e/contrast_search.py
 
 `ContrastTest` says whether a colour can be read.  It cannot say which colour to
 pick, and darkening by eye until the number goes green is arbitrary.  What a

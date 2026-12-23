@@ -1,8 +1,8 @@
 """Photographs every screen of the app at every text size a reader might choose.
 
-    python e2e/text_scale.py                 # every scale
-    python e2e/text_scale.py --skip-build    # reuse the installed APKs
-    python e2e/text_scale.py 1.0 2.0         # only these scales
+    python3 e2e/text_scale.py                 # every scale
+    python3 e2e/text_scale.py --skip-build    # reuse the installed APKs
+    python3 e2e/text_scale.py 1.0 2.0         # only these scales
 
 `e2e/widget_sizing.py` does this for the widgets, across densities and at 1.3x
 text, and the reasoning carries over: a layout that fits is a layout that fits at
@@ -21,19 +21,17 @@ The font scale is put back in `finally`, the same as the clock in run.py and the
 screen in widget_sizing.py.
 """
 
+import contextlib
 import html
-import pathlib
 import re
-import subprocess
 import sys
 import time
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+from device import FILES, PKG, ROOT, build_and_install, devices, downscale, share_out
+
 OUT = ROOT / "e2e" / "report" / "text-scale"
-PKG = "tech.idct.weighttracker.debug"
-RUNNER = f"{PKG}.test/androidx.test.runner.AndroidJUnitRunner"
 TEST = "tech.idct.weighttracker.e2e.TextScaleTest"
-DEVICE_DIR = f"/storage/emulated/0/Android/data/{PKG}/files/e2e"
+DEVICE_DIR = f"{FILES}/e2e"
 
 # The scale, and what it is there to prove.
 SCALES = [
@@ -44,80 +42,38 @@ SCALES = [
 ]
 
 
-def sh(*args, timeout=900):
-    return subprocess.run(
-        args, capture_output=True, text=True, timeout=timeout,
-        encoding="utf-8", errors="replace",
-    ).stdout
-
-
-def adb(*args, timeout=900):
-    return sh("adb", *args, timeout=timeout)
-
-
-def build_and_install():
-    print("building and installing app + test APKs ...")
-    gradle = str(ROOT / ("gradlew.bat" if sys.platform == "win32" else "gradlew"))
-    r = subprocess.run(
-        [gradle, ":app:installDebug", ":app:installDebugAndroidTest", "-q"],
-        cwd=ROOT, capture_output=True, text=True, timeout=1800,
-    )
-    if r.returncode != 0:
-        print(r.stdout[-4000:])
-        print(r.stderr[-4000:])
-        sys.exit("install failed")
-
-
-def current_scale():
-    got = adb("shell", "settings", "get", "system", "font_scale").strip()
+def current_scale(device):
+    got = device.shell("settings", "get", "system", "font_scale").strip()
     return got if re.fullmatch(r"[\d.]+", got or "") else "1.0"
 
 
-def run_scale(scale):
-    adb("shell", "settings", "put", "system", "font_scale", scale)
-    # The setting reaches a process on its next configuration change; a fresh
-    # process is simpler to be sure of than a broadcast.
-    adb("shell", "am", "force-stop", PKG)
-    time.sleep(2)
-    adb("shell", "rm", "-rf", DEVICE_DIR)
-
-    out = adb(
-        "shell", "am", "instrument", "-w",
-        "-e", "class", TEST,
-        "-e", "runId", "textscale",
-        "-e", "codeSource", "generate",
-        RUNNER,
-    )
-    ok = bool(re.search(r"OK \(\d+ test", out)) and "FAILURES" not in out
+def run_scale(device, scale):
+    was = current_scale(device)
+    try:
+        device.shell("settings", "put", "system", "font_scale", scale)
+        # The setting reaches a process on its next configuration change; a fresh
+        # process is simpler to be sure of than a broadcast.
+        device.shell("am", "force-stop", PKG)
+        time.sleep(2)
+        device.shell("rm", "-rf", DEVICE_DIR)
+        ok, out = device.instrument(TEST, runId="textscale")
+    finally:
+        device.shell("settings", "put", "system", "font_scale", was)
+        device.shell("am", "force-stop", PKG)
 
     into = OUT / scale
     into.mkdir(parents=True, exist_ok=True)
     for old in into.glob("*.png"):
         old.unlink()
-    adb("pull", DEVICE_DIR + "/.", str(into))
+    device.adb("pull", DEVICE_DIR + "/.", str(into))
     for png in into.glob("*.png"):
-        downscale(png)
+        # Four scales side by side needs each of them narrow.
+        downscale(png, width=380)
     shots = sorted(p.name for p in into.glob("*.png"))
     if not ok:
         print("\n".join(out.splitlines()[-25:]))
+    print(f"{scale}x {'ok  ' if ok else 'FAIL'}  {len(shots)} screens  {device.serial}", flush=True)
     return {"scale": scale, "ok": ok, "shots": shots}
-
-
-def downscale(path, width=380):
-    """Four scales side by side needs each of them narrow."""
-    try:
-        from PIL import Image
-    except ImportError:
-        return
-    try:
-        with Image.open(path) as im:
-            if im.width <= width:
-                return
-            im = im.convert("RGB")
-            im.thumbnail((width, width * 4), Image.LANCZOS)
-            im.save(path, "PNG", optimize=True)
-    except Exception:
-        pass
 
 
 def screen_name(filename):
@@ -184,22 +140,13 @@ def main():
     if not scales:
         sys.exit(f"no scale matches {wanted}; known: {', '.join(s for s, _ in SCALES)}")
 
+    targets = devices()
     if "--skip-build" not in sys.argv:
-        build_and_install()
-    for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
-        adb("shell", "settings", "put", "global", setting, "0")
-
-    was = current_scale()
-    runs = []
-    try:
-        for scale in scales:
-            print(f"{scale}x … ", end="", flush=True)
-            run = run_scale(scale)
-            runs.append(run)
-            print(("ok  " if run["ok"] else "FAIL") + f"  {len(run['shots'])} screens")
-    finally:
-        adb("shell", "settings", "put", "system", "font_scale", was)
-        adb("shell", "am", "force-stop", PKG)
+        build_and_install(targets)
+    with contextlib.ExitStack() as settings:
+        for device in targets:
+            settings.enter_context(device.test_settings())
+        runs = share_out(targets, scales, run_scale)
 
     render(runs)
     good = sum(1 for r in runs if r["ok"])
