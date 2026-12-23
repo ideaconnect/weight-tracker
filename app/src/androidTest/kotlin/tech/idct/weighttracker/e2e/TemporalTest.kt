@@ -6,13 +6,21 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.domain.Plan
+import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.widget.WidgetPalette
 import tech.idct.weighttracker.work.DayChange
@@ -180,17 +188,20 @@ class TemporalTest : E2eTestBase() {
 
         val first = awaitReminderOn(day(58))
         assertEquals("Morning weigh-in", first.title())
+        // PLAN/02: the morning after a weigh-in, the card states the two numbers
+        // and judges nothing — the scale has not been stepped on yet.
         assertEquals(
-            "You're 0.4 kg ahead of plan. Yesterday you were 79.2 kg.",
+            "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
             first.text(),
         )
         assertEquals(listOf("Log", "Open app", "Snooze 1h"), first.actionTitles())
-        shootTheShade("day-58-2026-08-28-reminder-0.4-kg-ahead")
+        shootTheShade("day-58-2026-08-28-reminder-todays-target")
 
         // The chain armed tomorrow's before it posted today's.
         assertEquals(LocalDateTime.of(day(59), REMINDER_AT), armedDailyAlarm())
 
-        // Day 59: a smaller margin, and the last weigh-in is no longer "yesterday".
+        // Day 59: the last weigh-in is no longer "yesterday", so the verdict comes
+        // back — the drift is now the news rather than the calendar.
         val second = awaitReminderOn(day(59))
         assertEquals(
             "You're 0.3 kg ahead of plan. Last logged 79.2 kg on 2026-08-27.",
@@ -286,6 +297,730 @@ class TemporalTest : E2eTestBase() {
         assertTrue("bar widget must still be bound", bound.contains("BarWidgetReceiver"))
     }
 
+    // ------------------------------------------------------- the axioms of time
+
+    /**
+     * §3's pin, watched over the one boundary that matters: the end of day zero.
+     *
+     * The plan is started through the app's own flow, on a phone that has never
+     * logged anything, so the weight the dialog asks for is the only number the
+     * plan can have been pinned to. Then the clock crosses midnight once and the
+     * same two facts are read again: a weight logged on the start date still moves
+     * the origin, a weight logged the day after does not, and the schedule that
+     * could not judge anybody on day zero is judging them by day one.
+     */
+    @Test
+    fun aPlanIsPinnedOnTheDayItStartsAndTheScheduleBeginsTomorrow() {
+        clock.travelTo(PLAN_START)
+        resetApp(seed = false)
+        // By intent, not ActivityScenario: this scenario crosses a midnight with the
+        // app in the background, and the scenario cannot follow it back (E2eTestBase).
+        startAppByIntent()
+
+        // Nothing logged, so the plan has nothing to start from until it asks.
+        waitFor("Set a goal")
+        tap("Set a goal")
+        waitFor("Target weight")
+        tapInScroll("Start this plan")
+        waitFor("What do you weigh today?")
+        tap("+1.0")
+        tap("+1.0")
+        tap("Start from 82.0 kg")
+        waitFor("Lost so far")
+        screenshot("day-0-2026-07-01-plan-started-from-82.0")
+
+        runBlocking {
+            val plan = repo.plan() ?: error("no plan was started")
+            assertEquals("§3 pins the start to the day it was created", PLAN_START, plan.startDate)
+            assertEquals("and to the weight the dialog asked for", 82.0f, plan.startKg, 0.001f)
+            assertEquals(
+                "which is today's entry as well, not a second number",
+                82.0f,
+                repo.entry(PLAN_START)?.kg ?: 0f,
+                0.001f,
+            )
+        }
+
+        // Day zero is the baseline, not a day of the schedule: there is nothing yet
+        // to be ahead or behind of, and the app does not pretend otherwise.
+        tapTab("Home")
+        waitFor("Starts from today")
+        assertNotVisible("vs plan")
+        assertNotVisible("ahead")
+        assertNotVisible("behind")
+        screenshot("day-0-2026-07-01-home-starts-from-today")
+
+        // Still day zero: the pin settles at the end of it, so a second weigh-in
+        // today IS the starting weight and the plan line follows it.
+        tapByDescription("Log weight")
+        logWeightViaKeypad("81.5")
+        waitFor("81.5", substring = true)
+        runBlocking {
+            assertEquals(
+                "a weight logged on the start date is the start weight",
+                81.5f,
+                repo.plan()!!.startKg,
+                0.001f,
+            )
+        }
+        screenshot("day-0-2026-07-01-repinned-to-81.5")
+
+        // One midnight later the schedule is running, and the origin is frozen.
+        travelAndResume(day(1))
+        // The chip carries a number, so it is never the bare words.
+        waitFor("vs plan", substring = true)
+        assertNotVisible("Starts from today")
+        screenshot("day-1-2026-07-02-home-the-schedule-has-begun")
+
+        tapByDescription("Log weight")
+        logWeightViaKeypad("81.0")
+        waitFor("81.0", substring = true)
+        runBlocking {
+            val plan = repo.plan()!!
+            assertEquals("the origin does not move on day one", PLAN_START, plan.startDate)
+            assertEquals("nor does the weight it was pinned to", 81.5f, plan.startKg, 0.001f)
+            assertEquals(
+                "the day-one weigh-in is its own entry",
+                81.0f,
+                repo.entry(day(1))?.kg ?: 0f,
+                0.001f,
+            )
+        }
+        screenshot("day-1-2026-07-02-origin-frozen")
+    }
+
+    /**
+     * §13's deadline, crossed one day at a time.
+     *
+     * The target date has not passed on the target date — the plan has until the
+     * end of it — so the daily rate is still asked for that morning and no ending
+     * is shown. The morning after, both change at once. The ending is then shown
+     * exactly once: the next day it is a card, not a screen.
+     */
+    @Test
+    fun theDeadlineTurnsOverOnItsOwnDayAndTheEndingIsShownOnce() {
+        clock.travelTo(day(9))
+        resetApp(seed = false)
+        seedShortPlan()
+        startAppByIntent()
+
+        // The day before: a plan with a day left to run.
+        waitFor("kg / day needed", substring = true)
+        assertNotVisible("Target date has passed")
+        assertNotVisible("Time is up")
+        screenshot("day-9-2026-07-10-a-day-left")
+
+        // The target date itself. §13 says the plan has not lapsed until the day
+        // after it, so the rate is still quoted and no ending has happened.
+        travelAndResume(day(10))
+        waitFor("kg / day needed", substring = true)
+        assertNotVisible("Target date has passed")
+        assertNotVisible("Time is up")
+        screenshot("day-10-2026-07-11-the-target-date-itself")
+
+        // The morning after. The plan is over, the other way.
+        backgroundApp()
+        clock.travelTo(day(11))
+        foregroundApp()
+        waitFor("Time is up")
+        waitFor("1.0 kg short of 80.0 kg", substring = true)
+        screenshot("day-11-2026-07-12-time-is-up")
+
+        tap("Keep tracking")
+        waitFor("Target date passed")
+        waitFor("New plan for 80.0 kg")
+        // No rate is left to ask for once the date has gone by.
+        waitFor("Target date has passed")
+        screenshot("day-11-2026-07-12-the-way-forward")
+
+        // And once means once: another day goes by and it is still only the card.
+        travelAndResume(day(12))
+        assertNotVisible("Time is up")
+        waitFor("Target date passed")
+        screenshot("day-12-2026-07-13-still-only-the-card")
+    }
+
+    /**
+     * §6's chart, over the same plan on three different days.
+     *
+     * The frame is the plan and does not move; what moves is the marker on today.
+     * That is the whole point of framing it this way — a window pinned to today
+     * draws the same picture every morning, which is what made the chart look as
+     * though it had stopped. Read out of the chart's own accessibility description,
+     * so this is the window the chart really drew.
+     */
+    /**
+     * PLAN/01: the day is not a side effect of having been away long enough.
+     *
+     * `ui` is shared with `WhileSubscribed(5_000)`, and the view model used to keep
+     * its own date flow with a comment saying "re-subscription on resume restarts
+     * the flow". A return inside those five seconds never unsubscribes and never
+     * re-subscribes, so nothing restarted and the screen kept the day it had — which
+     * is a person switching apps for a moment across midnight, and a phone
+     * correcting its clock while the app sits in the recents.
+     *
+     * Two seconds away, and everything on the screen has to have moved on: the
+     * card, the chip, the chart's own marker, and the launcher.
+     */
+    @Test
+    fun aMomentAwayIsLongEnoughToCrossMidnight() {
+        clock.travelTo(day(57))
+        resetApp(seed = true, unlock = true)
+        startAppByIntent()
+        assertHome(target = "79.6", verdict = "0.4 kg ahead", chip = "−0.4 vs plan")
+        assertEquals("the chart starts on day 57", day(57), chartFrame().today)
+        screenshot("day-57-2026-08-27-before-a-moment-away")
+
+        // Not seven seconds, which is the grace the old design needed. Two.
+        backgroundApp(pauseMs = 2_000)
+        clock.travelTo(day(71))
+        foregroundApp()
+
+        // The same rows, a fortnight later: the plan line has crossed the reader.
+        assertHome(target = "78.9", verdict = "0.3 kg behind", chip = "+0.3 vs plan")
+        assertEquals("and the chart's marker moved with it", day(71), chartFrame().today)
+        screenshot("day-71-2026-09-10-a-moment-was-enough")
+    }
+
+    @Test
+    fun theChartFramesThePlanWhileTodayMovesThroughIt() {
+        clock.travelTo(day(57))
+        resetApp(seed = true)
+        startAppByIntent()
+        waitFor("79.2", substring = true)
+
+        val early = chartFrame()
+        assertEquals("the frame opens on the plan's first day", PLAN_START.minusDays(2), early.from)
+        assertTrue(
+            "and reaches the target date: ${early.to}",
+            !early.to.isBefore(TARGET_DATE),
+        )
+        assertEquals("today is named in it", day(57), early.today)
+        // §6's colour, for a reader who cannot see it.
+        assertEquals("and so is the verdict", "0.4 kg ahead of plan", early.verdict)
+        screenshot("day-57-2026-08-27-chart-frames-the-plan")
+
+        // A fortnight on, nothing logged: the same frame, a moved marker.
+        travelAndResume(day(71))
+        val later = chartFrame()
+        assertEquals("the frame does not move with the day", early.from, later.from)
+        assertEquals("nor does its far end", early.to, later.to)
+        assertEquals("only today does", day(71), later.today)
+        assertEquals(
+            "the same drawing, the other verdict",
+            "0.3 kg behind plan",
+            later.verdict,
+        )
+        screenshot("day-71-2026-09-10-chart-same-frame-today-moved")
+
+        // Past the deadline, the frame follows today rather than stopping at a date
+        // in the past: a plan that ran out of days still shows where it got to.
+        travelAndResume(day(160))
+        val late = chartFrame()
+        assertEquals("the plan still starts where it started", early.from, late.from)
+        assertTrue("the frame now reaches past the deadline", late.to.isAfter(early.to))
+        assertEquals(day(160), late.today)
+        assertEquals(
+            "a month past the deadline the ending is named, not the margin",
+            "target date passed, 4.2 kg to go",
+            late.verdict,
+        )
+        screenshot("day-160-2026-12-08-chart-past-the-deadline")
+    }
+
+    /**
+     * The two endings are exclusive, and time cannot turn one into the other: a
+     * plan whose target was reached is never reported as missed, however long the
+     * clock runs past its date.
+     */
+    @Test
+    fun aReachedGoalIsNeverAMissedPlan() {
+        clock.travelTo(day(57))
+        resetApp(seed = true)
+        startAppByIntent()
+        waitFor("79.2", substring = true)
+
+        tapByDescription("Log weight")
+        logWeightViaKeypad("75.0")
+        waitFor("You did it")
+        screenshot("day-57-2026-08-27-reached")
+        tap("Keep tracking")
+
+        // Well past the deadline, with nothing logged since.
+        travelAndResume(day(160))
+        assertNotVisible("Time is up")
+        assertNotVisible("New plan for")
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertTrue("the date has gone by", stats.targetDatePassed)
+            assertTrue("the goal was reached", stats.reached)
+            assertTrue("so the plan was never missed", !stats.missed)
+        }
+        // PLAN/04: held this long, the app offers a successor rather than keeping a
+        // finished plan on screen with nothing to do about it.
+        waitFor("Held for", substring = true)
+        waitFor("Set a new goal")
+        screenshot("day-160-2026-12-08-reached-stays-reached")
+
+        // And a bounce back over the goal is a margin, not a reversal: the plan is
+        // still reached, still never missed, and the colour follows the reader.
+        tapByDescription("Log weight")
+        logWeightViaKeypad("75.6")
+        waitUntilGone("Log weight")
+        waitFor("0.6 kg over")
+        assertNotVisible("Time is up")
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertTrue("still reached — it happened", stats.reached)
+            assertFalse("and still never missed", stats.missed)
+            assertTrue("but amber, because it is over the goal", stats.behind)
+        }
+        screenshot("day-160-2026-12-08-over-the-goal-is-not-a-missed-plan")
+    }
+
+    /**
+     * §9's card is about today, and midnight ends today.
+     *
+     * The reminder that says the weight has already been logged is the one this
+     * was reported wrong on, so it is worth watching over a date boundary: the
+     * sentence is true while the entry is today's and has to stop being said the
+     * moment it is yesterday's, without anybody opening the app.
+     */
+    @Test
+    fun theReminderStopsSayingAlreadyLoggedWhenTodayEnds() {
+        grantNotifications()
+        clock.travelTo(day(57))
+        resetApp(seed = true, reminder = true, reminderMinute = REMINDER_MINUTE)
+        runBlocking { Reminder.post(app) }
+
+        val logged = waitForReminder { it.text().startsWith("Already logged today") }
+        assertEquals("Already logged today: 79.2 kg. You're 0.4 kg ahead of plan.", logged.text())
+        assertEquals(
+            "the field is retired while the day is answered",
+            listOf("Open app", "Snooze 1h"),
+            logged.actionTitles(),
+        )
+        shootTheShade("day-57-2026-08-27-already-logged")
+
+        // Midnight, with the app closed and nothing posted by hand: the day-change
+        // refresh rebuilds the card that is still in the shade.
+        clock.travelTo(day(58), BEFORE_REMINDER)
+        val tomorrow = waitForReminder { !it.text().startsWith("Already logged today") }
+        assertEquals(
+            "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
+            tomorrow.text(),
+        )
+        assertTrue(
+            "and the field comes back, because the day is unanswered again",
+            tomorrow.actionTitles().contains("Log"),
+        )
+        shootTheShade("day-58-2026-08-28-the-day-is-unanswered-again")
+    }
+
+    // ------------------------------------------------- fifteen days, lived out
+
+    /**
+     * A fortnight of using the app, a day at a time, on a plan that works out.
+     *
+     * Nothing is seeded but the first morning. Every day after it the clock moves
+     * on by one, the app is opened the way somebody opens it after breakfast, and
+     * that day's weight is typed in on the keypad — fifteen mornings, fifteen
+     * entries, one chart growing a day at a time with the marker on today walking
+     * across the plan behind it. A 4x2 chart widget sits on the launcher through
+     * all of it and is photographed without the app in the foreground, because
+     * that is where most people actually read this.
+     *
+     * The last morning crosses the target and earns §12's one celebration.
+     */
+    @Test
+    fun fifteenDaysThatReachTheGoal() {
+        val weights = listOf(
+            82.0f, 81.8f, 81.6f, 81.5f, 81.3f, 81.2f, 81.0f, 80.9f,
+            80.7f, 80.6f, 80.4f, 80.3f, 80.1f, 80.1f, 79.8f,
+        )
+        liveThrough(weights, targetDay = 14)
+
+        // The fifteenth morning: the target is crossed and the trophy is earned.
+        waitFor("You did it")
+        waitFor("80.0 kg", substring = true)
+        screenshot("day-14-2026-07-15-finish-you-did-it")
+        tap("Keep tracking")
+
+        waitForHome()
+        screenshot("day-14-2026-07-15-app-chart-finished")
+        shootWidget("day-14-2026-07-15-widget-chart-finished")
+        shootPlan("day-14-2026-07-15-plan-finished")
+
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertEquals("fifteen mornings, fifteen entries", 15, repo.entries().size)
+            assertTrue("the goal was reached", stats.reached)
+            assertTrue("and never behind on the last day", !stats.behind)
+        }
+    }
+
+    /**
+     * The same fortnight, the same effort at the start, and a plan that runs out
+     * of days: the weights stall around 81 kg while the line keeps falling, the
+     * app turns amber on the fifth morning and stays there, and the morning after
+     * the target date it says so.
+     */
+    @Test
+    fun fifteenDaysThatRunOutOfTime() {
+        val weights = listOf(
+            82.0f, 81.7f, 81.5f, 81.4f, 81.3f, 81.3f, 81.2f,
+            81.2f, 81.1f, 81.1f, 81.0f, 81.0f, 80.9f, 80.9f,
+        )
+        liveThrough(weights, targetDay = 13)
+
+        // The deadline morning itself: the fourteenth weigh-in, the plan still
+        // running, and a catch-up rate the app has stopped putting a number on. The
+        // shared fortnight leaves the last morning to the caller because on the
+        // other plan it ends under a trophy; here it is the most extreme picture of
+        // the whole run, and it was going unphotographed.
+        waitFor("Most likely impossible")
+        screenshot("day-13-2026-07-14-app-chart-deadline")
+        shootWidget("day-13-2026-07-14-widget-chart-deadline")
+        shootPlan("day-13-2026-07-14-plan-deadline")
+
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertTrue("the last day of the plan is behind it", stats.behind)
+            assertTrue("but the date has not passed yet", !stats.targetDatePassed)
+            assertTrue("and nothing has ended", !stats.missed)
+        }
+
+        // The fifteenth morning is the one after the deadline. Nothing is logged
+        // and nothing is tapped: opening the app is enough.
+        backgroundApp()
+        clock.travelTo(day(14))
+        foregroundApp()
+        // The card that morning: the deadline has gone by and nothing was logged.
+        val after = waitForReminder(25_000) { it.actionTitles().isNotEmpty() }.text()
+        assertTrue("\"$after\" should say the date has passed", after.contains("target date has passed"))
+        assertTrue("\"$after\" should carry what is left", after.contains("0.9 kg to your goal"))
+        assertTrue("\"$after\" should name yesterday", after.endsWith("Yesterday you were 80.9 kg."))
+        shootTheShade("day-14-2026-07-15-reminder-after-the-deadline")
+        waitFor("Time is up")
+        waitFor("0.9 kg short of 80.0 kg", substring = true)
+        screenshot("day-14-2026-07-15-finish-time-is-up")
+        tap("Keep tracking")
+
+        waitFor("Target date passed")
+        screenshot("day-14-2026-07-15-app-chart-lapsed")
+        shootWidget("day-14-2026-07-15-widget-chart-lapsed")
+        shootPlan("day-14-2026-07-15-plan-lapsed")
+
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertEquals("fourteen mornings logged, the fifteenth not", 14, repo.entries().size)
+            assertTrue("the plan was missed", stats.missed)
+            assertTrue("and not reached", !stats.reached)
+        }
+    }
+
+    // ------------------------------------------------- seven days, lived out
+
+    /**
+     * A week, a day at a time, on a plan that works out: 82.0 kg to 81.0 kg in
+     * seven days, about 1200 kcal a day, met on the seventh morning. Half the
+     * fortnight's length and none of its slack: three of the mornings land within
+     * the threshold of the line, where the app says "on plan" rather than putting
+     * a word on 0.0 kg.
+     */
+    @Test
+    fun sevenDaysThatReachTheGoal() {
+        val weights = listOf(82.0f, 81.8f, 81.7f, 81.5f, 81.4f, 81.2f, 81.1f, 80.9f)
+        liveThrough(weights, targetDay = 7, targetKg = 81.0f, every = 3)
+
+        waitFor("You did it")
+        waitFor("81.0 kg", substring = true)
+        screenshot("day-07-2026-07-08-finish-you-did-it")
+        tap("Keep tracking")
+
+        waitForHome()
+        screenshot("day-07-2026-07-08-app-chart-finished")
+        shootWidget("day-07-2026-07-08-widget-chart-finished")
+        shootPlan("day-07-2026-07-08-plan-finished")
+
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertEquals("eight mornings, eight entries", 8, repo.entries().size)
+            assertTrue("the goal was reached", stats.reached)
+            assertTrue("and not behind on the last day", !stats.behind)
+        }
+
+        // PLAN/04: the plan does not stop here, it becomes a plan to hold. Three
+        // more mornings — under the goal, back over it, under again — because the
+        // app used to show the same finished race on all three.
+        listOf(
+            Triple(8L, "80.9", "0.1 kg under"),
+            Triple(9L, "81.3", "0.3 kg over"),
+            Triple(10L, "80.8", "0.2 kg under"),
+        ).forEach { (offset, weight, expected) ->
+            travelAndResume(day(offset))
+            tapByDescription("Log weight")
+            logWeightViaKeypad(weight)
+            waitUntilGone("Log weight")
+            waitFor(expected)
+            waitFor("Holding")
+            assertNotVisible("Time is up")
+            screenshot("day-%02d-%s-holding-%s".format(offset, day(offset), expected.replace(" ", "-")))
+            shootWidget("day-%02d-%s-widget-holding".format(offset, day(offset)))
+        }
+
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertTrue("holding is still reached", stats.reached)
+            assertTrue("and under the goal on the last of them", stats.underGoal)
+            assertFalse("so it is not amber", stats.behind)
+            assertNull("and there is nothing left to project to", stats.projectedFinish)
+        }
+
+        // The morning it went over, §6's colour said so.
+        runBlocking {
+            val over = PlanMath.stats(repo.plan()!!, repo.entries(), day(9))
+            assertTrue("0.3 kg over the goal is amber", over.behind)
+            assertTrue(over.overGoal)
+        }
+    }
+
+    /**
+     * The same week with the weights stalling: on plan on the first morning,
+     * amber from the second, the energy figure out of reach from the fifth, and
+     * the morning after the target date the app says time is up, 0.6 kg short.
+     */
+    @Test
+    fun sevenDaysThatRunOutOfTime() {
+        val weights = listOf(82.0f, 81.9f, 81.8f, 81.8f, 81.7f, 81.7f, 81.6f, 81.6f)
+        liveThrough(weights, targetDay = 7, targetKg = 81.0f, every = 3)
+
+        // The deadline morning: logged, behind, and past the point of a number.
+        waitFor("Most likely impossible")
+        screenshot("day-07-2026-07-08-app-chart-deadline")
+        shootWidget("day-07-2026-07-08-widget-chart-deadline")
+        shootPlan("day-07-2026-07-08-plan-deadline")
+
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertTrue("the last day of the plan is behind it", stats.behind)
+            assertTrue("but the date has not passed yet", !stats.targetDatePassed)
+            assertTrue("and nothing has ended", !stats.missed)
+        }
+
+        // The morning after: nothing logged, nothing tapped, and the card says so.
+        backgroundApp()
+        clock.travelTo(day(8))
+        foregroundApp()
+        val after = waitForReminder(25_000) { it.actionTitles().isNotEmpty() }.text()
+        assertEquals(
+            "The target date has passed — 0.6 kg to your goal. Yesterday you were 81.6 kg.",
+            after,
+        )
+        shootTheShade("day-08-2026-07-09-reminder-after-the-deadline")
+        waitFor("Time is up")
+        waitFor("0.6 kg short of 81.0 kg", substring = true)
+        screenshot("day-08-2026-07-09-finish-time-is-up")
+        tap("Keep tracking")
+
+        waitFor("Target date passed")
+        screenshot("day-08-2026-07-09-app-chart-lapsed")
+        shootWidget("day-08-2026-07-09-widget-chart-lapsed")
+        shootPlan("day-08-2026-07-09-plan-lapsed")
+
+        runBlocking {
+            val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+            assertEquals("eight mornings logged, the ninth not", 8, repo.entries().size)
+            assertTrue("the plan was missed", stats.missed)
+            assertTrue("and not reached", !stats.reached)
+        }
+    }
+
+    /**
+     * The shared fortnight: seed only the first morning, put a chart widget on the
+     * launcher, then live each day — move the clock on, open the app, weigh in,
+     * and photograph what the day looks like. Leaves the app open on the last day
+     * given, so the caller can go on to whatever that day ends in.
+     */
+    private fun liveThrough(
+        weights: List<Float>,
+        targetDay: Int,
+        targetKg: Float = 80.0f,
+        /** Every how many mornings the launcher and the Plan screen are photographed. */
+        every: Int = 5,
+    ) {
+        goalLabel = "${Units.format(targetKg, WeightUnit.KG)} goal"
+        grantNotifications()
+        clock.travelTo(day(0))
+        resetApp(seed = false)
+        runBlocking {
+            repo.savePlan(
+                Plan(
+                    startDate = PLAN_START,
+                    startKg = weights.first(),
+                    targetKg = targetKg,
+                    mode = PlanMode.BY_DATE,
+                    targetDate = day(targetDay.toLong()),
+                    ratePerWeek = null,
+                )
+            )
+            repo.saveManualEntry(PLAN_START, weights.first())
+            // The reminder is on, at its default 08:00. The card is the first thing
+            // most people read each morning, so the fortnight reads it too: each
+            // day arrives at 09:00, the alarm is overdue and posts on arrival.
+            repo.updateSettings { it.copy(onboardingComplete = true, reminderEnabled = true) }
+            // §8: the widgets are the paid feature, and this scenario is about
+            // reading the plan from the launcher.
+            repo.setUnlocked(true)
+            Reminder.rescheduleNow(app)
+        }
+
+        // An empty launcher, so the widget lands on the page Home returns to.
+        device.executeShellCommand("pm clear com.google.android.apps.nexuslauncher")
+        device.pressHome()
+        SystemClock.sleep(1_500)
+
+        // By intent: this scenario leaves and re-enters the app fifteen times, and
+        // ActivityScenario cannot follow an activity through that (E2eTestBase).
+        startAppByIntent()
+        openWidgetGallery()
+        placeWidget("CHART")
+        // And the 4x4 under it: the one widget that prints the plan's own figures —
+        // left, per day, finish — beside its chart, and the one never watched a day
+        // at a time before.
+        startAppByIntent()
+        openWidgetGallery()
+        placeWidget("BIG")
+        foregroundApp()
+        tapTab("Home")
+
+        waitFor("Today's target")
+        screenshot("day-00-${day(0)}-app-chart")
+        shootWidget("day-00-${day(0)}-widget-chart")
+
+        for (d in 1 until weights.size) {
+            travelAndResume(day(d.toLong()))
+            // The morning's card, before the weigh-in.
+            assertMorningCard(d, yesterdayKg = weights[d - 1])
+            if (d == 1 || d == 3 || d % every == 0 || d == weights.lastIndex) {
+                shootTheShade("day-%02d-%s-reminder".format(d, day(d.toLong())))
+            }
+            tapByDescription("Log weight")
+            logWeightViaKeypad(Units.format(weights[d], WeightUnit.KG))
+            // Gone before anything is photographed. The weight alone was satisfied
+            // by the keypad's own display, and two of the mornings were photographed
+            // with the sheet still up.
+            waitUntilGone("Log weight")
+            waitFor(Units.format(weights[d], WeightUnit.KG), substring = true)
+            // A weigh-in clears the card that asked for it.
+            pollUntil { reminder() == null }
+            // The last morning is the caller's to photograph: on a plan that gets
+            // there, the trophy is already over the chart by now.
+            if (d < weights.lastIndex) {
+                // The toast is the proof that the save and the widget redraw behind
+                // it have both finished. An ending suppresses it, which is the other
+                // reason the last morning is left to the caller.
+                waitFor("Logged ${Units.format(weights[d], WeightUnit.KG)} kg", substring = true)
+                screenshot("day-%02d-%s-app-chart".format(d, day(d.toLong())))
+                if (d % every == 0) {
+                    shootWidget("day-%02d-%s-widget-chart".format(d, day(d.toLong())))
+                    shootPlan("day-%02d-%s-plan".format(d, day(d.toLong())))
+                }
+            }
+        }
+    }
+
+    /**
+     * The card the morning opens with, before the weigh-in: yesterday's weight by
+     * name, and today's margin against the plan line measured from it — or, within
+     * the threshold that decides "behind", no margin at all. The figure is the
+     * app's own arithmetic (PlanTimelineTest and the expected table pin that); the
+     * sentence around it is spelled out here.
+     */
+    private fun assertMorningCard(d: Int, yesterdayKg: Float) {
+        val card = waitForReminder(25_000) { it.actionTitles().isNotEmpty() }
+        assertEquals("day $d: the morning's card", "Morning weigh-in", card.title())
+        val stats = runBlocking { PlanMath.stats(repo.plan()!!, repo.entries(), day(d.toLong())) }
+        // PLAN/02: this is the card *before* the weigh-in, off yesterday's reading,
+        // so it states today's target and passes no verdict. It used to carry one —
+        // and on these arcs, at 0.14 kg a day, that verdict was "behind" on every
+        // morning of a week walked exactly down the line.
+        val target = "Today's target is ${Units.format(stats.planKgToday, WeightUnit.KG)} kg."
+        val yesterday = "Yesterday you were ${Units.format(yesterdayKg, WeightUnit.KG)} kg."
+        assertEquals("day $d", "$target $yesterday", card.text())
+    }
+
+    /** The Plan tab, photographed, and Home again. */
+    private fun shootPlan(name: String) {
+        tapTab("Plan")
+        waitFor("Target")
+        screenshot(name)
+        tapTab("Home")
+        waitForHome()
+    }
+
+    /**
+     * The launcher's own copy of the chart, with the app out of the way. The
+     * widget is the only thing on a cleared launcher, so Home returns to it; the
+     * wait is for the widget's own rendered words rather than a blind sleep.
+     */
+    /** The 4x2's own header line for the goal the arc is living on, set by liveThrough. */
+    private var goalLabel = "80.0 goal"
+
+    private fun shootWidget(name: String) {
+        device.pressHome()
+        SystemClock.sleep(2_000)
+        pollUntil(timeoutMs = 30_000, intervalMs = 1_000) { onLauncher(goalLabel) }
+        screenshot(name)
+        foregroundApp()
+        compose.waitForIdle()
+    }
+
+    // ------------------------------------------------------------------ fixtures
+
+    /**
+     * A plan short enough that its whole life fits in a few clock jumps: ten days
+     * from 82.0 kg to 80.0 kg, with a weigh-in two days before the end that leaves
+     * it a kilogram short. Written straight to the repository, because what is
+     * under test here is the calendar rather than the flow that creates a plan.
+     */
+    private fun seedShortPlan() = runBlocking {
+        repo.savePlan(
+            Plan(
+                startDate = PLAN_START,
+                startKg = 82.0f,
+                targetKg = 80.0f,
+                mode = PlanMode.BY_DATE,
+                targetDate = day(10),
+                ratePerWeek = null,
+            )
+        )
+        repo.saveManualEntry(PLAN_START, 82.0f)
+        repo.saveManualEntry(day(8), 81.0f)
+        repo.updateSettings { it.copy(onboardingComplete = true) }
+    }
+
+    /** What the chart says it is showing, and where today falls inside it. */
+    private data class ChartFrame(
+        val from: LocalDate,
+        val to: LocalDate,
+        val today: LocalDate?,
+        /** What the colour is saying, which is the half of the drawing a reader gets. */
+        val verdict: String,
+    )
+
+    private fun chartFrame(): ChartFrame {
+        val description = compose.onNodeWithTag("chart")
+            .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first().toString()
+        val dates = Regex("""\d{4}-\d{2}-\d{2}""").findAll(description).toList()
+        check(dates.size >= 2) { "unexpected chart description: $description" }
+        val days = dates.map { LocalDate.parse(it.value) }
+        // Everything past the last date, which is the verdict and may itself hold a
+        // comma ("target date passed, 4.2 kg to go").
+        val verdict = description.substring(dates.last().range.last + 1).removePrefix(", ")
+        return ChartFrame(days[0], days[1], days.getOrNull(2), verdict)
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /** Home's three verdicts: the plan's weight for today, the margin, and the chip. */
@@ -355,11 +1090,31 @@ class TemporalTest : E2eTestBase() {
      * cleared proves nothing is still in flight.
      */
     private fun awaitReminderOn(date: LocalDate): StatusBarNotification {
+        // Whether the jump goes past the alarm that is armed now. If so, arrival is
+        // a storm: the overdue alarm fires and posts a catch-up card, and the
+        // overdue midnight refresh fires with it — from DayChange's own alarm and
+        // again from the hourly worker — and rebuilds whatever card is showing
+        // once the widgets are redrawn, a second or two later. The receiver
+        // re-arms *before* it posts ("tomorrow first"), so the chain reads as
+        // today's while all of that is still in flight. Clearing the shade once at
+        // that moment left a rebuild to land inside the window below that must
+        // stay empty — the scenario's second way to fail, beside the stall
+        // CLAUDE.md describes. So the storm is waited out: the shade is cleared
+        // until it stays clear, and only then is the window asserted. Cleared on
+        // every pass, not once — a card only ever leaves the shade by being
+        // dismissed, so a rebuild that lands after a single dismissal would sit
+        // there for good and a wait for it to leave on its own never ends.
+        val overdue = armedDailyAlarm()?.isBefore(LocalDateTime.of(date, BEFORE_REMINDER)) == true
         clock.travelTo(date, BEFORE_REMINDER)
         pollUntil { armedDailyAlarm() == LocalDateTime.of(date, REMINDER_AT) }
-        Reminder.dismiss(app)
-        pollUntil { reminder() == null }
-        SystemClock.sleep(2_000)
+        if (overdue) pollUntil(timeoutMs = 15_000, intervalMs = 250) { reminder() != null }
+        val settleBy = SystemClock.uptimeMillis() + 20_000
+        var quiet = false
+        while (!quiet && SystemClock.uptimeMillis() < settleBy) {
+            Reminder.dismiss(app)
+            SystemClock.sleep(2_000)
+            quiet = reminder() == null
+        }
         assertNull("nothing may be posted before ${date}T$REMINDER_AT", reminder())
 
         clock.travelTo(date, AFTER_REMINDER)
@@ -369,6 +1124,20 @@ class TemporalTest : E2eTestBase() {
             posted != null
         }
         return posted!!
+    }
+
+
+    /** Waits for a card in the shade that satisfies [condition]. */
+    private fun waitForReminder(
+        timeoutMs: Long = 20_000,
+        condition: (StatusBarNotification) -> Boolean,
+    ): StatusBarNotification {
+        var found: StatusBarNotification? = null
+        pollUntil(timeoutMs, 500) {
+            found = reminder()?.takeIf(condition)
+            found != null
+        }
+        return found!!
     }
 
     /** The shade itself, since a report reader cannot see a StatusBarNotification. */
@@ -415,36 +1184,6 @@ class TemporalTest : E2eTestBase() {
      * the dock and the search bar, so the wallpaper and the app icons — which carry
      * plenty of yellows of their own — cannot be mistaken for a status colour.
      */
-    private data class StatusPixels(val onTrack: Int, val behind: Int) {
-        override fun toString() = "on-track $onTrack px, behind $behind px"
-    }
-
-    /** Whether the launcher is showing [text] — the widget's own rendered words. */
-    private fun onLauncher(text: String): Boolean =
-        device.wait(Until.hasObject(By.text(text)), 10_000) == true
-
-    private fun statusPixels(): StatusPixels {
-        val palette = WidgetPalette(dark = runBlocking { WidgetData.load(app).dark }, behind = false)
-        val raw = instrumentation.uiAutomation.takeScreenshot()
-            ?: error("could not photograph the launcher")
-        val shot = if (raw.config == Bitmap.Config.HARDWARE) {
-            raw.copy(Bitmap.Config.ARGB_8888, false)
-        } else {
-            raw
-        }
-        val width = shot.width
-        val height = (shot.height * 0.55f).toInt()
-        val pixels = IntArray(width * height)
-        shot.getPixels(pixels, 0, width, 0, 0, width, height)
-        var onTrack = 0
-        var behind = 0
-        for (pixel in pixels) {
-            if (near(pixel, palette.onTrack)) onTrack++
-            if (near(pixel, palette.behindColor)) behind++
-        }
-        return StatusPixels(onTrack, behind)
-    }
-
     /**
      * Photographs the launcher until it shows [what], so nothing has to sleep
      * blind. It never touches the launcher, only looks at it: a press of Home
@@ -468,8 +1207,4 @@ class TemporalTest : E2eTestBase() {
         return last
     }
 
-    private fun near(pixel: Int, colour: Int): Boolean =
-        abs((pixel shr 16 and 0xFF) - (colour shr 16 and 0xFF)) <= COLOUR_TOLERANCE &&
-            abs((pixel shr 8 and 0xFF) - (colour shr 8 and 0xFF)) <= COLOUR_TOLERANCE &&
-            abs((pixel and 0xFF) - (colour and 0xFF)) <= COLOUR_TOLERANCE
 }

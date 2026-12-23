@@ -33,6 +33,7 @@ import tech.idct.weighttracker.domain.AppSettings
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.PlanPace
 import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.Units
@@ -40,11 +41,24 @@ import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetUpdater
+import tech.idct.weighttracker.work.DayChange
 import tech.idct.weighttracker.work.HealthSyncWorker
 import tech.idct.weighttracker.work.Reminder
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+
+/**
+ * A plan the user has finished describing but not yet started: everything the edit
+ * screen settled, less the starting weight, which §3 takes from today and which the
+ * start dialog is about to establish.
+ */
+data class PlanDraft(
+    val targetKg: Float,
+    val mode: PlanMode,
+    val targetDate: LocalDate?,
+    val ratePerWeek: Float?,
+)
 
 /** Overlays: sheets, dialogs and the notification preview. */
 sealed interface Overlay {
@@ -55,6 +69,17 @@ sealed interface Overlay {
     data class WidgetInfo(val kind: WidgetKind) : Overlay
     data object NotificationPreview : Overlay
     data object ConfirmDeleteAll : Overlay
+
+    /**
+     * Deleting one day, confirmed first. It is one tap on a bin icon and it is
+     * irreversible — and, §4, it leaves a tombstone, so the day stays empty
+     * against Health Connect until it is logged by hand again. Neither of those
+     * was said anywhere.
+     */
+    data class ConfirmDeleteEntry(val entry: WeightEntry) : Overlay
+
+    /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
+    data class StartPlan(val draft: PlanDraft) : Overlay
 }
 
 data class HealthState(
@@ -87,6 +112,14 @@ data class AppUiState(
      */
     val showSuccess: Boolean = settings.onboardingComplete &&
         stats?.reached == true && planKey != null && settings.celebratedPlanKey != planKey
+
+    /**
+     * The other ending: the target date went by with the goal not reached. Shown
+     * once, on the same terms as the trophy, and never at the same time — [PlanStats]
+     * cannot be both reached and missed.
+     */
+    val showMissed: Boolean = settings.onboardingComplete && !showSuccess &&
+        stats?.missed == true && planKey != null && settings.missedPlanKey != planKey
 }
 
 /** Only used when a goal is set before any weight has ever been logged. */
@@ -110,21 +143,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val backup = BackupService(app, supabase, auth, repo)
 
     /**
-     * Today's date, re-emitted just after each local midnight. Every derived number
-     * — the plan's target for today, ahead/behind, the day index the chart draws
-     * "today" at — depends on it, and it used to be read only when the database
-     * emitted, so a screen left open across midnight kept yesterday's plan line
-     * until something else changed. Re-subscription on resume restarts the flow,
-     * so a return from the background also picks up the current day.
+     * Today's date, and the same one the widgets use.
+     *
+     * Every derived number — the plan's target for today, ahead/behind, the day
+     * index the chart draws "today" at — hangs off it, and it used to be a private
+     * flow of this view model's own, ticking at midnight, with a comment saying
+     * "re-subscription on resume restarts the flow, so a return from the background
+     * also picks up the current day".
+     *
+     * That was the assumption and it is not true. `ui` is shared with
+     * `WhileSubscribed(5_000)`, so a return inside five seconds never unsubscribes
+     * and never re-subscribes: nothing restarts, and the screen keeps the day it
+     * had. A person switching apps for a moment across midnight sees yesterday's
+     * plan line; so does one whose phone corrects its clock while the app sits in
+     * the recents. It cost four temporal scenarios a full run, where the harness's
+     * seven-second pause was cut short by the app being resumed by something else
+     * (PLAN/05) and the real return landed inside the grace.
+     *
+     * [DayChange.today] is a StateFlow that several people keep honest — the
+     * midnight alarm, `PlanRefreshWorker`'s hourly beat, `BootReceiver` on
+     * TIME_SET and TIMEZONE_CHANGED, [onAppResumed] below, and the tick in `init`
+     * for a screen left open — and it conflates, so saying the same day twice
+     * costs nothing. Reading it here makes the app and the launcher agree about
+     * what day it is by construction rather than by two mechanisms happening to
+     * arrive at the same answer.
      */
-    private val today: Flow<LocalDate> = flow {
-        while (true) {
-            val now = LocalDate.now()
-            emit(now)
-            val midnight = now.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            delay((midnight - System.currentTimeMillis()).coerceAtLeast(1_000L) + 1_000L)
-        }
-    }
+    private val today: Flow<LocalDate> = DayChange.today
 
     val ui: StateFlow<AppUiState> = combine(
         repo.observeEntries(),
@@ -177,6 +221,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshHealthState()
         watchForBackup()
         watchSession()
+        tickOverMidnight()
+    }
+
+    /**
+     * Midnight, for a screen somebody is looking at.
+     *
+     * [DayChange]'s alarm and `PlanRefreshWorker`'s hourly beat both set the day, and
+     * they are what a widget on a launcher depends on — but an alarm can be missed,
+     * and "the app is open at 00:00" is the one case where the app can simply notice
+     * for itself. It writes to the shared StateFlow rather than keeping a date of its
+     * own, so there is still only one answer to what day it is; conflation means the
+     * write is free whenever one of the others got there first.
+     */
+    private fun tickOverMidnight() {
+        viewModelScope.launch {
+            while (true) {
+                DayChange.markToday()
+                val now = LocalDate.now()
+                val midnight = now.plusDays(1)
+                    .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                delay((midnight - System.currentTimeMillis()).coerceAtLeast(1_000L) + 1_000L)
+            }
+        }
     }
 
     /**
@@ -258,6 +325,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Section 4 rule 1: autosync runs on every app open, silently. */
     fun onAppResumed() {
+        // First, and not inside the coroutine below: the day is what every number on
+        // the screen about to be drawn is measured against, and it costs one
+        // comparison when nothing has changed.
+        DayChange.markToday()
         refreshHealthState()
         billing.restorePurchases()
         viewModelScope.launch {
@@ -295,13 +366,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val settings = repo.settings()
             val kg = Units.fromDisplay(displayValue, settings.unit)
             repo.saveManualEntry(date, kg)
+            // The sheet closes on the save, not on everything that follows it. The
+            // write-back and the widget redraw below take as long as Health Connect
+            // and Glance take, and with the dismissal after them a tap on Save left
+            // the keypad standing, number typed, for the better part of a second —
+            // long enough to read as a tap that had not landed. The toast still waits
+            // for the widgets, because it says they are updated.
+            dismissOverlay()
             // Section 4: the optional write-back, shared with the notification path.
             syncService.writeBack(date, kg)
             WidgetUpdater.updateAll(getApplication())
             // A reminder still in the shade would go on asking for the weigh-in that
             // just happened, with the numbers from before it.
             if (date == LocalDate.now()) Reminder.dismiss(getApplication())
-            dismissOverlay()
             showToast(
                 "Logged ${Units.format(Units.roundKg(kg), settings.unit)} ${settings.unit.label} · widgets updated"
             )
@@ -311,26 +388,64 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateEntry(date: LocalDate, kg: Float) {
         viewModelScope.launch {
             repo.updateEntry(date, kg)
+            dismissOverlay()
             WidgetUpdater.updateAll(getApplication())
             if (date == LocalDate.now()) Reminder.dismiss(getApplication())
-            dismissOverlay()
             showToast("Entry saved")
         }
+    }
+
+    /** The bin on the edit sheet, which now asks before it acts. */
+    fun askToDeleteEntry(entry: WeightEntry) {
+        openOverlay(Overlay.ConfirmDeleteEntry(entry))
+    }
+
+    /**
+     * Answering "no" puts the sheet back rather than closing everything.
+     *
+     * There is one overlay slot, so the confirmation *replaces* the edit sheet it was
+     * opened from — and dismissing it therefore threw the sheet away too. Somebody
+     * who tapped the bin, read what it would cost and decided against it lost the
+     * screen they were on, which is a strange answer to "keep it".
+     */
+    fun keepEntry(entry: WeightEntry) {
+        openOverlay(Overlay.EditEntry(entry))
     }
 
     fun deleteEntry(date: LocalDate) {
         viewModelScope.launch {
             repo.deleteEntry(date)
+            dismissOverlay()
             WidgetUpdater.updateAll(getApplication())
             // A card saying "Already logged today" would be wrong now, and it has
             // no Log field; rebuild it.
             if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())
-            dismissOverlay()
-            showToast("Entry removed")
+            // The tombstone is the part worth saying: the row is gone AND the day
+            // is now held empty against the next sync.
+            showToast("Entry removed · the day stays empty until you log it")
         }
     }
 
     // ---- plan --------------------------------------------------------------
+
+    /**
+     * PLAN/03's gate, on a plan as it would really be written.
+     *
+     * The editor refuses an out-of-reach draft while it can still be changed, which
+     * is the point of the whole ticket — but the editor grades the weight it
+     * *expects* to start from, and neither of the two paths here is given that. A
+     * new plan is pinned to the weight the user confirms on the dialog after the
+     * editor has gone, and a plan asking a steady 900 kcal against 82.4 kg asks an
+     * impossible 2100 against 84.0. An edit keeps §3's pinned origin, so its pace is
+     * measured from a weight and a date the editor never had either.
+     *
+     * Read the same way every surface reads a plan, on its own first day with
+     * nothing logged, so the sentence returned is the one Home would have printed.
+     */
+    private fun outOfReach(plan: Plan): String? {
+        val stats = PlanMath.stats(plan, emptyList(), plan.startDate)
+        return if (stats.pace == PlanPace.OUT_OF_REACH) Format.draftEnergy(stats) else null
+    }
 
     /**
      * Section 3: startDate and startKg are pinned when the plan is created and the
@@ -364,11 +479,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ratePerWeek = ratePerWeek,
                 )
             }
+            // The same gate as startPlan's, on the plan as it would really be
+            // saved — an edit keeps §3's pinned origin, so the pace is measured from
+            // that weight and that date rather than from today's.
+            outOfReach(plan)?.let { problem ->
+                showToast(problem)
+                return@launch
+            }
             repo.savePlan(plan)
             WidgetUpdater.updateAll(getApplication())
             Reminder.refreshIfShowing(getApplication())
             showToast("Plan saved · chart and widgets updated")
         }
+    }
+
+    /**
+     * §3: start a plan from the weight the user is at today.
+     *
+     * Always a new plan, never an edit of the old one — this is the path the first
+     * goal takes and the path "start again" takes after a finish or a missed
+     * deadline, and both mean a line that begins today at today's weight. Editing an
+     * existing plan keeps its pinned origin and goes through [savePlan] instead.
+     *
+     * [todayKg] is written as today's entry first, so the plan's start weight and the
+     * chart's first reading are the same number rather than two that agree by luck.
+     *
+     * Returns the reason it could not start, or null. Answered synchronously so the
+     * caller knows whether to navigate: the write is a coroutine, and a screen that
+     * had already moved on would have left the refusal as a toast over the wrong
+     * screen, with the old plan — or no plan — still in place behind it.
+     */
+    fun startPlan(draft: PlanDraft, todayKg: Float): String? {
+        val today = LocalDate.now()
+        val kg = Units.roundKg(todayKg)
+        // The edit screen validated the target against a provisional start — the last
+        // known weight, or the fallback. Today's confirmed weight is the one the plan
+        // is really pinned to, so §13's rule is checked again against it: a plan that
+        // starts where it ends has no line and no progress to report.
+        PlanMath.validateTarget(kg, draft.targetKg)?.let { problem ->
+            showToast(problem)
+            return problem
+        }
+        // The editor refused this already — but it graded the weight it *expected*
+        // to start from, and this is the weight the user has just confirmed. A plan
+        // that was steady against 82.4 kg can be out of reach against 84.0 kg, and
+        // the difference arrives on the dialog after the editor has gone.
+        outOfReach(
+            PlanMath.newPlan(today, kg, draft.targetKg, draft.mode, draft.targetDate, draft.ratePerWeek)
+        )?.let { problem ->
+            showToast(problem)
+            return problem
+        }
+        viewModelScope.launch {
+            repo.saveManualEntry(today, kg)
+            repo.savePlan(
+                PlanMath.newPlan(
+                    today = today,
+                    startKg = kg,
+                    targetKg = draft.targetKg,
+                    mode = draft.mode,
+                    targetDate = draft.targetDate,
+                    ratePerWeek = draft.ratePerWeek,
+                )
+            )
+            // Closed on the two writes, not on the fan-out after them — see saveWeight.
+            dismissOverlay()
+            // Section 4: the optional write-back, as every other way of logging does.
+            syncService.writeBack(today, kg)
+            WidgetUpdater.updateAll(getApplication())
+            Reminder.dismiss(getApplication())
+            showToast("Plan started from ${Units.formatWithUnit(kg, repo.settings().unit)} today")
+        }
+        return null
     }
 
     // ---- settings ----------------------------------------------------------
@@ -628,6 +810,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissSuccess() {
         val key = ui.value.planKey ?: return
         mutateSettings({ it.copy(celebratedPlanKey = key) })
+    }
+
+    /** The same bookkeeping for the ending that is not a celebration. */
+    fun dismissMissed() {
+        val key = ui.value.planKey ?: return
+        mutateSettings({ it.copy(missedPlanKey = key) })
     }
 
     // ---- billing -----------------------------------------------------------

@@ -30,14 +30,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.PlanPace
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.DEFAULT_START_KG
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.components.IconTapTarget
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.SegmentedControl
@@ -73,40 +77,63 @@ fun PlanEditScreen(
         ratePerWeek: Float?,
         startKg: Float,
     ) -> Unit,
+    /**
+     * A plan that does not exist yet. The starting weight is not settled here: §3
+     * pins it to today's, which the start dialog establishes, so all this screen
+     * hands over is what it did settle.
+     */
+    onStart: (PlanDraft) -> Unit,
+    /**
+     * Set when the plan on file is being replaced rather than edited — from the
+     * trophy screen, or from a deadline that went by. The old plan supplies the
+     * goal to aim at again; everything else begins today.
+     */
+    restart: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = WtTheme.colors
     val unit = state.settings.unit
-    val plan = state.plan
-    // A new plan starts today at the weight the user is at today. With nothing logged
-    // yet there is nothing to derive that from, so the guess is shown and editable
-    // rather than silently baked into the plan line.
-    val derivedStartKg = plan?.startKg ?: state.currentKg
-    val mustAskForStart = derivedStartKg == null
-    var startKgInput by remember { mutableFloatStateOf(derivedStartKg ?: DEFAULT_START_KG) }
-    val startKg = if (mustAskForStart) startKgInput else derivedStartKg!!
-    val currentKg = state.currentKg ?: startKg
+    // What is being edited, if anything: a restart keeps the goal in view but not
+    // the pinned origin, because a new plan starts today by definition.
+    val plan = state.plan.takeIf { !restart }
+    val goalBasis = state.plan
     val today = state.today
+    // Provisional for a new plan — it drives the paces previewed here, and the start
+    // dialog confirms the real one against today before anything is saved.
+    val startKg = plan?.startKg ?: state.currentKg ?: DEFAULT_START_KG
+    val currentKg = state.currentKg ?: startKg
     /** Where the plan line begins: pinned for an existing plan, today for a new one. */
     val planStart = plan?.startDate ?: today
 
-    var targetKg by remember { mutableFloatStateOf(plan?.targetKg ?: (startKg - 5f)) }
-    var mode by remember { mutableStateOf(plan?.mode ?: PlanMode.BY_DATE) }
+    var targetKg by remember { mutableFloatStateOf(goalBasis?.targetKg ?: (startKg - 5f)) }
+    var mode by remember { mutableStateOf(goalBasis?.mode ?: PlanMode.BY_DATE) }
     // Never adopt a stored date that has already gone by. §13 routes users here
     // precisely because the target date has passed, and offering it back as the
     // selected option made every derived figure divide by a clamped single day.
     var targetDate by remember {
         mutableStateOf(
-            plan?.targetDate?.takeIf { it.isAfter(today) } ?: defaultDateOptions(today).first()
+            goalBasis?.targetDate?.takeIf { it.isAfter(today) } ?: defaultDateOptions(today).first()
         )
     }
-    var ratePerWeek by remember { mutableFloatStateOf(plan?.ratePerWeek ?: 0.34f) }
+    var ratePerWeek by remember { mutableFloatStateOf(goalBasis?.ratePerWeek ?: 0.34f) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val dateOptions = remember(today, targetDate) {
         (defaultDateOptions(today) + targetDate).distinct().sorted()
     }
+    // What this draft would be if it were saved, read exactly as a saved plan is
+    // read: PlanMath builds it and PlanMath grades it, so the figure quoted here is
+    // the figure Home prints tomorrow morning.
+    val draft = remember(planStart, startKg, targetKg, mode, targetDate, ratePerWeek) {
+        PlanMath.draftStats(planStart, startKg, targetKg, mode, targetDate, ratePerWeek)
+    }
+    val energy = Format.draftEnergy(draft)
+    // §13's rule about the target, and the one PLAN/03 adds: a plan whose own pace
+    // has already run past what the app will put a number on is not a plan, it is a
+    // sentence the home screen would have to print every morning. Refused here, at
+    // the moment it can still be changed, rather than diagnosed on day five.
     val error = PlanMath.validateTarget(startKg, targetKg)
+        ?: if (draft.pace == PlanPace.OUT_OF_REACH) energy else null
 
     // Stepped in the unit on screen, then converted, so half a pound is half a pound
     // rather than whatever survives rounding a converted step.
@@ -128,7 +155,7 @@ fun PlanEditScreen(
         ) {
             IconTapTarget(WtIcons.ArrowBack, onBack, contentDescription = "Back")
             Text(
-                "Your goal",
+                if (restart) "A new plan" else "Your goal",
                 style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp),
                 color = colors.onSurface,
             )
@@ -148,7 +175,11 @@ fun PlanEditScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StepperButton("−", { targetKg = stepped(targetKg, -0.5f) }, size = 40.dp)
+                    StepperButton(
+                        "−",
+                        { targetKg = stepped(targetKg, -0.5f) },
+                        description = "Lower the target by 0.5",
+                    )
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             Units.format(targetKg, unit),
@@ -161,56 +192,34 @@ fun PlanEditScreen(
                         )
                         Text(unit.label, style = TextStyle(fontSize = 14.sp), color = colors.muted)
                     }
-                    StepperButton("+", { targetKg = stepped(targetKg, 0.5f) }, size = 40.dp)
+                    StepperButton(
+                        "+",
+                        { targetKg = stepped(targetKg, 0.5f) },
+                        description = "Raise the target by 0.5",
+                    )
                 }
             }
             Text(
-                text = error ?: "Starting from ${Units.formatWithUnit(startKg, unit)} on " +
-                    "${(plan?.startDate ?: today).format(Format.isoDate)}.",
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .semantics {
+                        // The refusal is the same sentence, and carries the same "≈"
+                        // and spaced slash into the one place it is printed in red.
+                        if (draft.pace == PlanPace.OUT_OF_REACH) {
+                            Format.spokenDraftEnergy(draft)?.let { contentDescription = it }
+                        }
+                    },
+                text = error ?: if (plan != null) {
+                    "Starting from ${Units.formatWithUnit(startKg, unit)} on " +
+                        "${plan.startDate.format(Format.isoDate)}."
+                } else {
+                    // §3 pins the start to today's weight, and the next screen is
+                    // where that weight is settled — so this does not promise one.
+                    "Starts today, from what you weigh today. Saving asks for it."
+                },
                 style = TextStyle(fontSize = 11.5.sp),
                 color = if (error != null) colors.behind else colors.muted,
-                modifier = Modifier.padding(start = 4.dp),
             )
-        }
-
-        if (mustAskForStart) {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text(
-                    "Starting weight",
-                    style = TextStyle(fontSize = 12.sp),
-                    color = colors.muted,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-                WtCard(contentPadding = 16.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        StepperButton("−", { startKgInput = stepped(startKgInput, -0.5f) }, size = 40.dp)
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                Units.format(startKgInput, unit),
-                                style = TextStyle(
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.Light,
-                                    letterSpacing = (-0.7).sp,
-                                ),
-                                color = colors.onSurface,
-                            )
-                            Text(unit.label, style = TextStyle(fontSize = 14.sp), color = colors.muted)
-                        }
-                        StepperButton("+", { startKgInput = stepped(startKgInput, 0.5f) }, size = 40.dp)
-                    }
-                }
-                Text(
-                    "Nothing logged yet, so the plan needs a starting point. Log a weight " +
-                        "and this follows it instead.",
-                    style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
-                    color = colors.muted,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
         }
 
         // Mode.
@@ -382,19 +391,34 @@ fun PlanEditScreen(
             }
         }
 
+        // The plan's own daily energy, under the controls that decide it and above the
+        // button that commits it. Amber is colors.behind used as a warning, never
+        // WtTheme.accent — see CLAUDE.md, "The energy figure": accent would be green
+        // on a draft that is somehow on track while asking for the impossible.
+        if (energy != null && error == null) {
+            Text(
+                energy,
+                style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
+                color = if (draft.pace == PlanPace.STEADY) colors.muted else colors.behind,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .semantics {
+                        Format.spokenDraftEnergy(draft)?.let { contentDescription = it }
+                    },
+            )
+        }
         Spacer(Modifier.height(4.dp))
         PrimaryButton(
-            label = "Save plan",
-            icon = WtIcons.Check,
+            label = if (plan == null) "Start this plan" else "Save plan",
+            icon = if (plan == null) WtIcons.Flag else WtIcons.Check,
             enabled = error == null,
             onClick = {
-                onSave(
-                    Units.roundKg(targetKg),
-                    mode,
-                    if (mode == PlanMode.BY_DATE) targetDate else null,
-                    if (mode == PlanMode.AT_PACE) ratePerWeek else null,
-                    Units.roundKg(startKg),
-                )
+                val target = Units.roundKg(targetKg)
+                val date = if (mode == PlanMode.BY_DATE) targetDate else null
+                val rate = if (mode == PlanMode.AT_PACE) ratePerWeek else null
+                // Editing keeps the pinned origin (§3); starting has to establish it.
+                if (plan == null) onStart(PlanDraft(target, mode, date, rate))
+                else onSave(target, mode, date, rate, Units.roundKg(startKg))
             },
         )
     }

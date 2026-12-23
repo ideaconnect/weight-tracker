@@ -23,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -73,10 +76,20 @@ fun WidgetsScreen(
                     style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp),
                     color = colors.onSurface,
                 )
+                // The dot separates two facts to the eye and is punctuation to a
+                // reader, exactly as on the widgets themselves.
+                val subtitle = if (locked) {
+                    "Preview · unlock to place them"
+                } else {
+                    "Unlocked · ads off"
+                }
                 Text(
-                    if (locked) "Preview · unlock to place them" else "Unlocked · ads off",
+                    subtitle,
                     style = TextStyle(fontSize = 12.sp),
                     color = colors.muted,
+                    modifier = Modifier.semantics {
+                        contentDescription = subtitle.replace(" · ", ", ")
+                    },
                 )
             }
             if (locked) {
@@ -175,7 +188,17 @@ private fun WidgetSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(kind.sizeLabel, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+            Text(
+                kind.sizeLabel,
+                style = TextStyle(fontSize = 11.5.sp),
+                color = colors.muted,
+                // "4×2 · Chart" is a size and a name, written as two symbols.
+                modifier = Modifier.semantics {
+                    contentDescription = kind.sizeLabel
+                        .replace("×", " by ")
+                        .replace(" · ", ", ")
+                },
+            )
             if (locked) {
                 WtBadge("Locked", contentColor = colors.muted)
             }
@@ -185,6 +208,14 @@ private fun WidgetSection(
                 .clip(RoundedCornerShape(WtDimens.widgetRadius))
                 .clickable { onTap(kind) }
                 .testTag("widget-${kind.name}")
+                // A facsimile, drawn in Compose so the gallery can show what a widget
+                // looks like. Its figures are the real widget's figures written the
+                // real widget's way, and a reader wading through a picture of one is
+                // being read a thing they cannot use. The card says what it is and
+                // what tapping it does; the real widget speaks for itself once placed.
+                .clearAndSetSemantics {
+                    contentDescription = "${kind.title}, preview. Tap to add it."
+                }
         ) { content() }
     }
 }

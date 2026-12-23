@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -36,13 +37,16 @@ import tech.idct.weighttracker.ui.theme.WtTheme
 
 /**
  * Section 7 Plan: start / now / target across the top, progress bar, then lost so
- * far, left to go, needed per day, needed per week, at current pace, and a closing
- * sentence comparing the user's pace to the plan's.
+ * far, left to go, needed per day, needed per week, on pace, and a closing
+ * sentence comparing the user's pace to the plan's. The last of those is
+ * [Format.ON_PACE]: the projected finish is named the same on all three surfaces
+ * that print it.
  */
 @Composable
 fun PlanScreen(
     state: AppUiState,
     onEdit: () -> Unit,
+    onNewPlan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = WtTheme.colors
@@ -63,15 +67,26 @@ fun PlanScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Plan", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+            // A finished plan is not a plan to edit: editing keeps the pinned origin,
+            // so both endings lead to the restart flow the trophy and the missed
+            // screen already use — the one action a week of use would tap here.
+            val finished = stats != null && (stats.reached || stats.missed)
             Box(
                 modifier = Modifier
                     .height(WtDimens.touchTarget)
-                    .clickable(onClick = onEdit)
+                    // §12's 44 dp in both directions: the height was set and the width
+                    // left to the word, and "Edit" is 29 dp of it.
+                    .widthIn(min = WtDimens.touchTarget)
+                    .clickable(onClick = if (finished) onNewPlan else onEdit)
                     .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    if (stats == null) "Set" else "Edit",
+                    when {
+                        stats == null -> "Set"
+                        finished -> "New plan"
+                        else -> "Edit"
+                    },
                     style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                     color = colors.onTrack,
                 )
@@ -93,13 +108,23 @@ fun PlanScreen(
             return@Column
         }
 
+        if (stats.missed) MissedPlanCard(stats, unit, onNewPlan)
+
         WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 18.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                // Capped at a share of the row rather than left to their own width:
+                // unweighted, the three columns simply overran the row at the
+                // reader's larger text sizes and drew over each other, dates and
+                // all. `fill = false` means each still measures at its own width
+                // when there is room, so nothing moves at the ordinary size.
+                Column(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Text("Start", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Text(
                         Units.formatWithUnit(stats.startKg, unit),
@@ -121,6 +146,7 @@ fun PlanScreen(
                         .background(colors.outline)
                 )
                 Column(
+                    modifier = Modifier.weight(1f, fill = false),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -149,6 +175,7 @@ fun PlanScreen(
                         .background(colors.outline)
                 )
                 Column(
+                    modifier = Modifier.weight(1f, fill = false),
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -181,16 +208,19 @@ fun PlanScreen(
                     valueColor = if (stats.lostKg < 0f) colors.behind else colors.onTrack,
                 )
                 StatLine("Left to go", Units.formatWithUnit(stats.leftKg, unit))
+                // A reached plan asks for nothing; "0.00 kg" beside Home's "Goal
+                // reached" was the same fact said worse.
+                val asking = stats.hasRate && !stats.reached
                 StatLine(
                     "Needed per day",
-                    if (stats.hasRate) Units.formatWithUnit(stats.neededPerDay, unit, 2) else "—",
+                    if (asking) Units.formatWithUnit(stats.neededPerDay, unit, 2) else "—",
                 )
                 StatLine(
                     "Needed per week",
-                    if (stats.hasRate) Units.formatWithUnit(stats.neededPerWeek, unit, 2) else "—",
+                    if (asking) Units.formatWithUnit(stats.neededPerWeek, unit, 2) else "—",
                 )
                 StatLine(
-                    "At current pace",
+                    Format.ON_PACE,
                     stats.projectedFinish?.format(Format.isoDate) ?: "—",
                     valueColor = WtTheme.accent,
                 )

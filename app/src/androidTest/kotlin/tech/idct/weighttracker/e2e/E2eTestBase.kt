@@ -20,7 +20,13 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import android.graphics.Bitmap
+import androidx.test.uiautomator.Until
+import tech.idct.weighttracker.widget.WidgetData
+import tech.idct.weighttracker.widget.WidgetPalette
+import kotlin.math.abs
 import org.junit.After
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.data.account.SupabaseAuth
@@ -175,9 +181,24 @@ abstract class E2eTestBase {
         reminder: Boolean = false,
         /** The reminder's time as minutes past midnight; null keeps the default 08:00. */
         reminderMinute: Int? = null,
+        /** A plan whose target date has gone by with the goal not reached. */
+        missed: Boolean = false,
+        /** Today's reading arrives from Health Connect rather than by hand. */
+        syncedToday: Boolean = false,
         signedIn: Pair<String, String>? = null,
     ) = runBlocking {
+        // A launcher dialog left by an earlier scenario — the pin confirmation, when
+        // a placement failed — is closed before this one starts.
+        device.findObjects(By.text("Cancel"))
+            .firstOrNull { it.applicationPackage != app.packageName }
+            ?.click()
         repo.deleteAllData()
+        // Section 13 keeps the entitlement through Delete-all-data, so a scenario
+        // that unlocked the widgets left the next fifty unlocked as well: the
+        // backup scenario's Settings photograph said "Widgets unlocked" off a seed
+        // that asked for nothing of the kind. The state a scenario owns includes
+        // this row.
+        repo.setUnlocked(unlock)
         app.getSharedPreferences("wt_account", Context.MODE_PRIVATE).edit().clear().commit()
         app.getSharedPreferences("wt_backup", Context.MODE_PRIVATE).edit().clear().commit()
         // The alarm-side mirror — what the daily alarm was last armed for, and the
@@ -191,6 +212,8 @@ abstract class E2eTestBase {
             unlock = unlock,
             reminder = reminder,
             reminderMinute = reminderMinute,
+            missed = missed,
+            syncedToday = syncedToday,
         )
         repo.updateSettings { it.copy(onboardingComplete = true) }
         if (signedIn != null) {
@@ -235,8 +258,40 @@ abstract class E2eTestBase {
      */
     protected fun backgroundApp(pauseMs: Long = 7_000) {
         device.pressHome()
+        // Home is a request, not an event: on a loaded emulator the launcher can
+        // still be arriving a couple of seconds later. Waiting for the app to have
+        // really gone is what lets the check below mean "it came back" rather than
+        // "it had not left yet" — which is how it fired on a two-second pause in an
+        // otherwise green run.
+        pollUntil(timeoutMs = 15_000, intervalMs = 200) {
+            device.currentPackageName != app.packageName
+        }
         SystemClock.sleep(pauseMs)
+        // An app that comes back to the front on its own is a bug, and PLAN/05 saw
+        // one: MainActivity STOPPED, then RESTARTED and RESUMED four seconds later
+        // with nobody touching the device, and PAUSED again before the harness had
+        // done anything. Whatever the cause — the ad SDK's unpaused banner was the
+        // best suspect and is now paused with the activity — the way to know it has
+        // not come back is to look, and to look on every scenario that ever leaves
+        // the app rather than once in a log. It also matters to what the app then
+        // reads: a resume restarts the five-second grace that keeps the ui flow
+        // alive, which is the whole reason [pauseMs] exists.
+        assertNotEquals(
+            "the app came back to the foreground on its own during the $pauseMs ms it was away",
+            app.packageName,
+            device.currentPackageName,
+        )
     }
+
+    /**
+     * Home is up and has its numbers.
+     *
+     * "Today's target" was the marker, and it stopped being one: a plan that has
+     * been reached has no target for today, it has a level to hold, so that card
+     * says "Holding" instead (PLAN/04). "Last 7 days" is the card beside it and
+     * says the same thing in both states.
+     */
+    protected fun waitForHome() = waitFor("Last 7 days")
 
     protected fun foregroundApp() {
         app.startActivity(
@@ -260,6 +315,19 @@ abstract class E2eTestBase {
         }
     }
 
+    /**
+     * The opposite wait: for [text] to have left the screen. Needed wherever the
+     * next step is a photograph — a sheet that has been told to close and a sheet
+     * that has closed look the same to [waitFor], and two of the fifteen-day
+     * scenario's mornings were photographed with the keypad still up.
+     */
+    protected fun waitUntilGone(text: String, substring: Boolean = false, timeoutMs: Long = 25_000) {
+        compose.waitUntil(timeoutMs) {
+            compose.onAllNodes(hasText(text, substring = substring))
+                .fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     /** Taps the clickable carrying [text] — merged semantics, so a button's or
      * row's whole surface matches while a plain title does not. */
     protected fun tap(text: String, substring: Boolean = false) {
@@ -270,6 +338,21 @@ abstract class E2eTestBase {
         }
         compose.onAllNodes(hasText(text, substring = substring) and hasClickAction())
             .onFirst().performClick()
+        compose.waitForIdle()
+    }
+
+    /**
+     * The same, for a control that may be below the fold. performClick on a node
+     * whose centre is off-screen throws rather than scrolling to it.
+     */
+    protected fun tapInScroll(text: String, substring: Boolean = false) {
+        waitFor(text, substring)
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText(text, substring = substring) and hasClickAction())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasText(text, substring = substring) and hasClickAction())
+            .onFirst().performScrollTo().performClick()
         compose.waitForIdle()
     }
 
@@ -336,13 +419,33 @@ abstract class E2eTestBase {
 
     // ---- system UI ---------------------------------------------------------
 
+    /**
+     * Google Password Manager offers to save the password the moment credentials
+     * are submitted, in a sheet over the app. It is the emulator's, not the app's,
+     * and it sat across every sign-up and sign-in photograph; "Not now" is what a
+     * person taps.
+     */
+    protected fun dismissAutofillPrompt() {
+        tapSystemButton("Not now", timeoutMs = 4_000)
+    }
+
+    /**
+     * Taps a button the *system* is showing — the launcher's pin confirmation —
+     * and never one of the app's own. The candidates are tried in order and
+     * anything this package drew is skipped: the launcher's "Add automatically"
+     * takes a moment to appear, and until it did the gallery's own "Add to home
+     * screen" underneath matched first, which asked the launcher to pin the widget
+     * a second time. The copy sat on the launcher for the rest of the scenario,
+     * and in one run it kept the colour it was pinned with — which the pixel count
+     * read as a widget that had not noticed the day change, on a day the others had.
+     */
     protected fun tapSystemButton(vararg labels: String, timeoutMs: Long = 12_000): Boolean {
         val until = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < until) {
             for (label in labels) {
-                val obj = device.findObject(By.text(label))
-                    ?: device.findObject(By.textStartsWith(label))
-                    ?: device.findObject(By.descStartsWith(label))
+                val obj = listOf(By.text(label), By.textStartsWith(label), By.descStartsWith(label))
+                    .flatMap { selector -> device.findObjects(selector) }
+                    .firstOrNull { it.applicationPackage != app.packageName }
                 if (obj != null) {
                     obj.click()
                     return true
@@ -371,6 +474,10 @@ abstract class E2eTestBase {
         compose.waitForIdle()
         tap("Add to home screen")
         val added = tapSystemButton("Add automatically", "Add to home screen", "ADD", "Add")
+        // Whatever the launcher did show stays on its task if this throws, and the
+        // scenarios after a failed placement all read a stale day on Home until one
+        // of them cleared the launcher. Close it before giving up.
+        if (!added) device.pressBack()
         check(added) { "the launcher never offered to pin the $kind widget" }
         SystemClock.sleep(1_500)
     }
@@ -383,6 +490,62 @@ abstract class E2eTestBase {
             device.executeShellCommand("pm grant ${app.packageName} $permission")
         }
     }
+
+    // ---- the launcher, read off its own pixels ------------------------------
+
+    /**
+     * §6's colour as the tests see it. A screenshot in the report shows a reader
+     * that the widgets turned amber; this counts the pixels.
+     *
+     * Both counts come from the top of the screen, above the dock and the search
+     * bar, so the wallpaper and the app icons — which carry plenty of yellows of
+     * their own — cannot be mistaken for a status colour.
+     *
+     * It lived in `TemporalTest` until PLAN/07 needed it for the opposite question,
+     * whether a locked widget shows *no* status colour at all. One reader, so the
+     * two cannot disagree about what green is.
+     */
+    protected data class StatusPixels(val onTrack: Int, val behind: Int) {
+        override fun toString() = "on-track $onTrack px, behind $behind px"
+    }
+
+    /** Whether the launcher is showing [text] — the widget's own rendered words. */
+    protected fun onLauncher(text: String): Boolean =
+        device.wait(Until.hasObject(By.text(text)), 10_000) == true
+
+    protected fun statusPixels(): StatusPixels {
+        val palette = WidgetPalette(dark = runBlocking { WidgetData.load(app).dark }, behind = false)
+        val raw = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            ?: error("could not photograph the launcher")
+        val shot = if (raw.config == Bitmap.Config.HARDWARE) {
+            raw.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            raw
+        }
+        val width = shot.width
+        val height = (shot.height * 0.55f).toInt()
+        val pixels = IntArray(width * height)
+        shot.getPixels(pixels, 0, width, 0, 0, width, height)
+        var onTrack = 0
+        var behind = 0
+        for (pixel in pixels) {
+            if (near(pixel, palette.onTrack)) onTrack++
+            if (near(pixel, palette.behindColor)) behind++
+        }
+        return StatusPixels(onTrack, behind)
+    }
+
+    /**
+     * How far a screenshot's pixel may sit from the palette's own colour and still
+     * count. Screenshots go through the compositor, and a widget's rounded corners
+     * and antialiasing put every edge pixel somewhere between the two.
+     */
+    private val COLOUR_TOLERANCE = 26
+
+    private fun near(pixel: Int, colour: Int): Boolean =
+        abs((pixel shr 16 and 0xFF) - (colour shr 16 and 0xFF)) <= COLOUR_TOLERANCE &&
+            abs((pixel shr 8 and 0xFF) - (colour shr 8 and 0xFF)) <= COLOUR_TOLERANCE &&
+            abs((pixel and 0xFF) - (colour and 0xFF)) <= COLOUR_TOLERANCE
 
     // ---- evidence ----------------------------------------------------------
 

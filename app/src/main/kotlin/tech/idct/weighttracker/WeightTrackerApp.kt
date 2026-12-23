@@ -43,7 +43,11 @@ class WeightTrackerApp : Application() {
             PlanRefreshWorker.enable(this@WeightTrackerApp)
             Reminder.reschedule(this@WeightTrackerApp)
             DayChange.arm(this@WeightTrackerApp)
-            WidgetUpdater.updateAll(this@WeightTrackerApp)
+            // Asked for, not done here. A cold start is very often a widget
+            // broadcast's own doing, and the system kills a process that takes too
+            // long to finish starting — which is exactly what painting six widgets
+            // on a struggling phone does. See WidgetRefreshWorker.
+            WidgetUpdater.requestRefresh(this@WeightTrackerApp)
         }
     }
 }

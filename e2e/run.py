@@ -64,6 +64,34 @@ SCENARIOS = [
      "Delete all data empties the phone, keeps the purchase, and does not restart onboarding."),
     ("manual-entry", "TrackingTest#manualEntry",
      "Log the first weight by hand; logging again the same day replaces the value."),
+    ("migrations", "MigrationTest",
+     "Every database migration replayed against a database the older schema really wrote: "
+     "the weights, the plan and the settings all come through."),
+    ("plan-start-weight", "TrackingTest#startingAPlanAsksForTodaysWeight",
+     "A plan is pinned to today's weight, so saving a goal with nothing logged asks for it "
+     "first, and the answer becomes both the plan's origin and the chart's first reading."),
+    ("plan-start-synced", "TrackingTest#aSyncedWeightIsConfirmedBeforeItBecomesAPlansOrigin",
+     "A weight Health Connect supplied for today is offered for confirmation, not taken: "
+     "starting from it makes it the user's own entry."),
+    ("plan-feasibility", "TrackingTest#aPlanIsGradedWhileItCanStillBeChanged",
+     "A plan is graded while it can still be changed: the worked example is a steady pace, "
+     "a steeper draft is told so plainly, and one nobody could keep is refused with the "
+     "soonest date that would work."),
+    ("plan-edit", "TrackingTest#editingAPlanKeepsItsOriginAndAsksNothing",
+     "Editing a running plan moves the goal and leaves its pinned origin — and its start "
+     "weight — exactly where they were."),
+    ("missed-plan", "TrackingTest#missedPlan",
+     "A target date that goes by unmet: the app says so once, with the calendar struck out, "
+     "and the new plan it offers keeps the original goal and starts from today."),
+    ("missed-plan-card", "TrackingTest#aMissedPlanKeepsItsWayForward",
+     "Dismissing that ending leaves the same offer on Home and on the Plan screen."),
+    ("history-edit", "HistoryTest#editingAnEntryFromTheListMovesEverythingDerivedFromIt",
+     "Correct a weight from the History list: the row, the sheet's source sentence, Home's "
+     "margin and the snapshot the widgets draw from all follow it."),
+    ("history-delete-tombstone", "HistoryTest#aDeletedDayStaysEmptyUntilItIsLoggedByHand",
+     "Section 4's tombstone, on screen: deleting a day Health Connect holds asks first and "
+     "says what it costs, the day is not refilled by the next sync, and logging it by hand "
+     "brings it back as the user's own."),
     ("hc-sync-in", "HealthConnectTest#syncFromHealthConnect",
      "Records written into Health Connect appear after app open; the earliest reading of a day wins."),
     ("hc-sync-out", "HealthConnectTest#syncToHealthConnect",
@@ -72,8 +100,28 @@ SCENARIOS = [
      "Place the ring, the bar and both lock-screen glances from the gallery; all four end up on the launcher."),
     ("widgets-behind", "WidgetsTest#widgetsBehindPlan",
      "The same widgets over the behind fixture: every ring, bar and percentage on the launcher turns amber."),
+    ("widgets-locked", "WidgetsTest#lockedWidgetsKeepTheirShape",
+     "Widgets placed while unlocked, then the entitlement taken away: they keep their shape "
+     "and show the free facts - today's weight, the goal, and what the unlock buys - with no "
+     "chart, no percentage, no energy figure and, read off the launcher's own pixels, no "
+     "status colour."),
     ("widget-charts", "WidgetsTest#chartWidgets",
      "The 4×2 chart and the 4×4 on an empty launcher: both sparklines carry round weights and calendar dates."),
+    ("a11y-framework", "AccessibilityChecksTest",
+     "Google's Accessibility Test Framework, attached to the Compose rule and run from the "
+     "root of the tree on every tap of a walk through every screen: what the app's own rules "
+     "do not think to say, evaluated on what was actually rendered."),
+    ("screen-speech", "ScreenSpeechTest",
+     "Home, History, Plan, Settings and the log sheet, walked through the merged semantics "
+     "tree an accessibility service walks: nothing written as symbols is read as symbols, "
+     "every control says what it is, and a history row is one sentence."),
+    ("widget-speech", "WidgetSpeechTest",
+     "Every widget rendered as a launcher would inflate it, then read the way a screen reader "
+     "reads it: nothing written as symbols is left to be read as symbols, the ring and both "
+     "sparklines say the figures painted into them, and the status colour is said out loud."),
+    ("chart-frames-the-plan", "ChartTest#theChartFramesThePlanAndMarksToday",
+     "The chart opens on the whole plan, its first day to its target date, with today marked "
+     "in the status colour between them — read back from the chart's own axis."),
     ("chart-gestures", "ChartTest#rangesZoomAndPan",
      "The four ranges, a pinch that zooms about the fingers, a two-finger pan, and a scrub — each read back from the chart's own axis."),
     ("on-track", "TrackingTest#onTrack",
@@ -84,10 +132,51 @@ SCENARIOS = [
      "Logging the target weight earns the trophy screen, once."),
     ("reminder-screen", "ReminderTest#reminderScreen",
      "Switch the daily reminder on, pick 21:00 and preview it; the alarm is really armed."),
+    ("reminder-synced-weight", "ReminderTest#aSyncedWeightIsNotTheUsersOwnWeighIn",
+     "A weight Health Connect supplied for today is named as such rather than reported as "
+     "the user's own weigh-in, and the inline field stays so the real number can go in."),
+    ("reminder-after-delete", "ReminderTest#deletingTodaysEntryRebuildsAReminderAlreadyInTheShade",
+     "Deleting today's entry reaches a card already in the shade: \"Already logged today\" stops "
+     "being said, and the inline field comes back with the question."),
     ("reminder-inline-log", "ReminderTest#postInlineLogAndSnooze",
      "The reminder posts with real numbers; a bad inline reply is refused in words, a good one saves and confirms; Snooze arms its own alarm without touching the daily one."),
     ("reminder-deep-link", "ReminderTest#notificationTapOpensTheLogSheetOnce",
      "Tapping the reminder while the app is in the background opens the log sheet in the one existing activity."),
+    ("seven-days-reached", "TemporalTest#sevenDaysThatReachTheGoal",
+     "A week of real use on a plan that works out: 82.0 kg to 81.0 kg in seven days, the clock moved "
+     "on a morning at a time, the weight typed in on the keypad, the reminder read each morning, and "
+     "the chart, the launcher widgets and the Plan screen photographed as the line comes down. The "
+     "seventh morning crosses the target and earns the trophy."),
+    ("seven-days-missed", "TemporalTest#sevenDaysThatRunOutOfTime",
+     "The same week with the weights stalling: on plan on the first morning, amber from the second, "
+     "the energy figure out of reach from the fifth, and the morning after the target date the app "
+     "says time is up, 0.6 kg short, and offers the goal again."),
+    ("fifteen-days-reached", "TemporalTest#fifteenDaysThatReachTheGoal",
+     "Fifteen mornings of real use on a plan that works out: the clock moves on a day at a time, "
+     "the weight is typed in on the keypad, and the chart and the launcher widget are photographed "
+     "as the line comes down. The last morning crosses the target and earns the trophy."),
+    ("fifteen-days-missed", "TemporalTest#fifteenDaysThatRunOutOfTime",
+     "The same fortnight with the weights stalling: green for four mornings, amber from the fifth, "
+     "and the morning after the target date the app says time is up and offers the goal again."),
+    ("temporal-pin", "TemporalTest#aPlanIsPinnedOnTheDayItStartsAndTheScheduleBeginsTomorrow",
+     "A plan started through the app on a phone that has never logged anything: it is pinned to "
+     "that day and that weight, day zero judges nobody, a second weigh-in that day still moves the "
+     "origin, and one midnight later the schedule is running and the origin is frozen."),
+    ("temporal-deadline", "TemporalTest#theDeadlineTurnsOverOnItsOwnDayAndTheEndingIsShownOnce",
+     "The target date has not passed on the target date. The morning after, it has: the rate is "
+     "gone, the ending is shown once, and the day after that it is only a card."),
+    ("temporal-quick-return", "TemporalTest#aMomentAwayIsLongEnoughToCrossMidnight",
+     "Two seconds in the background is long enough to cross midnight: the app comes back "
+     "inside the five-second grace that used to be the only thing restarting the date, and "
+     "the card, the chip and the chart's marker have all moved on regardless."),
+    ("temporal-chart", "TemporalTest#theChartFramesThePlanWhileTodayMovesThroughIt",
+     "Three days, one plan: the frame does not move and the marker on today does, read out of the "
+     "chart's own accessibility description."),
+    ("temporal-reached", "TemporalTest#aReachedGoalIsNeverAMissedPlan",
+     "A goal reached before the deadline stays reached however far past the deadline the clock runs."),
+    ("temporal-already-logged", "TemporalTest#theReminderStopsSayingAlreadyLoggedWhenTodayEnds",
+     "The card that says today is answered stops saying it at midnight, with the app closed and "
+     "nothing posted by hand."),
     ("temporal-plan", "TemporalTest#planFollowsTheCalendar",
      "The clock moves from day 57 to day 92 of the plan and nothing else does: the same 79.2 kg reads "
      "0.4 ahead, 0.1 ahead, 0.3 behind, 1.3 behind, the daily rate climbs from 0.04 to 0.07 kg, and the "
@@ -102,7 +191,13 @@ SCENARIOS = [
 
 
 def sh(*args, timeout=600):
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout).stdout
+    # UTF-8, and never the console's codepage: a test whose failure message quotes
+    # the app's own copy sends back a true minus sign or an ellipsis, and decoding
+    # that as cp1250 killed the runner mid-suite with the result already in hand.
+    return subprocess.run(
+        args, capture_output=True, text=True, timeout=timeout,
+        encoding="utf-8", errors="replace",
+    ).stdout
 
 
 def adb(*args, timeout=600):
@@ -248,7 +343,7 @@ def render(results, fingerprint):
  h1 {{ font-weight: 300; font-size: 34px; }} h2 {{ margin-top: 48px; }}
  table {{ border-collapse: collapse; width: 100%; }}
  td, th {{ border-bottom: 1px solid #e4e4e4; padding: 8px 10px; text-align: left; vertical-align: top; }}
- .pass {{ color: #2e9a5e; font-weight: 600; }} .fail {{ color: #a9720f; font-weight: 600; }}
+ .pass {{ color: #257a4b; font-weight: 600; }} .fail {{ color: #91620d; font-weight: 600; }}
  .shots {{ display: flex; flex-wrap: wrap; gap: 14px; }}
  figure {{ margin: 0; width: 240px; }}
  img {{ width: 240px; border: 1px solid #e4e4e4; border-radius: 10px; }}
@@ -279,6 +374,11 @@ def main():
         build_and_install()
     for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         adb("shell", "settings", "put", "global", setting, "0")
+    # Google Password Manager offers to save every password the account scenarios
+    # submit, in a system sheet that outlives the app: it stayed on screen into
+    # the next scenario, where a back press dismissed it instead of leaving the
+    # Account screen. The emulator is a test device; it keeps no passwords.
+    adb("shell", "settings", "put", "secure", "autofill_service", "null")
 
     if not args:
         if (REPORT / "screenshots").exists():

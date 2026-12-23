@@ -13,6 +13,7 @@ import androidx.core.os.bundleOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.MainActivity
@@ -85,6 +86,58 @@ class ReminderTest : E2eTestBase() {
         Format.reminderBody(repo.entries(), repo.plan(), repo.settings().unit, LocalDate.now())
     }
 
+    /**
+     * PLAN/09: deleting today's entry has to reach a card already in the shade.
+     *
+     * "Already logged today" is a claim about the user, and it stops being true the
+     * moment the entry is deleted — but the card is a posted notification, not a
+     * screen, so nothing redraws it unless somebody says so.
+     * `AppViewModel.deleteEntry` calls `Reminder.refreshIfShowing`, and this is the
+     * proof: the sentence goes, and the inline field comes back with it, because a
+     * card that asks for a weigh-in with no way to answer is the worse half of the
+     * bug.
+     */
+    @Test
+    fun deletingTodaysEntryRebuildsAReminderAlreadyInTheShade() {
+        grantNotifications()
+        resetApp(seed = true)
+        val today = LocalDate.now()
+        runBlocking {
+            repo.updateSettings { it.copy(reminderEnabled = true) }
+            Reminder.post(app)
+        }
+        val logged = waitForReminder { it.text().startsWith("Already logged today: 79.2 kg") }
+        assertEquals("nothing to answer, so no field", listOf("Open app", "Snooze 1h"), logged.actionTitles())
+        device.openNotification()
+        SystemClock.sleep(1_200)
+        screenshot("reminder-before-the-delete")
+        device.pressBack()
+
+        launchApp()
+        tapTab("History")
+        waitFor("History")
+        tap(today.format(Format.monthDay))
+        waitFor("Edit entry")
+        tapByDescription("Delete entry")
+        waitFor("Delete $today?")
+        tap("Delete this entry")
+        waitUntilGone("Edit entry")
+        runBlocking { assertNull("today is empty", repo.entry(today)) }
+
+        // The card in the shade, rebuilt: no claim, and the field is back.
+        val asking = waitForReminder { !it.text().contains("Already logged") }
+        assertEquals(expectedBody(), asking.text())
+        assertEquals(
+            "the field comes back with the question",
+            listOf("Log", "Open app", "Snooze 1h"),
+            asking.actionTitles(),
+        )
+        device.openNotification()
+        SystemClock.sleep(1_200)
+        screenshot("reminder-after-the-delete")
+        device.pressBack()
+    }
+
     /** Settings → Daily reminder: switch it on, pick 21:00, preview it. */
     @Test
     fun reminderScreen() {
@@ -132,7 +185,11 @@ class ReminderTest : E2eTestBase() {
         val posted = waitForReminder { it.actionTitles().isNotEmpty() }
         assertTrue(posted.title(), posted.title().endsWith("weigh-in"))
         assertEquals(expectedBody(), posted.text())
-        assertTrue(posted.text(), posted.text().contains("of plan"))
+        // The card carries the plan and not only the prompt. This scenario deletes
+        // today's entry so the inline field shows, which makes it the *morning* card
+        // — off yesterday's reading, before the scale — and PLAN/02 is why that one
+        // names today's target rather than passing a verdict on it.
+        assertTrue(posted.text(), posted.text().contains("Today's target is "))
         assertEquals(listOf("Log", "Open app", "Snooze 1h"), posted.actionTitles())
         device.openNotification()
         SystemClock.sleep(1_200)
@@ -170,6 +227,52 @@ class ReminderTest : E2eTestBase() {
         runBlocking { repo.updateSettings { it.copy(reminderEnabled = false) }; Reminder.rescheduleNow(app) }
         pollUntil { !pendingAlarm(Reminder.ACTION_SHOW_SNOOZED) && !pendingAlarm(Reminder.ACTION_SHOW) }
         assertFalse(Reminder.isShowing(app))
+    }
+
+    /**
+     * The reported bug, end to end: a reminder that says the weight has already
+     * been provided on a morning when it has not.
+     *
+     * The fixture is exactly the reported situation — today's reading came from
+     * Health Connect, which the reminder syncs from before it posts (§4 rule 6) —
+     * and the card must name the record for what it is rather than claim the user
+     * entered it, and must keep the inline field so the real number can go in.
+     */
+    @Test
+    fun aSyncedWeightIsNotTheUsersOwnWeighIn() {
+        grantNotifications()
+        resetApp(seed = true, syncedToday = true)
+        runBlocking {
+            repo.updateSettings { it.copy(reminderEnabled = true) }
+            Reminder.post(app)
+        }
+        val posted = waitForReminder { it.actionTitles().isNotEmpty() }
+        assertEquals(expectedBody(), posted.text())
+        assertTrue(
+            posted.text(),
+            posted.text().startsWith("Health Connect has 79.2 kg for today."),
+        )
+        assertFalse(
+            "the app must not say the user logged what Health Connect supplied",
+            posted.text().contains("Already logged"),
+        )
+        assertEquals(
+            "the field stays, so the real weight can go in over it",
+            listOf("Log", "Open app", "Snooze 1h"),
+            posted.actionTitles(),
+        )
+        device.openNotification()
+        SystemClock.sleep(1_200)
+        screenshot("synced-today-attributed")
+        device.pressBack()
+
+        // Logging by hand over it makes the sentence true, and retires the field.
+        replyInline("79.0")
+        pollUntil { runBlocking { repo.entry(LocalDate.now())?.kg } == 79.0f }
+        runBlocking { Reminder.post(app) }
+        val own = waitForReminder { it.text().startsWith("Already logged today: 79.0 kg") }
+        assertEquals(listOf("Open app", "Snooze 1h"), own.actionTitles())
+        screenshot("logged-by-hand-afterwards")
     }
 
     /**

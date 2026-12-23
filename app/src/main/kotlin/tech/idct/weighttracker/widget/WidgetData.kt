@@ -29,7 +29,41 @@ data class WidgetData(
     val today: LocalDate,
 ) {
     val hasPlan: Boolean get() = plan != null && stats != null
+
+    /**
+     * The last reading on or before today, whether or not there is a plan.
+     *
+     * [stats] carries the same figure but only exists when a plan does, and a locked
+     * widget has to be able to say something on a phone that has weights and no goal.
+     * "On or before today" for the reason `PlanMath.stats` filters the same way: a
+     * row stamped 2036 by a phone whose clock was wrong is not today's weight.
+     */
+    val latestKg: Float? get() = entries.lastOrNull { !it.date.isAfter(today) }?.kg
     val behind: Boolean get() = stats?.behind == true
+
+    /**
+     * Everything a widget draws, as one string, so two snapshots can be compared
+     * without comparing two months of weights.
+     *
+     * [WidgetUpdater] uses it to skip a repaint that would draw what is already on
+     * the launcher. It therefore has to name every input the pictures depend on and
+     * nothing that changes on its own: the day is here because every derived number
+     * hangs off it, and `entries` is reduced to its size and its last reading, which
+     * is what the charts' right-hand end and every figure beside them are drawn from.
+     * A change further back in the history arrives with a changed count or a changed
+     * last row in practice, and where it does not, the ten-second window this is
+     * trusted for closes over it.
+     */
+    fun fingerprint(): String {
+        val last = entries.lastOrNull()
+        return listOf(
+            unlocked, unit, dark, today,
+            plan?.startDate, plan?.startKg, plan?.targetKg, plan?.targetDate, plan?.mode,
+            entries.size, last?.date, last?.kg, last?.source,
+            stats?.aheadKg, stats?.behind, stats?.progress, stats?.reached, stats?.missed,
+            stats?.neededPerDay, stats?.projectedFinish, stats?.weekChangeKg,
+        ).joinToString("|")
+    }
 
     companion object {
         /** A one-shot read, for the first frame of a new Glance session. */
@@ -115,8 +149,10 @@ class WidgetPalette(dark: Boolean, behind: Boolean) {
     val grid = if (dark) 0xFF1D1D1D.toInt() else 0xFFECECEC.toInt()
     val onSurface = if (dark) 0xFFF3F3F3.toInt() else 0xFF121212.toInt()
     val muted = if (dark) 0xFF8B8B8B.toInt() else 0xFF6B6B6B.toInt()
-    val onTrack = if (dark) 0xFF4FC97F.toInt() else 0xFF2E9A5E.toInt()
-    val behindColor = if (dark) 0xFFE0A44A.toInt() else 0xFFA9720F.toInt()
+    // The light pair is darker than it looks in a design tool: see LightWtColors.
+    // ContrastTest pins these against WtColors, so the two palettes cannot drift.
+    val onTrack = if (dark) 0xFF4FC97F.toInt() else 0xFF257A4B.toInt()
+    val behindColor = if (dark) 0xFFE0A44A.toInt() else 0xFF91620D.toInt()
     val onAccent = if (dark) 0xFF00160B.toInt() else 0xFFFFFFFF.toInt()
 
     /** Every widget sparkline turns amber when the user is behind the plan (section 6). */

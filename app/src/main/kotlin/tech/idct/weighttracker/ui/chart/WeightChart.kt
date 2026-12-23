@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -71,15 +75,15 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Range chips: 7d / 30d / 90d of history, or the road ahead, which is what the chart
- * opens on. The past is still drawn and still reachable — the bounds have not moved,
- * so a pan or a pinch walks back into it — it is simply not where the chart starts.
+ * Range chips: 7d / 30d / 90d of history, or the whole plan, which is what the chart
+ * opens on. Pre-plan history is still drawn and still reachable — the bounds have not
+ * moved, so a pan or a pinch walks back into it.
  */
-enum class ChartRange(val label: String, val days: Int?) {
-    D7("7d", 7),
-    D30("30d", 30),
-    D90("90d", 90),
-    PLAN("Plan", null),
+enum class ChartRange(val label: String, val spoken: String, val days: Int?) {
+    D7("7d", "last 7 days", 7),
+    D30("30d", "last 30 days", 30),
+    D90("90d", "last 90 days", 90),
+    PLAN("Plan", "the whole plan", null),
 }
 
 /** A window of day indices, counted from the plan's start date. */
@@ -100,6 +104,7 @@ internal const val MIN_WINDOW_DAYS = 3f
  * Interactions: one finger scrubs; two fingers zoom about the point between them
  * and, moved together, pan. A range chip puts the window back where it belongs.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WeightChart(
     entries: List<WeightEntry>,
@@ -127,14 +132,29 @@ fun WeightChart(
         entries.map { PlanMath.dayIndex(startDate, it.date) to it }
     }
     val firstDay = min(todayIndex, entryDays.firstOrNull()?.first ?: todayIndex)
-    val lastDay = max(todayIndex, entryDays.lastOrNull()?.first ?: todayIndex)
+    // The frame reaches as far as today or the last reading, whichever is later —
+    // but a reading dated in the future is not one the frame chases. A single row
+    // stamped 2036 by a phone whose clock was wrong would otherwise stretch the
+    // window over ten years and draw the whole plan as a dot. It is still drawn,
+    // and still reachable, wherever it really falls.
+    val lastReading = entryDays.lastOrNull { it.first <= todayIndex }?.first
+    val lastDay = max(todayIndex, lastReading ?: todayIndex)
     val dated = plan.mode != PlanMode.NO_DEADLINE
     val span = stats.spanDays
 
-    val bounds = remember(span, firstDay, lastDay) { chartBounds(span, firstDay, lastDay) }
-    val lastEntryDay = entryDays.lastOrNull()?.first ?: todayIndex
-    val presetWin = remember(range, bounds, todayIndex, lastEntryDay) {
-        defaultWindow(range, bounds, todayIndex, lastEntryDay)
+    // The trend's landing, where the plan has a date to compare it with. It is the
+    // frame's business and not only the label's: a window stopping at the target date
+    // drew the dotted line off its own right edge, unnamed, on the very mornings the
+    // launcher's sparkline was printing the date.
+    val finishDay = if (dated) {
+        stats.projectedFinish?.let { PlanMath.dayIndex(startDate, it) }
+    } else null
+    val bounds = remember(span, firstDay, lastDay, finishDay) {
+        chartBounds(span, firstDay, lastDay, finishDay)
+    }
+    val lastEntryDay = lastReading ?: todayIndex
+    val presetWin = remember(range, bounds, span, todayIndex, lastEntryDay, finishDay) {
+        defaultWindow(range, bounds, span, todayIndex, lastEntryDay, finishDay)
     }
     val win = remember(presetWin, custom, bounds) { custom?.let { clampWindow(it, bounds) } ?: presetWin }
     val zoom = presetWin.width / win.width
@@ -197,9 +217,18 @@ fun WeightChart(
         entryDays.filter { it.first >= win.x0 && it.first <= win.x1 }.minByOrNull { abs(it.first - d) }
     }
 
-    val windowDescription = "Weight chart, " +
-        "${startDate.plusDays(ceil(win.x0).toLong()).format(Format.isoDate)} to " +
-        startDate.plusDays(floor(win.x1).toLong()).format(Format.isoDate)
+    // The window, where today falls inside it, and the verdict the colour carries.
+    // Without the second a reader who cannot see the marker is told which stretch of
+    // the plan is on screen and not where in it they are standing; without the third
+    // they are told neither how the plan is going. Panned off the end, today is
+    // simply not mentioned rather than described as visible.
+    val windowDescription = Format.chartDescription(
+        stats = stats,
+        unit = unit,
+        from = startDate.plusDays(ceil(win.x0).toLong()),
+        to = startDate.plusDays(floor(win.x1).toLong()),
+        today = today.takeIf { todayIndex.toFloat() in win.x0..win.x1 },
+    )
 
     Column(modifier = modifier) {
         Box {
@@ -327,6 +356,26 @@ fun WeightChart(
                         drawPath(band, accent, alpha = 0.09f)
                     }
 
+                    // A vertical line on today, in the status colour — green while the
+                    // weights are on the good side of the plan, amber when they are
+                    // behind (§6). It is what divides the drawn half of the plan from
+                    // the half still to come, and the one mark that moves on its own:
+                    // the window is the plan and stays put, so this walking across it
+                    // is the chart advancing. Dashed and under the data, so it reads as
+                    // a marker rather than as another series.
+                    if (todayIndex.toFloat() in win.x0..win.x1) {
+                        drawLine(
+                            accent,
+                            Offset(xOf(todayIndex.toFloat()), ay),
+                            Offset(xOf(todayIndex.toFloat()), ay + ah),
+                            strokeWidth = 1.4f * dpx,
+                            pathEffect = PathEffect.dashPathEffect(
+                                floatArrayOf(3.5f * dpx, 3.5f * dpx)
+                            ),
+                            alpha = 0.8f,
+                        )
+                    }
+
                     // 3. Plan line: dashed, neutral grey.
                     val dash = PathEffect.dashPathEffect(
                         floatArrayOf(4.dp.toPx() * 0.6f, 4.dp.toPx() * 0.6f)
@@ -359,10 +408,10 @@ fun WeightChart(
                     //    Clamped to the right edge.
                     val finish = stats.projectedFinish
                     if (dated && finish != null) {
-                        val finishDay = PlanMath.dayIndex(startDate, finish).toFloat()
-                        val xEnd = min(finishDay, win.x1)
-                        val f = if (finishDay > lastDay) {
-                            ((xEnd - lastDay) / (finishDay - lastDay)).coerceIn(0f, 1f)
+                        val landing = PlanMath.dayIndex(startDate, finish).toFloat()
+                        val xEnd = min(landing, win.x1)
+                        val f = if (landing > lastDay) {
+                            ((xEnd - lastDay) / (landing - lastDay)).coerceIn(0f, 1f)
                         } else 1f
                         val yEnd = stats.currentKg + (plan.targetKg - stats.currentKg) * f
                         val trendFrom = entryDays.lastOrNull()?.first?.toFloat() ?: lastDay.toFloat()
@@ -396,13 +445,6 @@ fun WeightChart(
                             ),
                         )
                     }
-                    // A vertical hairline marks today.
-                    drawLine(
-                        colors.outline,
-                        Offset(xOf(todayIndex.toFloat()), ay),
-                        Offset(xOf(todayIndex.toFloat()), ay + ah),
-                        strokeWidth = 1f,
-                    )
 
                     // Scrubber: a vertical line follows the finger; its ring is a point,
                     // and points are drawn below with the rest of them.
@@ -480,13 +522,27 @@ fun WeightChart(
                         if (below + goalLabel.size.height <= ay + ah) below
                         else markerY - 8f * dpx - goalLabel.size.height
                     }
-                    drawText(
-                        goalLabel,
-                        topLeft = Offset(
-                            (xOf(targetX) - goalLabel.size.width).coerceAtLeast(ax),
-                            goalY,
-                        ),
+                    // Up and left of the ring is the corridor both the plan line and the
+                    // trend arrive through, and drawn there the label had the dashes
+                    // running through its digits on every morning of a week. The plan
+                    // window keeps a few days of room past the target, so the label
+                    // goes to the right of the ring where that room exists, and only
+                    // falls back to the left at a window's edge.
+                    val goalX = (xOf(targetX) + 7f * dpx).let { right ->
+                        if (right + goalLabel.size.width <= ax + aw) right
+                        else (xOf(targetX) - 7f * dpx - goalLabel.size.width).coerceAtLeast(ax)
+                    }
+                    // And a halo in the card's own colour under the text, for the window
+                    // whose edge leaves no room on the right: there the label has to go
+                    // back into the corridor, and the lines go behind it rather than
+                    // through it.
+                    drawRoundRect(
+                        color = colors.surface,
+                        topLeft = Offset(goalX - 3f * dpx, goalY - 1f * dpx),
+                        size = Size(goalLabel.size.width + 6f * dpx, goalLabel.size.height + 2f * dpx),
+                        cornerRadius = CornerRadius(3f * dpx),
                     )
+                    drawText(goalLabel, topLeft = Offset(goalX, goalY))
                 }
 
                 // Axis figures, always monospaced.
@@ -506,8 +562,13 @@ fun WeightChart(
                 // take the first row they fit, so a fortnight between them does not
                 // cost one of them its label. The calendar then fills in below.
                 val taken = Array(2) { mutableListOf<Pair<Float, Float>>() }
+                // A day is named once. The trend can land on the target date, and the
+                // calendar can fall on a landing or on today; each of those printed
+                // the same date twice, in two colours, one row under the other.
+                val named = mutableSetOf<Float>()
                 fun rowTop(row: Int, height: Int): Float = ay + ah + 5f * dpx + row * height * 1.1f
                 fun placeDate(day: Float, label: String, color: Color, rows: IntRange, dot: Boolean) {
+                    if (day in named) return
                     val layout = measurer.measure(label, axisStyle.copy(color = color))
                     val left = (xOf(day) - layout.size.width / 2f)
                         .coerceIn(0f, size.width - layout.size.width)
@@ -522,24 +583,29 @@ fun WeightChart(
                             taken[i].none { (a, b) -> left < b + gap && a - gap < right }
                     } ?: return
                     taken[row].add(left to right)
+                    named.add(day)
                     // The plan's landing already carries the hollow goal ring; only the
                     // trend's needs a mark of its own.
                     if (dot) drawCircle(color, radius = 2.6f * dpx, center = Offset(xOf(day), ay + ah))
                     drawText(layout, topLeft = Offset(left, rowTop(row, layout.size.height)))
                 }
                 if (dated) {
+                    // The trend's landing goes first, as it does on the widgets: where
+                    // the two fall on one day it is the label kept, because it carries
+                    // the dot that would otherwise sit on the axis unexplained, while
+                    // the ring already says where the goal is.
+                    stats.projectedFinish?.let { finish ->
+                        val landing = PlanMath.dayIndex(startDate, finish).toFloat()
+                        if (landing in win.x0..win.x1) {
+                            placeDate(landing, finish.format(Format.monthDay), colors.trend, 0..1, true)
+                        }
+                    }
                     if (span > 0 && span.toFloat() in win.x0..win.x1) {
                         placeDate(
                             span.toFloat(),
                             startDate.plusDays(span.toLong()).format(Format.monthDay),
                             colors.muted, 0..1, false,
                         )
-                    }
-                    stats.projectedFinish?.let { finish ->
-                        val finishDay = PlanMath.dayIndex(startDate, finish).toFloat()
-                        if (finishDay in win.x0..win.x1) {
-                            placeDate(finishDay, finish.format(Format.monthDay), colors.trend, 0..1, true)
-                        }
                     }
                 }
                 // The calendar fills in below the landings — and "below" is the first
@@ -548,6 +614,20 @@ fun WeightChart(
                 // regardless, the dates hung a line under the axis with an empty row
                 // between, which reads as a gap rather than as a hierarchy.
                 val calendarRow = if (taken[0].isEmpty()) 0 else 1
+                // Today is named on the axis in the status colour, so the vertical
+                // line above it is read as a date rather than as an unexplained rule.
+                // It goes in before the calendar and in the same row, which is what
+                // makes a calendar tick a day or two away stand down for it rather
+                // than print two dates on top of each other.
+                if (todayIndex.toFloat() in win.x0..win.x1) {
+                    placeDate(
+                        todayIndex.toFloat(),
+                        today.format(Format.monthDay),
+                        accent,
+                        calendarRow..calendarRow,
+                        true,
+                    )
+                }
                 dateTicks.forEach { (day, label) ->
                     placeDate(day, label, colors.muted, calendarRow..calendarRow, false)
                 }
@@ -608,31 +688,45 @@ fun WeightChart(
                         label = r.label,
                         selected = range == r,
                         onClick = { range = r; custom = null; scrubDay = null },
-                        modifier = Modifier.testTag("range-${r.name}"),
+                        // "7d" is read out as "seven d". The chip is a control, and a
+                        // control should say what it does.
+                        modifier = Modifier
+                            .testTag("range-${r.name}")
+                            .semantics { contentDescription = r.spoken },
                     )
                 }
             }
+            val hint = when {
+                custom == null -> "drag to scrub · pinch to zoom"
+                abs(zoom - 1f) < 0.05f -> "moved · two fingers pan · tap a range to reset"
+                else -> "${"%.1f".format(zoom)}× · two fingers pan · tap a range to reset"
+            }
             Text(
-                text = when {
-                    custom == null -> "drag to scrub · pinch to zoom"
-                    abs(zoom - 1f) < 0.05f -> "moved · two fingers pan · tap a range to reset"
-                    else -> "${"%.1f".format(zoom)}× · two fingers pan · tap a range to reset"
-                },
+                text = hint,
                 style = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp),
                 color = colors.muted,
                 textAlign = TextAlign.End,
-                maxLines = 2,
-                modifier = Modifier.weight(1f),
+                // Three, for the same reason as Home's weekly pace: at 2.0x two lines
+                // ended this one at "pinch to".
+                maxLines = 3,
+                modifier = Modifier
+                    .weight(1f)
+                    // The dots are separators to the eye and punctuation to a reader.
+                    .semantics {
+                        contentDescription = hint.replace(" · ", ", ").replace("×", " times zoom")
+                    },
             )
         }
 
-        // Legend. Amber means only one thing, so the label says it out loud.
-        Row(
+        // Legend. Amber means only one thing, so the label says it out loud. It wraps:
+        // five entries do not fit across a small phone at any spacing worth reading,
+        // and a Row would simply have cut the last of them off.
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             LegendItem(if (behind) "Actual · behind" else "Actual") {
                 Box(Modifier.width(14.dp).height(2.dp).background(accent))
@@ -642,6 +736,9 @@ fun WeightChart(
             }
             LegendItem("Trend") {
                 LineSwatch(colors.trend, dash = 1.5f, gap = 2.5f)
+            }
+            LegendItem("Today") {
+                Box(Modifier.width(2.dp).height(11.dp).background(accent))
             }
             if (dated) {
                 LegendItem("±0.6 band") {
@@ -681,7 +778,15 @@ private fun LegendItem(label: String, swatch: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         swatch()
-        Text(label, style = TextStyle(fontSize = 10.5.sp), color = WtTheme.colors.muted)
+        Text(
+            label,
+            style = TextStyle(fontSize = 10.5.sp),
+            color = WtTheme.colors.muted,
+            // "±0.6 band" is the only legend entry written with a symbol.
+            modifier = Modifier.semantics {
+                contentDescription = label.replace("±", "plus or minus ")
+            },
+        )
     }
 }
 
@@ -691,18 +796,30 @@ private fun Modifier.offsetPx(x: Float, y: Float) =
 /**
  * How far the window may ever be panned or zoomed out: from a little before the
  * plan (or the oldest entry, when there is history from before it) to a little
- * after the target date, or after the newest entry when the plan has no date.
+ * after the target date, or after the newest entry when the plan has no date. Never
+ * short of what the window itself shows, or a framed landing would be clamped back
+ * off the edge the moment it was reached for.
  */
-internal fun chartBounds(span: Int, firstDay: Int, lastDay: Int): Win =
-    Win(min(-2f, firstDay - 2f), max(span, lastDay + 4) + 6f)
+internal fun chartBounds(span: Int, firstDay: Int, lastDay: Int, finishDay: Int? = null): Win =
+    Win(
+        min(-2f, firstDay - 2f),
+        max(max(span, lastDay + 4), ChartScale.framedEnd(max(span, lastDay), finishDay)) + 6f,
+    )
 
 /**
- * The window a range chip shows: the road ahead, or the last N days up to today
+ * The window a range chip shows: the whole plan, or the last N days up to today
  * with a short lead for the trend — never further back than there is anything
  * to draw, so "90d" on a fortnight-old plan does not open on ten empty weeks.
  */
-internal fun defaultWindow(range: ChartRange, bounds: Win, todayIndex: Int, lastEntryDay: Int = todayIndex): Win {
-    val days = range.days ?: return planWindow(bounds, todayIndex, lastEntryDay)
+internal fun defaultWindow(
+    range: ChartRange,
+    bounds: Win,
+    span: Int,
+    todayIndex: Int,
+    lastEntryDay: Int = todayIndex,
+    finishDay: Int? = null,
+): Win {
+    val days = range.days ?: return planWindow(bounds, span, todayIndex, lastEntryDay, finishDay)
     val lead = max(1f, (days * 0.12f).roundToInt().toFloat())
     val x1 = min(bounds.x1, todayIndex + lead)
     val x0 = max(bounds.x0, x1 - days)
@@ -710,24 +827,40 @@ internal fun defaultWindow(range: ChartRange, bounds: Win, todayIndex: Int, last
 }
 
 /**
- * The plan chip opens on what is left of the plan: today at the left edge, the target
- * date and the projected finish at the right. Two months of weighed-in history behind
- * the reader is not what the chart is being asked, and squeezing it in costs the part
- * that is — the plan line, the band and the projection all converge in the right-hand
- * third, which is where the question "am I going to make it" is actually answered.
+ * The plan chip opens on the plan: the day it started at the left edge, its target
+ * date at the right, and today marked between them in the status colour.
  *
- * Nothing is thrown away: [chartBounds] still reaches back to the plan's first day, so
- * a pan or a pinch-out walks into July. The two days of lead are the same margin the
- * bounds carry, so the latest reading is not welded to the weight gutter.
+ * It opened on the road ahead before — today at the left edge, the finish at the
+ * right — which put the question "am I going to make it" across the whole plot but
+ * left the chart looking stuck. Nothing about the drawing changes from one day to
+ * the next except which end the window is pinned to, so a reader who does not weigh
+ * in sees the same picture twice and concludes the chart has not moved. Anchored to
+ * the plan instead, the window is fixed and today's marker walks across it, which is
+ * a chart that visibly advances and answers "where am I in this" as well.
+ *
+ * The right edge follows whichever runs latest: the target date, today, or the last
+ * reading — a plan whose deadline has gone by still shows where it got to — and
+ * reaches on to the trend's landing while [ChartScale.framedEnd] holds that near
+ * enough to be compared with the target date. The widget sparkline asks the same
+ * function, so the launcher and the app name that landing on the same mornings and
+ * let it run off the edge on the same mornings. Undated plans have no finish to
+ * reach, so they keep the bounds' own right edge, which is what the goal marker
+ * hangs off.
+ *
+ * Nothing is thrown away: [chartBounds] still reaches back past the plan's first day,
+ * so a pan or a pinch-out walks into whatever history came before it.
  */
-private fun planWindow(bounds: Win, todayIndex: Int, lastEntryDay: Int): Win {
-    // Today, or the last weigh-in if that is older. Anchoring on today alone opens
-    // a window with nothing of the user's own in it as soon as they miss a few
-    // days: no line — `entriesAround` hands back a single entry and the path needs
-    // two — no dot on the latest reading, and a projection rising out of a point
-    // off the left edge, since `computeYDomain` never sees the weight it starts at.
-    val x0 = (min(todayIndex, lastEntryDay) - 2f).coerceIn(bounds.x0, bounds.x1 - MIN_WINDOW_DAYS)
-    return Win(x0, bounds.x1)
+private fun planWindow(
+    bounds: Win,
+    span: Int,
+    todayIndex: Int,
+    lastEntryDay: Int,
+    finishDay: Int?,
+): Win {
+    val planEnd = max(span, max(todayIndex, lastEntryDay))
+    val end = ChartScale.framedEnd(planEnd, finishDay) + 4f
+    val x1 = if (span > 0) min(bounds.x1, end) else bounds.x1
+    return clampWindow(Win(-2f, x1), bounds)
 }
 
 /** Keep a pinched or panned window inside the bounds without changing its width. */

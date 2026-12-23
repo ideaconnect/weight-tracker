@@ -204,10 +204,10 @@ def render(runs):
  h1 {{ font-weight: 300; font-size: 34px; }} h2 {{ margin-top: 48px; }}
  table {{ border-collapse: collapse; width: 100%; }}
  td, th {{ border-bottom: 1px solid #e4e4e4; padding: 8px 10px; text-align: left; vertical-align: top; }}
- .pass {{ color: #2e9a5e; font-weight: 600; }} .fail {{ color: #a9720f; font-weight: 600; }}
+ .pass {{ color: #257a4b; font-weight: 600; }} .fail {{ color: #91620d; font-weight: 600; }}
  .shots {{ display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }}
  figure {{ margin: 0; max-width: 280px; }}
- figure.bad img {{ outline: 3px solid #a9720f; }}
+ figure.bad img {{ outline: 3px solid #91620d; }}
  img {{ max-width: 280px; border: 1px solid #e4e4e4; border-radius: 10px; background: #101010; }}
  figcaption {{ font-size: 12px; color: #6b6b6b; text-align: center; }}
  .px {{ font-size: 11px; color: #9a9a9a; }}

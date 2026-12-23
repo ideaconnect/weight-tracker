@@ -175,7 +175,7 @@ fun RingWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier = M
                 color = colors.muted,
             )
             Format.kcalCompact(stats)?.let {
-                Text(it, style = TextStyle(fontSize = 10.5.sp), color = colors.muted)
+                Text(it, style = TextStyle(fontSize = 10.5.sp), color = kcalColour(stats))
             }
         }
     }
@@ -199,7 +199,7 @@ fun BarWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier = Mo
                 Text(unit.label, style = TextStyle(fontSize = 12.sp), color = colors.muted)
                 Spacer(Modifier.weight(1f))
                 Format.kcalCompact(stats)?.let {
-                    Text(it, style = TextStyle(fontSize = 11.sp), color = colors.muted)
+                    Text(it, style = TextStyle(fontSize = 11.sp), color = kcalColour(stats))
                     Spacer(Modifier.weight(1f))
                 }
                 Text(
@@ -265,7 +265,7 @@ fun ChartWidgetPreview(
                         color = colors.muted,
                     )
                     Format.kcalCompact(stats)?.let {
-                        Text(it, style = TextStyle(fontSize = 10.5.sp), color = colors.muted)
+                        Text(it, style = TextStyle(fontSize = 10.5.sp), color = kcalColour(stats))
                     }
                 }
             }
@@ -324,7 +324,7 @@ fun BigWidgetPreview(
                 Text(
                     it,
                     style = TextStyle(fontSize = 11.sp),
-                    color = colors.muted,
+                    color = kcalColour(stats),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -346,7 +346,7 @@ fun BigWidgetPreview(
                     Modifier.weight(1f),
                 )
                 StatCell(
-                    "Finish",
+                    Format.ON_PACE,
                     stats.projectedFinish?.format(Format.monthDay) ?: "—",
                     Modifier.weight(1f),
                     valueColor = WtTheme.accent,
@@ -458,3 +458,11 @@ fun GlanceCompactWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Mod
         }
     }
 }
+
+/**
+ * The gallery draws what the launcher draws, colour included: muted for a figure,
+ * amber for the sentence that replaces one nobody could act on.
+ */
+@Composable
+private fun kcalColour(stats: PlanStats) =
+    if (stats.kcalOutOfReach) WtTheme.colors.behind else WtTheme.colors.muted

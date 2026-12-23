@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Axis ticks for the chart and the widget sparklines, in one place so they read
@@ -99,6 +100,41 @@ object ChartScale {
 
     private fun countFrom(bottom: Float, hi: Float, step: Float): Int =
         floor((hi - bottom) / step + 1e-3f).toInt() + 1
+
+    /** Three weeks: past that a projection is a warning, not a date to compare. */
+    const val PROJECTION_LEAD_DAYS = 21
+
+    /**
+     * How far past the plan a chart frames, so the trend's landing can be read
+     * against the target date on the same picture.
+     *
+     * The home chart and the widget sparklines are meant to be one drawing, and
+     * they were not: the widget cannot be panned, so it stretched its window to
+     * whatever day the trend lands on, while the app framed the plan and let the
+     * dotted line run off its right edge. On the same morning the launcher named a
+     * date the app did not.
+     *
+     * Neither rule was right on its own. A landing a few days past the target is
+     * the answer to "will I make it", and belongs on both. A landing months out is
+     * a warning rather than a date to compare — the plan card already says so in
+     * words — and reaching for it squashes the plan into the left of the plot.
+     *
+     * So a chart reaches past [planEnd] to [finishDay] while that is within
+     * [PROJECTION_LEAD_DAYS] of it, and never further past it than the plan is
+     * long, which keeps the plan itself filling at least half of the picture.
+     * Past that the frame stays on the plan and the trend runs off the edge on
+     * both surfaces.
+     *
+     * @param planEnd the last day the plan alone reaches: its target date, or today
+     *   where that has run past it.
+     * @param finishDay the trend's landing, as a day index from the plan's start;
+     *   null when there is no projection.
+     */
+    fun framedEnd(planEnd: Int, finishDay: Int?): Int {
+        if (finishDay == null || finishDay <= planEnd) return planEnd
+        val lead = min(PROJECTION_LEAD_DAYS, max(0, planEnd))
+        return if (finishDay <= planEnd + lead) finishDay else planEnd
+    }
 
     /** "84.0", the one decimal every weight in the app carries. */
     fun label(value: Float): String = String.format(Locale.US, "%.1f", value)

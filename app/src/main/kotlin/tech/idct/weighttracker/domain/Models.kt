@@ -46,4 +46,5 @@ data class AppSettings(
     val signedInEmail: String? = null,
     val backupEnabled: Boolean = false,
     val celebratedPlanKey: String? = null,
+    val missedPlanKey: String? = null,
 )

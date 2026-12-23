@@ -28,6 +28,8 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
@@ -44,6 +46,7 @@ import androidx.glance.unit.ColorProvider
 import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.ui.Format
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -239,6 +242,17 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
     @Composable
     abstract fun Content(data: WidgetData, palette: WidgetPalette)
 
+    /**
+     * What a locked widget of this size shows instead of the paid part.
+     *
+     * The design box is the widget's own, not a shared one. A single box was tried
+     * and it typeset a 4x2 as though it were a doubled 2x1: the scale came out at
+     * 2.05, the note at 24 sp effective, and "Unlock for the chart" no longer fitted
+     * across a cell with room to spare for it. Type follows the cell through the
+     * same arithmetic as the unlocked layout or it does not follow it at all.
+     */
+    protected abstract val locked: LockedDesign
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
         provideContent {
@@ -262,7 +276,7 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
-                        !data.unlocked -> LockedState(palette)
+                        !data.unlocked -> LockedState(data, palette, locked)
                         !data.hasPlan -> NoPlanState(palette)
                         else -> Content(data, palette)
                     }
@@ -272,25 +286,160 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
     }
 }
 
+/** What [LockedState] needs of a widget: what it loses, and the box its type scales in. */
+class LockedDesign(
+    val missing: String,
+    val designWidthDp: Float,
+    val designHeightDp: Float,
+    val maxScale: Float = 2.2f,
+)
+
+/**
+ * §8 puts the widgets behind the unlock, and this is what is left when it is not
+ * bought — or when it lapses, or when a backup is restored onto a phone without it.
+ *
+ * It used to be a centred "Widgets locked · Tap to unlock" on every size: a 4x4 of
+ * nothing, a blank white card where a chart had been. That is what makes somebody
+ * remove the widget rather than unlock it, and it tells them nothing at all.
+ *
+ * So it keeps the widget's shape and shows the free facts. Today's weight is free on
+ * the home screen already, so showing it here leaks nothing §8 sells; the goal goes
+ * beside it where there is room; and where the chart or the ring would be there is
+ * one line saying which of them the unlock buys. Nothing paid appears — no chart, no
+ * ring, no bar, no percentage, no energy figure — and nothing carries the status
+ * colour, which is §6's and belongs to a plan being tracked rather than to an advert.
+ *
+ * Every part of it is optional and drops in order of what a cell can spare, the way
+ * the ring's own captions do. The 2x1 lock-screen strip is the case that decides the
+ * rules: "Unlock for the ring" does not fit across it, so a short "Tap to unlock"
+ * stands in — measured with [WidgetPainter.textWidthDp] rather than guessed at in dp,
+ * because type is asked for in sp and the reader's setting multiplies it.
+ */
 @Composable
-private fun LockedState(palette: WidgetPalette) {
+private fun LockedState(data: WidgetData, palette: WidgetPalette, locked: LockedDesign) {
+    val context = LocalContext.current
+    val c = cell(locked.designWidthDp, locked.designHeightDp, locked.maxScale)
+
+    val gap = c.space(5f)
+
+    val weightText = data.latestKg?.let { Units.formatWithUnit(it, data.unit) }
+    val goalText = data.plan?.let { Units.format(it.targetKg, data.unit) + " goal" }
+
+    // Shrink to fit rather than drop a line, which is what the 2x1's own unlocked
+    // layout does with the same two rows in the same 110x40 dp: at a reader's 1.3x
+    // the pair wants about 50 dp and the strip has 32, and a widget that shows a
+    // weight and no way to unlock is worse than one whose type is small.
+    //
+    // The size is chosen against a *generous* line budget and the decision to keep
+    // two lines is then taken against the real one. Sizing and deciding on the same
+    // estimate is what clipped the descenders off "Unlock for the glance" on both
+    // lock-screen strips: k is c.height / need by construction, so need × k is
+    // exactly the height available and any error at all overruns it.
+    val budget = c.lineH(c.text(15f), 1.5f) + c.lineH(c.text(11.5f), 1.5f) + gap
+    val k = (c.height / budget).coerceIn(0.6f, 1f)
+    val weightSp = c.text(15f) * k
+    val noteSp = c.text(11.5f) * k
+    val goalSp = noteSp
+
+    // Two lines unless even the smallest allowed type overruns, which is a cell
+    // shorter than its own provider's minimum — the lock screen does that.
+    val twoLines = weightText != null &&
+        c.lineH(weightSp, 1.35f) + gap + c.lineH(noteSp, 1.35f) <= c.height
+
+    // Room across the row, measured at the size the text will really be: a widget
+    // cannot ask how wide a label is, and every dp budget written here has been
+    // wrong twice over (see WidgetPainter.textWidthDp).
+    val available = c.width - GLANCE_TEXT_SLACK
+    val weightW = weightText?.let {
+        WidgetPainter.textWidthDp(context, it, weightSp, medium = true)
+    } ?: 0f
+    // The longest of these that fits. On one line the weight is beside it and takes
+    // its width out of the budget first.
+    fun noteFor(room: Float) = listOf("Unlock for ${locked.missing}", "Tap to unlock", "Unlock")
+        .firstOrNull { WidgetPainter.textWidthDp(context, it, noteSp) <= room }
+        ?: "Unlock"
+    val note = noteFor(if (twoLines) available else available - weightW - gap)
+    val goal = goalText?.takeIf { g ->
+        twoLines && weightW + gap + WidgetPainter.textWidthDp(context, g, goalSp) <= available
+    }
+
     Column(
         modifier = GlanceModifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // One row where two will not fit — a 110x40 dp lock-screen strip at a
+        // reader's 1.3x has 32 dp for them, and the weight is the half that was
+        // being dropped. Two Text nodes and a spacer rather than "79.2 kg · Unlock":
+        // the separator is one of the glyphs ScreenSpeechTest refuses to let a
+        // reader hear spelled out, and a row needs no separator at all.
+        if (!twoLines && weightText != null) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    weightText,
+                    style = TextStyle(
+                        color = ColorProvider(Color(palette.onSurface)),
+                        fontSize = weightSp.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+                Spacer(GlanceModifier.defaultWeight())
+                Text(
+                    note,
+                    style = TextStyle(
+                        color = ColorProvider(Color(palette.muted)),
+                        fontSize = noteSp.sp,
+                        textAlign = TextAlign.End,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            return@Column
+        }
+        if (twoLines) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    weightText,
+                    style = TextStyle(
+                        color = ColorProvider(Color(palette.onSurface)),
+                        fontSize = weightSp.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+                if (goal != null) {
+                    Spacer(GlanceModifier.defaultWeight())
+                    Text(
+                        goal,
+                        style = TextStyle(
+                            color = ColorProvider(Color(palette.muted)),
+                            fontSize = goalSp.sp,
+                            textAlign = TextAlign.End,
+                        ),
+                        maxLines = 1,
+                        modifier = GlanceModifier.semantics {
+                            contentDescription = "goal " +
+                                Units.formatWithUnit(data.plan!!.targetKg, data.unit)
+                        },
+                    )
+                }
+            }
+            Spacer(GlanceModifier.height(gap.dp))
+        }
         Text(
-            "Widgets locked",
+            note,
             style = TextStyle(
-                color = ColorProvider(Color(palette.onSurface)),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                color = ColorProvider(Color(palette.muted)),
+                fontSize = noteSp.sp,
             ),
-        )
-        Spacer(GlanceModifier.height(4.dp))
-        Text(
-            "Tap to unlock",
-            style = TextStyle(color = ColorProvider(Color(palette.onTrack)), fontSize = 11.sp),
+            maxLines = 1,
         )
     }
 }
@@ -351,6 +500,8 @@ private fun StatTile(
     valueSp: Float,
     padV: Float,
     valueColor: Int = palette.onSurface,
+    /** What the value is, said aloud, where the tile has trimmed it to fit. */
+    valueDescription: String? = null,
 ) {
     // Centred both ways. Three tiles side by side are read as a row of three
     // figures, not as three paragraphs: ragged left edges under a centred chart
@@ -385,10 +536,33 @@ private fun StatTile(
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,
-            modifier = GlanceModifier.fillMaxWidth(),
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .semantics { contentDescription = valueDescription ?: value },
         )
     }
 }
+
+/**
+ * The percentage and the verdict together, for whichever element on a widget is
+ * carrying the status colour: on a launcher that colour is the whole message and
+ * a screen reader receives none of it.
+ */
+private fun spokenStatus(stats: PlanStats, data: WidgetData) =
+    Format.spokenProgress(stats) + ", " + Format.planVerdict(stats, data.unit)
+
+/**
+ * The sparkline's own summary. The window is asked of [WidgetPainter.xMaxDays],
+ * the same function that draws it, so the words cannot describe a picture the
+ * widget is not showing.
+ */
+private fun spokenChart(stats: PlanStats, data: WidgetData) = Format.chartDescription(
+    stats = stats,
+    unit = data.unit,
+    from = stats.startDate,
+    to = stats.startDate.plusDays(WidgetPainter.xMaxDays(stats).toLong()),
+    today = data.today.takeIf { !it.isBefore(stats.startDate) },
+)
 
 private fun remainingLabel(stats: PlanStats, data: WidgetData) =
     "${Units.formatWithUnit(stats.leftKg, data.unit)} left"
@@ -398,6 +572,9 @@ private fun pctLabel(stats: PlanStats) = "${(stats.progress * 100).roundToInt()}
 // ---- 2x2 progress ring -----------------------------------------------------
 
 class RingWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the ring", 96f, 104f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -439,7 +616,10 @@ class RingWidget : BaseWeightWidget() {
                             density = render.scale,
                         )
                     ),
-                    contentDescription = null,
+                    // Not decorative. This ring's percentage is painted into the
+                    // bitmap and appears nowhere else on the widget, so a null
+                    // description left the whole 2x2 saying only how much was left.
+                    contentDescription = spokenStatus(stats, data),
                     modifier = GlanceModifier.fillMaxSize(),
                     // Square and centred: the ring keeps its circle and its figures
                     // keep their proportion to it at whatever size the cell gives.
@@ -455,10 +635,12 @@ class RingWidget : BaseWeightWidget() {
                 )
             }
             if (kcal != null) {
+                val spokenKcal = Format.spokenKcal(stats) ?: kcal
                 Text(
                     kcal,
                     style = TextStyle(color = ColorProvider(Color(palette.muted)), fontSize = kcalSp.sp),
                     maxLines = 1,
+                    modifier = GlanceModifier.semantics { contentDescription = spokenKcal },
                 )
             }
         }
@@ -472,6 +654,9 @@ class RingWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- 4x2 progress bar ------------------------------------------------------
 
 class BarWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the bar", 190f, 78f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -538,6 +723,7 @@ class BarWidget : BaseWeightWidget() {
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 if (kcal != null) {
+                    val spokenKcal = Format.spokenKcal(stats) ?: kcal
                     Text(
                         kcal,
                         style = TextStyle(
@@ -545,6 +731,7 @@ class BarWidget : BaseWeightWidget() {
                             fontSize = (footerSp * k).sp,
                         ),
                         maxLines = 1,
+                        modifier = GlanceModifier.semantics { contentDescription = spokenKcal },
                     )
                     Spacer(GlanceModifier.defaultWeight())
                 }
@@ -555,6 +742,9 @@ class BarWidget : BaseWeightWidget() {
                         fontSize = (pctSp * k).sp,
                         fontWeight = FontWeight.Medium,
                     ),
+                    modifier = GlanceModifier.semantics {
+                        contentDescription = spokenStatus(stats, data)
+                    },
                 )
             }
             Spacer(GlanceModifier.height((gap * k).dp))
@@ -562,6 +752,9 @@ class BarWidget : BaseWeightWidget() {
             ProgressTrack(stats.progress, palette, c.width, trackH * k, density)
             Spacer(GlanceModifier.defaultWeight())
             Spacer(GlanceModifier.height((gap * k).dp))
+            // The three end weights are placed rather than labelled: left is where
+            // the plan began, right is where it is going. Read out in order they are
+            // three bare numbers, so each says which one it is.
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Text(
                     Units.formatWithUnit(stats.startKg, data.unit),
@@ -570,6 +763,10 @@ class BarWidget : BaseWeightWidget() {
                         fontSize = (footerSp * k).sp,
                     ),
                     maxLines = 1,
+                    modifier = GlanceModifier.semantics {
+                        contentDescription =
+                            "started at ${Units.formatWithUnit(stats.startKg, data.unit)}"
+                    },
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 Text(
@@ -588,6 +785,9 @@ class BarWidget : BaseWeightWidget() {
                         fontSize = (footerSp * k).sp,
                     ),
                     maxLines = 1,
+                    modifier = GlanceModifier.semantics {
+                        contentDescription = Format.spokenGoal(stats, data.unit)
+                    },
                 )
             }
         }
@@ -601,6 +801,9 @@ class BarWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- 4x2 chart -------------------------------------------------------------
 
 class ChartWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the chart", 175f, 86f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -617,7 +820,18 @@ class ChartWidget : BaseWeightWidget() {
         // column is two or three small lines tall, so the header is measured as
         // whichever side is taller. The energy line is the one that goes first, when
         // keeping it would leave the plot no room for its own axis.
-        val kcal = kcalLabel(stats)
+        // Measured, not guessed: the out-of-reach sentence is half as wide again as
+        // the figure it replaces, and the right column sits beside the weight on one
+        // row. A dp budget cannot see the reader's text setting, so this asks the
+        // face Glance will really lay out (see WidgetPainter.textWidthDp).
+        val kcal = kcalLabel(stats)?.takeIf { label ->
+            val ink = WidgetPainter.textWidthDp(
+                context, Units.format(stats.currentKg, data.unit), bigSp, medium = true,
+            ) +
+                WidgetPainter.textWidthDp(context, data.unit.label, smallSp) +
+                WidgetPainter.textWidthDp(context, label, smallSp)
+            c.width - GLANCE_TEXT_SLACK - ink >= 6f + c.space(6f)
+        }
         fun headerFor(lines: Int) = maxOf(c.lineH(bigSp), c.lineH(smallSp) * lines)
         // 60 dp is what a plot needs to be a plot; it does not grow with the design,
         // or a cell big enough to hold the line comfortably would drop it for being
@@ -663,6 +877,9 @@ class ChartWidget : BaseWeightWidget() {
                             fontWeight = FontWeight.Medium,
                         ),
                         maxLines = 1,
+                        modifier = GlanceModifier.semantics {
+                            contentDescription = Format.spokenWeekChange(stats, data.unit)
+                        },
                     )
                     Text(
                         Units.format(stats.targetKg, data.unit) + " goal",
@@ -671,15 +888,22 @@ class ChartWidget : BaseWeightWidget() {
                             fontSize = smallSp.sp,
                         ),
                         maxLines = 1,
+                        modifier = GlanceModifier.semantics {
+                            contentDescription = Format.spokenGoal(stats, data.unit)
+                        },
                     )
                     if (headerKcal != null) {
+                        val spokenKcal = Format.spokenKcal(stats) ?: headerKcal
                         Text(
                             headerKcal,
                             style = TextStyle(
-                                color = ColorProvider(Color(palette.muted)),
+                                color = ColorProvider(Color(kcalColour(stats, palette))),
                                 fontSize = smallSp.sp,
                             ),
                             maxLines = 1,
+                            modifier = GlanceModifier.semantics {
+                                contentDescription = spokenKcal
+                            },
                         )
                     }
                 }
@@ -703,7 +927,7 @@ class ChartWidget : BaseWeightWidget() {
                         ),
                     )
                 ),
-                contentDescription = null,
+                contentDescription = spokenChart(stats, data),
                 // The remainder of the cell, and the picture scaled into it without
                 // ever being distorted.
                 //
@@ -731,6 +955,9 @@ class ChartWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- 4x4 chart + stats -----------------------------------------------------
 
 class BigWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the chart", 215f, 238f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -796,13 +1023,25 @@ class BigWidget : BaseWeightWidget() {
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            aheadChipLabel(stats, data),
+                            // Format's own, not a copy of it. There was a copy here
+                            // — "Mirrors Format.aheadChip" — and it drifted the
+                            // moment a reached plan started being measured against
+                            // its goal instead of its plan line: the app said
+                            // "+0.3 vs goal" and this widget said "+0.3 vs plan"
+                            // about the same morning.
+                            Format.aheadChip(stats, data.unit),
                             style = TextStyle(
                                 color = ColorProvider(Color(palette.accent)),
                                 fontSize = chipSp.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
                             maxLines = 1,
+                            // "−0.4 vs plan" is 0.4 kg *ahead*: the sign belongs to
+                            // the weight and not to the verdict, which is exactly the
+                            // reading a symbol cannot carry.
+                            modifier = GlanceModifier.semantics {
+                                contentDescription = Format.planVerdict(stats, data.unit)
+                            },
                         )
                     }
                 }
@@ -825,7 +1064,7 @@ class BigWidget : BaseWeightWidget() {
                         ),
                     )
                 ),
-                contentDescription = null,
+                contentDescription = spokenChart(stats, data),
                 // See the 4x2: exactly the box on a launcher that reports honestly,
                 // and scaled without distortion on one that does not.
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
@@ -833,6 +1072,7 @@ class BigWidget : BaseWeightWidget() {
             )
             if (shownKcal != null) {
                 Spacer(GlanceModifier.height(c.space(6f).dp))
+                val spokenKcal = Format.spokenKcal(stats) ?: shownKcal
                 Text(
                     shownKcal,
                     style = TextStyle(
@@ -841,7 +1081,10 @@ class BigWidget : BaseWeightWidget() {
                         textAlign = TextAlign.Center,
                     ),
                     maxLines = 1,
-                    modifier = GlanceModifier.fillMaxWidth().height(c.lineH(kcalSp, 1.4f).dp),
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(c.lineH(kcalSp, 1.4f).dp)
+                        .semantics { contentDescription = spokenKcal },
                 )
             }
             Spacer(GlanceModifier.height(gap.dp))
@@ -860,15 +1103,28 @@ class BigWidget : BaseWeightWidget() {
                         "Per day",
                         if (stats.hasRate) Units.format(stats.neededPerDay, data.unit, 2) else "—",
                         palette, tileLabelSp, tileValueSp, tilePadV,
+                        // The tile drops the unit for room, and a reader has no
+                        // column heading to borrow it back from.
+                        valueDescription = if (stats.hasRate) {
+                            Units.formatWithUnit(stats.neededPerDay, data.unit, 2) + " a day"
+                        } else {
+                            "no daily rate"
+                        },
                     )
                 }
                 Spacer(GlanceModifier.width(1.dp))
                 Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
                     StatTile(
-                        "Finish",
+                        // §12: one name for this date, the same one Home and the
+                        // Plan screen print. It fits here because it is no longer
+                        // than the "Per day" beside it.
+                        Format.ON_PACE,
                         stats.projectedFinish?.format(isoShort) ?: "—",
                         palette, tileLabelSp, tileValueSp, tilePadV,
                         valueColor = palette.accent,
+                        // "07-07" is read out as two numbers; a full date is a date.
+                        valueDescription = stats.projectedFinish?.format(Format.isoDate)
+                            ?: "no finish date yet",
                     )
                 }
             }
@@ -888,6 +1144,9 @@ class BigWidgetReceiver : GlanceAppWidgetReceiver() {
  * than leaving the space empty.
  */
 class GlanceWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the glance", 165f, 44f, maxScale = 1.7f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -949,6 +1208,8 @@ class GlanceWidget : BaseWeightWidget() {
                         ),
                         maxLines = 1,
                     )
+                    val spokenLine = remainingLabel(stats, data) +
+                        (Format.spokenKcal(stats)?.let { ", $it" } ?: "")
                     Text(
                         if (kcal != null) "${remainingLabel(stats, data)} · $kcal"
                         else remainingLabel(stats, data),
@@ -957,6 +1218,7 @@ class GlanceWidget : BaseWeightWidget() {
                             fontSize = (subSp * k).sp,
                         ),
                         maxLines = 1,
+                        modifier = GlanceModifier.semantics { contentDescription = spokenLine },
                     )
                 }
                 Spacer(GlanceModifier.defaultWeight())
@@ -967,6 +1229,9 @@ class GlanceWidget : BaseWeightWidget() {
                         fontSize = (weightSp * k).sp,
                         fontWeight = FontWeight.Medium,
                     ),
+                    modifier = GlanceModifier.semantics {
+                        contentDescription = spokenStatus(stats, data)
+                    },
                 )
             }
             Spacer(GlanceModifier.height(gap.dp))
@@ -986,6 +1251,9 @@ class GlanceWidgetReceiver : GlanceAppWidgetReceiver() {
  * to it. Ring, weight, percentage — nothing that needs the space the wide one uses.
  */
 class GlanceCompactWidget : BaseWeightWidget() {
+
+    override val locked = LockedDesign("the glance", 122f, 36f, maxScale = 1.7f)
+
     @Composable
     override fun Content(data: WidgetData, palette: WidgetPalette) {
         val stats = data.stats!!
@@ -1046,6 +1314,9 @@ class GlanceCompactWidget : BaseWeightWidget() {
                         fontSize = (subSp * k).sp,
                     ),
                     maxLines = 1,
+                    modifier = GlanceModifier.semantics {
+                        contentDescription = spokenStatus(stats, data)
+                    },
                 )
             }
         }
@@ -1065,18 +1336,21 @@ private fun weekChangeLabel(stats: PlanStats, data: WidgetData): String {
     return Units.formatSigned(asWeight, data.unit)
 }
 
-private fun aheadChipLabel(stats: PlanStats, data: WidgetData): String {
-    val prefix = if (stats.aheadKg >= 0) "−" else "+"
-    return prefix + Units.format(abs(stats.aheadKg), data.unit) + " vs plan"
-}
-
 /**
  * The daily energy figure, mirroring Format.kcalCompact: "−370 kcal / day" is the
  * deficit a loss plan asks for, "+370" the surplus of a gain plan. Null hides the
- * line when there is no rate or nothing left.
+ * line when there is no rate or nothing left, and the out-of-reach sentence takes
+ * its place once the catch-up rate has run past what anybody could act on — the
+ * same words the home screen prints, because a widget saying something different
+ * about the same plan is the drift this file exists to avoid.
  */
 private fun kcalLabel(stats: PlanStats): String? {
     if (!stats.hasKcal) return null
+    if (stats.kcalOutOfReach) return Format.OUT_OF_REACH
     val sign = if (stats.direction > 0) "−" else "+"
     return "$sign${stats.neededKcalRounded} kcal / day"
 }
+
+/** Muted for a figure, amber for the sentence that replaces it. */
+private fun kcalColour(stats: PlanStats, palette: WidgetPalette): Int =
+    if (stats.kcalOutOfReach) palette.behindColor else palette.muted

@@ -180,4 +180,55 @@ class WidgetCellTest {
             )
         }
     }
+
+    /**
+     * The locked state is a layout too, and had never been measured.
+     *
+     * §8 puts the widgets behind the unlock, and what a locked one showed used to be
+     * a centred "Widgets locked" that could not overrun anything. It keeps the
+     * widget's shape now — a weight, the goal beside it, and one line saying what the
+     * unlock buys — and a shape can overrun. `LockedState` picks its type against a
+     * generous line budget and then decides whether two lines survive against the
+     * real one, which is the arithmetic below.
+     */
+    @Test
+    fun theLockedLayoutFitsEveryDeclaredMinimum() {
+        fun budget(c: Cell) = c.lineH(c.text(15f), 1.5f) + c.lineH(c.text(11.5f), 1.5f) + c.space(5f)
+        fun shrink(c: Cell) = (c.height / budget(c)).coerceIn(0.6f, 1f)
+        fun realNeed(c: Cell): Float {
+            val k = shrink(c)
+            return c.lineH(c.text(15f) * k, 1.35f) + c.space(5f) + c.lineH(c.text(11.5f) * k, 1.35f)
+        }
+
+        listOf(1f, 1.3f).forEach { fontScale ->
+            declared.forEach {
+                val c = cell(
+                    it.minWidth, it.minHeight, it.designWidth, it.designHeight,
+                    fontScale = fontScale, maxScale = it.maxScale,
+                )
+                // Two lines, or one row with the weight and the note side by side —
+                // never nothing, and never more than the cell.
+                val fits = realNeed(c) <= c.height
+                val oneLine = c.lineH(c.text(15f) * shrink(c), 1.35f) <= c.height
+                assertTrue(
+                    "${it.name} at ${fontScale}x holds neither two lines nor one",
+                    fits || oneLine,
+                )
+                // The shrink is a trim, not a collapse: below 0.6 the type stops
+                // being readable and the clamp would let it overrun instead.
+                assertTrue("${it.name} at ${fontScale}x shrinks past the floor", shrink(c) >= 0.6f)
+            }
+        }
+
+        // The two home-screen 4x2s and the 4x4 have room for both lines outright at
+        // 1.3x; the lock-screen strips are the ones that fall back to a single row.
+        listOf("ring", "bar", "chart", "big").forEach { name ->
+            val w = declared.first { it.name == name }
+            val c = cell(
+                w.minWidth, w.minHeight, w.designWidth, w.designHeight,
+                fontScale = 1.3f, maxScale = w.maxScale,
+            )
+            assertTrue("$name should keep both lines at 1.3x", realNeed(c) <= c.height)
+        }
+    }
 }

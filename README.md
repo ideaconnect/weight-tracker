@@ -12,21 +12,27 @@ document.
 
 - **A chart worth opening the app for.** Five layers in order — gridlines,
   tolerance band, dashed plan line, dotted trend projection, and your actual
-  weights — on round-number axes with calendar-aligned dates, with drag-to-scrub,
-  pinch-to-zoom about the fingers, and a two-finger pan.
+  weights — on round-number axes with calendar-aligned dates, framed on the whole
+  plan with today marked in green or amber, with drag-to-scrub, pinch-to-zoom about
+  the fingers, and a two-finger pan.
 - **One plan at a time**, fixed by a date, by a weekly pace, or open-ended.
 - **Health Connect sync** that fills gaps only: your manual entries always win,
   and a deleted day is never re-imported.
 - **Six widgets**: 2×2 ring, 4×2 bar, 4×2 chart, 4×4 chart + stats, and the
   lock-screen glance in a wide (4×1, with a progress bar) and a compact (2×1) width.
+  Without the unlock they keep their shape and show what is free anyway — today's
+  weight, the goal, and one line naming what the unlock buys — rather than going
+  blank.
 - **A daily reminder** carrying real numbers, with inline logging.
 - **Offline by default.** Everything works with no account and no network;
   Android cloud backup is switched off. An optional email account adds cloud
   backup of your plan and history — uploads happen automatically while it is
   on, restore only ever by hand, and one tap clears the cloud copy for a fresh
   start.
-- **A finish line.** Crossing your target weight earns the trophy screen, once
-  per plan.
+- **Two endings.** Crossing your target weight earns the trophy screen, once per
+  plan. A target date that goes by unmet gets its own screen — the calendar struck
+  out, the ground you did cover, and the same goal offered on a schedule that
+  starts today.
 
 ## Building
 
@@ -145,6 +151,13 @@ adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez behind
 adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez unlock true
 adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez clear true
 
+# A plan whose target date has gone by with the goal not reached
+adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez missed true
+
+# Today's reading arrives from Health Connect rather than by hand — what the
+# reminder and the plan-start dialog have to tell apart from the user's own answer
+adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez synced true
+
 # Grant the widget entitlement and touch nothing else — for a real phone, where
 # the sample series would be two months of invented weights and Play Billing has
 # no product to sell yet
@@ -225,31 +238,51 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-Thirty-one scenarios drive the real UI on an emulator against the real Supabase
+Fifty scenarios drive the real UI on an emulator against the real Supabase
 project — accounts (sign-up with the emailed code, login, password reset and
 change, email change, deletion), the backup round trip, Health Connect in both
 directions, manual logging, widget placement (in both status colours), deleting all data,
 the daily reminder (its screen and preview, the notification with its inline
 reply and snooze, and the tap that opens the log sheet), the chart's ranges and
-gestures read back from its own axis, the two chart-carrying widgets,
-and the plan verdicts including the trophy screen — plus the paths people hit by
+gestures read back from its own axis, the two chart-carrying widgets, every
+widget and every main screen read out the way a screen reader reads them, the
+weigh-in a plan has to start from, and the plan verdicts including both endings —
+the trophy and the missed deadline — plus the paths people hit by
 accident: a wrong password, a wrong code, a resend, and signing up with an
 address that already has an account. Each scenario captures screenshots as it
 goes, and every account it creates is deleted afterwards even if it fails.
 
-Three of them are temporal: they move the emulator's clock across weeks of the
+Twelve of them are temporal: they move the emulator's clock across the life of the
 plan and then only watch. `temporal-plan` walks day 57 to day 92 without logging
 anything, and the same 79.2 kg goes from 0.4 kg ahead to 1.3 kg behind;
 `temporal-widgets` proves the launcher's widgets turn amber on their own;
 `temporal-reminder` waits four mornings for the alarm to post a reminder nobody
-asked it to. The clock is restored by the test and again by the runner, so a
+asked it to; `temporal-pin`, `temporal-deadline`, `temporal-chart`,
+`temporal-reached` and `temporal-already-logged` each pin one rule of the
+calendar — the day a plan is pinned to, the morning the deadline turns over, the
+frame that stays put while the marker on today moves, a goal that stays reached
+however long the clock runs, a reminder that stops saying "already logged" when
+today ends. The two `fifteen-days` scenarios and the two `seven-days` ones
+are the closest thing here to watching somebody use the app: a morning at a time,
+the clock moved on by one each time, the reminder read, the weight typed in on
+the keypad, and the chart, the launcher widgets and the Plan screen photographed
+as the line comes down — one plan of each length reaches its goal, the other runs
+out of time. The clock is restored by the test and again by the runner, so a
 crash mid-travel cannot leave the emulator living in the future.
 
 ```
 python e2e/run.py                   # build, install, run everything
 python e2e/run.py --skip-build      # reuse the installed APKs
 python e2e/run.py backup restore    # a subset
+python e2e/text_scale.py            # every screen at 1.0x, 1.3x, 1.5x and 2.0x
+python e2e/widget_sizing.py         # every widget at every cell and density
+python e2e/contrast_search.py       # the nearest readable colour to a failing one
 ```
+
+`text_scale.py` and `widget_sizing.py` answer the two questions a single run
+cannot: what the reader's text setting does to a layout, and what a launcher's
+grid does to a widget. Both put the device back the way they found it, and both
+write an index page beside the report.
 
 Needs a running emulator, and `secrets/` populated (see `e2e/supa.py`) so the
 runner can hand the admin secret to the tests at run time — it is never baked

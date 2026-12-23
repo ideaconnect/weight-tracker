@@ -3,6 +3,8 @@ package tech.idct.weighttracker.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +22,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,7 +62,17 @@ fun SuccessScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(colors.background)
+            // An ending is a takeover, not a layer: the home screen is still
+            // composed underneath it, and without this a tap that misses a button
+            // here lands on whatever happens to be behind — including, since a
+            // lapsed plan puts the same offer on a card down there, a second copy
+            // of this screen's own button.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
     ) {
         Column(
             modifier = Modifier
@@ -106,19 +120,19 @@ fun SuccessScreen(
             Spacer(Modifier.height(28.dp))
             WtCard(contentPadding = 18.dp) {
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    Figure(
+                    PlanFigure(
                         label = "STARTED AT",
                         value = Units.format(stats.plan.startKg, unit),
                         suffix = unit.label,
                         modifier = Modifier.weight(1f),
                     )
-                    Figure(
+                    PlanFigure(
                         label = "NOW",
                         value = Units.format(stats.currentKg, unit),
                         suffix = unit.label,
                         modifier = Modifier.weight(1f),
                     )
-                    Figure(
+                    PlanFigure(
                         label = "DAYS",
                         value = stats.daysSinceStart.coerceAtLeast(1).toString(),
                         suffix = "",
@@ -128,15 +142,27 @@ fun SuccessScreen(
             }
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.height(32.dp))
-            PrimaryButton("Set a new goal", onClick = onNewGoal, icon = WtIcons.Flag)
+            PrimaryButton(
+                "Set a new goal",
+                onClick = onNewGoal,
+                icon = WtIcons.Flag,
+                modifier = Modifier.testTag("success-new-goal"),
+            )
             Spacer(Modifier.height(10.dp))
             SecondaryButton("Keep tracking", onClick = onDismiss)
         }
     }
 }
 
+/** One of the three figures across an ending screen; shared with [MissedScreen]. */
 @Composable
-private fun Figure(label: String, value: String, suffix: String, modifier: Modifier = Modifier) {
+internal fun PlanFigure(
+    label: String,
+    value: String,
+    suffix: String,
+    modifier: Modifier = Modifier,
+    valueColor: androidx.compose.ui.graphics.Color = WtTheme.colors.onSurface,
+) {
     val colors = WtTheme.colors
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -149,7 +175,7 @@ private fun Figure(label: String, value: String, suffix: String, modifier: Modif
             Text(
                 value,
                 style = TextStyle(fontFamily = RobotoMono, fontSize = 20.sp),
-                color = colors.onSurface,
+                color = valueColor,
             )
             if (suffix.isNotEmpty()) {
                 Spacer(Modifier.width(3.dp))

@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +25,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +58,7 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onPlan: () -> Unit,
     onPlanEdit: () -> Unit,
+    onNewPlan: () -> Unit,
     onHealthConnect: () -> Unit,
     onLog: () -> Unit,
     onSyncNow: () -> Unit,
@@ -106,6 +111,11 @@ fun HomeScreen(
                                 Format.aheadChip(stats, unit),
                                 style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                                 color = WtTheme.accent,
+                                // "−0.4 vs plan" is 0.4 kg ahead: the sign belongs to
+                                // the weight and not to the verdict.
+                                modifier = Modifier.semantics {
+                                    contentDescription = Format.planVerdict(stats, unit)
+                                },
                             )
                         }
                     }
@@ -132,26 +142,47 @@ fun HomeScreen(
                     today = state.today,
                 )
                 // The energy version of the daily rate, under the chart it belongs to.
+                // Amber when it is the out-of-reach sentence rather than a figure:
+                // `colors.behind` as a warning colour, not `WtTheme.accent`, which
+                // would be green on a plan that is somehow still on track.
                 Format.kcalNeeded(stats)?.let { line ->
+                    val spoken = Format.spokenKcal(stats) ?: line
                     Spacer(Modifier.height(2.dp))
                     Text(
                         line,
                         style = TextStyle(fontSize = 11.5.sp),
-                        color = colors.muted,
+                        color = if (stats.kcalOutOfReach) colors.behind else colors.muted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp)
+                            .semantics { contentDescription = spoken },
                     )
                 }
             }
 
+            // A plan whose date has gone by has no daily rate left to ask for, and the
+            // cards below go on reporting one. The way forward goes above them.
+            if (stats.missed) MissedPlanCard(stats, unit, onNewPlan)
+            // And the other ending's, once it has been held long enough to be worth
+            // asking about. An offer, not a nag: the plan goes on being held either
+            // way, and nothing about the screen changes if it is ignored.
+            if (stats.readyForANewGoal) HeldGoalCard(stats, unit, onNewPlan)
+
             // Two cards: today's target vs actual, last 7 days with the pace the plan asks.
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 WtCard(modifier = Modifier.weight(1f), contentPadding = 13.dp) {
-                    Text("Today's target", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                    // A reached plan has no target for today: it has a level to hold,
+                    // and the plan line still points at somewhere already arrived at.
+                    Text(
+                        if (stats.reached) "Holding" else "Today's target",
+                        style = TextStyle(fontSize = 11.5.sp),
+                        color = colors.muted,
+                    )
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            Units.format(stats.planKgToday, unit),
+                            Units.format(stats.todaysLevelKg, unit),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = colors.onSurface,
                         )
@@ -161,7 +192,7 @@ fun HomeScreen(
                     Text(
                         Format.aheadLine(stats, unit),
                         style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-                        color = if (stats.dated) WtTheme.accent else colors.muted,
+                        color = if (stats.dated || stats.reached) WtTheme.accent else colors.muted,
                     )
                 }
                 WtCard(modifier = Modifier.weight(1f), contentPadding = 13.dp) {
@@ -172,6 +203,11 @@ fun HomeScreen(
                             Format.weekChange(stats, unit),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = if ((stats.weekChangeKg ?: 0f) >= 0f) colors.onTrack else colors.behind,
+                            // The figure and its unit are two nodes, and the figure
+                            // carries a true minus sign.
+                            modifier = Modifier.semantics {
+                                contentDescription = Format.spokenWeekChange(stats, unit)
+                            },
                         )
                         Text(unit.label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     }
@@ -180,8 +216,15 @@ fun HomeScreen(
                         Format.weekPace(stats, unit),
                         style = TextStyle(fontSize = 11.5.sp),
                         color = colors.muted,
-                        maxLines = 1,
+                        // Two lines, because one of them was "Plan asks 0.34…" at the
+                        // reader's larger text sizes: the pace the plan asks for is
+                        // the whole of what this line is for, and the half of it that
+                        // survived was the half that says nothing.
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics {
+                            contentDescription = Format.spokenWeekPace(stats, unit)
+                        },
                     )
                 }
             }
@@ -198,21 +241,37 @@ fun HomeScreen(
                         style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                         color = colors.onSurface,
                     )
-                    Text(Format.percent(stats), style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                    // §6 lists the percentage labels and the projected finish date
+                    // among what turns amber; the widgets and the Plan screen colour
+                    // theirs, and this card was the one surface that never did.
+                    Text(
+                        Format.percent(stats),
+                        style = TextStyle(fontSize = 11.5.sp),
+                        color = WtTheme.accent,
+                        modifier = Modifier.semantics {
+                            contentDescription = Format.spokenProgress(stats)
+                        },
+                    )
                 }
                 Spacer(Modifier.height(9.dp))
                 WtProgressBar(stats.progress)
                 Spacer(Modifier.height(9.dp))
-                Row(
+                // See the log sheet's header: two texts that fit side by side at
+                // one text size and overlap at another.
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
                         Format.rateNeeded(stats, unit),
                         style = TextStyle(fontSize = 11.5.sp),
                         color = colors.muted,
+                        modifier = Modifier.semantics {
+                            contentDescription = Format.spokenRateNeeded(stats, unit)
+                        },
                     )
-                    Text(Format.projection(stats), style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                    Text(Format.projection(stats), style = TextStyle(fontSize = 11.5.sp), color = WtTheme.accent)
                 }
             }
         } else {

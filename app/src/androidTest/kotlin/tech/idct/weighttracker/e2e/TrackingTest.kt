@@ -1,9 +1,13 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.WeightEntry
 import java.time.LocalDate
 
 /** Logging, the plan verdicts, and the finish line. */
@@ -77,6 +81,225 @@ class TrackingTest : E2eTestBase() {
         tapTab("Plan")
         waitFor("Left to go")
         screenshot("behind-plan")
+    }
+
+    /**
+     * §3: a plan is pinned to the weight the user is at on the day they set it, so
+     * it cannot be started until today has one. With nothing logged, saving the
+     * goal asks — and what the user answers becomes both the plan's origin and the
+     * chart's first reading.
+     */
+    @Test
+    fun startingAPlanAsksForTodaysWeight() {
+        resetApp(seed = false)
+        launchApp()
+        waitFor("Set a goal")
+        tap("Set a goal")
+        waitFor("Target weight")
+        screenshot("goal-with-nothing-logged")
+
+        tapInScroll("Start this plan")
+        waitFor("What do you weigh today?")
+        screenshot("asked-for-todays-weight")
+        // The stepper opens at the fallback and moves in tenths.
+        tap("+1.0")
+        tap("Start from", substring = true)
+
+        waitFor("Lost so far")
+        runBlocking {
+            val entries = repo.entries()
+            assertEquals("the answer became today's entry", 1, entries.size)
+            assertEquals(LocalDate.now(), entries.single().date)
+            assertEquals(81.0f, entries.single().kg, 0.001f)
+            val plan = repo.plan()!!
+            assertEquals("and the plan's origin", LocalDate.now(), plan.startDate)
+            assertEquals(81.0f, plan.startKg, 0.001f)
+        }
+        screenshot("plan-started-from-today")
+    }
+
+    /**
+     * The same gate over a weight Health Connect supplied: it is offered for
+     * confirmation, never taken, because a synced record may be this morning's
+     * scale reading or another app echoing a figure from weeks ago.
+     */
+    @Test
+    fun aSyncedWeightIsConfirmedBeforeItBecomesAPlansOrigin() {
+        // Only a synced reading for today, and no plan: exactly the state a
+        // background sync leaves behind before anybody has set a goal.
+        resetApp(seed = false)
+        runBlocking {
+            repo.mergeHealthConnectEntries(
+                listOf(
+                    WeightEntry(LocalDate.now(), 79.2f, EntrySource.HEALTH_CONNECT, recordedAt = 1L)
+                )
+            )
+        }
+        launchApp()
+        tapTab("Plan")
+        tap("Set a goal")
+        waitFor("Target weight")
+        tapInScroll("Start this plan")
+
+        waitFor("What do you weigh today?")
+        waitFor("Health Connect has 79.2 kg for today", substring = true)
+        screenshot("synced-weight-offered")
+        tap("Start from 79.2 kg")
+
+        waitFor("Lost so far")
+        runBlocking {
+            val entry = repo.entry(LocalDate.now())!!
+            assertEquals("confirming makes it the user's own entry", EntrySource.MANUAL, entry.source)
+            assertEquals(79.2f, repo.plan()!!.startKg, 0.001f)
+        }
+        screenshot("plan-started-from-synced-weight")
+    }
+
+    /**
+     * §13's other ending: the target date goes by with the goal not reached. The
+     * app says so once, with a calendar struck out rather than a scolding, and
+     * offers the same goal on a schedule that starts today.
+     */
+    @Test
+    fun missedPlan() {
+        resetApp(seed = true, missed = true)
+        launchApp()
+        waitFor("Time is up")
+        waitFor("Target date passed")
+        screenshot("time-is-up")
+
+        val target = runBlocking { repo.plan()!!.targetKg }
+        assertEquals(75.0f, target, 0.001f)
+
+        // By tag: the card behind the takeover offers the same words, and the
+        // first match in the tree is that one.
+        compose.onNodeWithTag("missed-new-plan").performClick()
+        waitFor("A new plan")
+        // The original goal is carried over, and the start begins again from today.
+        screenshot("new-plan-for-the-same-goal")
+        tapInScroll("Start this plan")
+
+        waitFor("Lost so far")
+        runBlocking {
+            val plan = repo.plan()!!
+            assertEquals("the same goal", 75.0f, plan.targetKg, 0.001f)
+            assertEquals("a schedule that starts today", LocalDate.now(), plan.startDate)
+            assertEquals(
+                "from today's weight, not the old plan's",
+                repo.entry(LocalDate.now())!!.kg,
+                plan.startKg,
+                0.001f,
+            )
+        }
+        screenshot("restarted-plan")
+
+        // Once: the ending does not replay on the next launch.
+        launchApp()
+        waitFor("Today's target")
+        assertNotVisible("Time is up")
+    }
+
+    /** Dismissing the ending leaves the way forward on Home and on the Plan screen. */
+    @Test
+    fun aMissedPlanKeepsItsWayForward() {
+        resetApp(seed = true, missed = true)
+        launchApp()
+        waitFor("Time is up")
+        tap("Keep tracking")
+
+        waitFor("Target date passed")
+        waitFor("New plan for 75.0 kg")
+        screenshot("missed-card-on-home")
+        tapTab("Plan")
+        waitFor("Target date passed")
+        screenshot("missed-card-on-plan")
+    }
+
+    /**
+     * §3 pins startDate and startKg when the plan is created, so *editing* a plan
+     * leaves both alone and asks nothing: the start-weight gate is for a plan that
+     * is being started, not for one that is already running.
+     */
+    @Test
+    fun editingAPlanKeepsItsOriginAndAsksNothing() {
+        resetApp(seed = true)
+        launchApp()
+        waitFor("79.2", substring = true)
+        val before = runBlocking { repo.plan()!! }
+
+        tapTab("Plan")
+        tap("Edit")
+        waitFor("Your goal")
+        waitFor("Starting from 82.4 kg on ${before.startDate}", substring = true)
+        // Two taps of the 0.5 stepper: 75.0 becomes 74.0.
+        tap("−")
+        tap("−")
+        assertNotVisible("What do you weigh today?")
+        tapInScroll("Save plan")
+
+        waitFor("Lost so far")
+        runBlocking {
+            val after = repo.plan()!!
+            assertEquals("the goal moved", 74.0f, after.targetKg, 0.001f)
+            assertEquals("the origin did not", before.startDate, after.startDate)
+            assertEquals(before.startKg, after.startKg, 0.001f)
+        }
+        screenshot("plan-edited")
+    }
+
+    /**
+     * PLAN/03: a plan is graded while it can still be changed.
+     *
+     * The app used to accept a one-kilo week without comment and only speak up on
+     * day five, when the *catch-up* rate had run past what it will put a number on.
+     * The plan's own rate says the same thing on the morning it is drawn, so the
+     * editor says it there: nothing for a steady pace beyond the figure, a plain
+     * amber sentence for a steep one, and a refusal — with the soonest date that
+     * would work — for one nobody could keep.
+     */
+    @Test
+    fun aPlanIsGradedWhileItCanStillBeChanged() {
+        resetApp(seed = true)
+        launchApp()
+        waitFor("79.2", substring = true)
+
+        tapTab("Plan")
+        tap("Edit")
+        waitFor("Your goal")
+        // §5's own worked example: 7.4 kg over 152 days. Nothing to warn about, and
+        // the figure is the plan's own rate rather than Home's catch-up one.
+        waitFor("a steady pace", substring = true)
+        screenshot("plan-draft-steady")
+
+        // Down to a pace more than most guidance suggests, one 0.5 kg step at a time.
+        repeat(26) { tap("−") }
+        waitFor("more than most guidance suggests", substring = true)
+        assertNotVisible("Most likely impossible")
+        screenshot("plan-draft-steep")
+
+        // And past what the app will put a number on at all.
+        repeat(36) { tap("−") }
+        waitFor("Most likely impossible", substring = true)
+        waitFor("The soonest date that would work is", substring = true)
+        screenshot("plan-draft-out-of-reach")
+
+        // Refused: the button is there and does nothing, and the plan is untouched.
+        val before = runBlocking { repo.plan()!! }
+        tapInScroll("Save plan")
+        waitFor("Most likely impossible", substring = true)
+        runBlocking {
+            assertEquals("the plan was not changed", before.targetKg, repo.plan()!!.targetKg, 0.001f)
+        }
+
+        // Back inside the threshold, and it saves.
+        repeat(36) { tap("+") }
+        assertNotVisible("Most likely impossible")
+        tapInScroll("Save plan")
+        waitFor("Lost so far")
+        runBlocking {
+            assertTrue("the steep plan saved", repo.plan()!!.targetKg < before.targetKg)
+        }
+        screenshot("plan-draft-steep-saved")
     }
 
     @Test

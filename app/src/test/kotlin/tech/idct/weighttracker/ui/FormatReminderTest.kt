@@ -1,7 +1,9 @@
 package tech.idct.weighttracker.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
@@ -40,20 +42,79 @@ class FormatReminderTest {
         assertEquals("Log today's weight to start the chart.", body(emptyList(), plan = null))
     }
 
+    /**
+     * PLAN/02: before the weigh-in the card states the two numbers and passes no
+     * verdict. Both of these used to carry one — "0.4 kg ahead", "0.7 kg behind" —
+     * against a target the reader has not had a chance to hit yet.
+     */
     @Test
-    fun `the worked example, logged yesterday`() {
-        val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.2f))
-        assertEquals("You're 0.4 kg ahead of plan. Yesterday you were 79.2 kg.", body(entries))
+    fun `the morning card states the target, and judges nothing`() {
+        assertEquals(
+            "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
+            body(listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.2f))),
+        )
+        // The same sentence whichever side of the line yesterday fell: the reader
+        // has both numbers and the difference is theirs to read.
+        assertEquals(
+            "Today's target is 79.6 kg. Yesterday you were 80.3 kg.",
+            body(listOf(entry(start, 82.4f), entry(today.minusDays(1), 80.3f))),
+        )
     }
 
+    /**
+     * The case the ticket was written from. A seven-day plan at 0.14 kg a day read
+     * "You're 0.1 kg behind plan." on all seven mornings — including the ones after
+     * a day that ended exactly on the line — because today's target is always one
+     * day's step below yesterday's weight. §12: the app never scolds, and a plan
+     * followed to the gram must never be told it is behind before the scale.
+     */
     @Test
-    fun `behind`() {
-        val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 80.3f))
-        assertEquals("You're 0.7 kg behind plan. Yesterday you were 80.3 kg.", body(entries))
+    fun `a steep plan is not scolded every morning`() {
+        val steep = Plan(
+            startDate = start,
+            startKg = 82.0f,
+            targetKg = 81.0f,
+            mode = PlanMode.BY_DATE,
+            targetDate = start.plusDays(7),
+            ratePerWeek = null,
+        )
+        // Every morning of a week walked exactly down the line, 0.14 kg at a time.
+        (1..6).forEach { day ->
+            val on = start.plusDays(day.toLong())
+            val entries = (0..day).map { entry(start.plusDays(it.toLong()), 82.0f - 0.142857f * it) }
+            val card = Format.reminderBody(entries, steep, kg, on.plusDays(1))
+            assertTrue(card, card.startsWith("Today's target is "))
+            assertFalse("day $day scolded: $card", card.contains("behind"))
+        }
     }
 
+    /**
+     * Within the 0.05 kg that decides "behind", on either side of the line, the
+     * margin is not a verdict. The line is at 79.6 kg on day 57; a hair under it
+     * used to read "You're 0.0 kg behind plan." — the wrong word over a number
+     * that says nothing, on most mornings of a plan going exactly to plan.
+     */
     @Test
-    fun `a week-old entry is not yesterday`() {
+    fun `on the line is on plan, not zero behind`() {
+        // The rule still governs every card that does carry a verdict — which, since
+        // PLAN/02, means the ones built on a reading older than yesterday and the
+        // ones built on today's own.
+        val onTheLine = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.6f), entry(today, 79.6f))
+        assertEquals("Already logged today: 79.6 kg. You're on plan.", body(onTheLine))
+        val hairUnder = listOf(entry(start, 82.4f), entry(today, 79.66f))
+        assertEquals("Already logged today: 79.7 kg. You're on plan.", body(hairUnder))
+        // And past the threshold the words come back, with the number.
+        val past = listOf(entry(start, 82.4f), entry(today, 79.7f))
+        assertEquals("Already logged today: 79.7 kg. You're 0.1 kg behind plan.", body(past))
+    }
+
+    /**
+     * And a reading older than yesterday keeps its verdict, because then the drift
+     * is the news rather than the calendar. `temporal-reminder` pins the same thing
+     * on a real clock: a card on day 71 off a reading from day 56 says "behind".
+     */
+    @Test
+    fun `a week-old entry is not yesterday, and still gets a verdict`() {
         val entries = listOf(entry(start, 82.4f), entry(LocalDate.of(2026, 8, 20), 81.0f))
         assertEquals("You're 1.4 kg behind plan. Last logged 81.0 kg on 2026-08-20.", body(entries))
     }
@@ -62,6 +123,49 @@ class FormatReminderTest {
     fun `already logged today`() {
         val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.4f), entry(today, 79.2f))
         assertEquals("Already logged today: 79.2 kg. You're 0.4 kg ahead of plan.", body(entries))
+    }
+
+    /**
+     * The reported bug: the reminder said the weight had already been provided on a
+     * morning when it had not been. What it had was a Health Connect record for
+     * today — sync fills the gaps (§4), and the reminder syncs before it posts — so
+     * the app was reporting somebody else's figure as the user's own answer. The
+     * record is still worth stating; it is stated as what it is.
+     */
+    @Test
+    fun `a synced weight for today is attributed, not claimed as the users own`() {
+        val entries = listOf(
+            entry(start, 82.4f),
+            WeightEntry(today, 79.2f, EntrySource.HEALTH_CONNECT),
+        )
+        assertEquals(
+            "Health Connect has 79.2 kg for today. You're 0.4 kg ahead of plan.",
+            body(entries),
+        )
+    }
+
+    /** And the inline Log field stays, so the real number can go in over it. */
+    @Test
+    fun `only an entry made by hand counts as having logged today`() {
+        assertFalse(Format.loggedByHandToday(emptyList(), today))
+        assertFalse(
+            Format.loggedByHandToday(
+                listOf(WeightEntry(today, 79.2f, EntrySource.HEALTH_CONNECT)), today,
+            )
+        )
+        assertFalse(
+            "yesterday is not today",
+            Format.loggedByHandToday(listOf(entry(today.minusDays(1), 79.2f)), today),
+        )
+        assertTrue(Format.loggedByHandToday(listOf(entry(today, 79.2f)), today))
+    }
+
+    /** Logging over a synced figure turns it into the user's own, and says so. */
+    @Test
+    fun `logging by hand over a synced day takes the sentence back`() {
+        val entries = listOf(entry(start, 82.4f), entry(today, 79.2f))
+        assertEquals("Already logged today: 79.2 kg. You're 0.4 kg ahead of plan.", body(entries))
+        assertTrue(Format.loggedByHandToday(entries, today))
     }
 
     @Test
@@ -90,7 +194,25 @@ class FormatReminderTest {
     @Test
     fun `goal reached`() {
         val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 74.9f))
-        assertEquals("You've reached your goal of 75.0 kg. Yesterday you were 74.9 kg.", body(entries))
+        assertEquals("You're holding 75.0 kg. Yesterday you were 74.9 kg.", body(entries))
+    }
+
+    /**
+     * PLAN/04: §9's card follows the plan's state, and a reached plan's state is a
+     * level being held. Drift back over it and the card says so, in the same words
+     * and at the same threshold the rest of the app uses.
+     */
+    @Test
+    fun `over the goal after reaching it`() {
+        val entries = listOf(
+            entry(start, 82.4f),
+            entry(today.minusDays(2), 74.9f),
+            entry(today.minusDays(1), 75.6f),
+        )
+        assertEquals(
+            "You're 0.6 kg over your goal of 75.0 kg. Yesterday you were 75.6 kg.",
+            body(entries),
+        )
     }
 
     @Test
@@ -102,7 +224,7 @@ class FormatReminderTest {
     fun `pounds`() {
         val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.2f))
         assertEquals(
-            "You're 0.9 lb ahead of plan. Yesterday you were 174.6 lb.",
+            "Today's target is 175.5 lb. Yesterday you were 174.6 lb.",
             Format.reminderBody(entries, plan, WeightUnit.LB, today),
         )
     }

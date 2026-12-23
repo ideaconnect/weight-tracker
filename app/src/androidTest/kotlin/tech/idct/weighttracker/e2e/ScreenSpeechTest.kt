@@ -1,0 +1,229 @@
+package tech.idct.weighttracker.e2e
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.onRoot
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The one rule, in one place, for both speech tests.
+ *
+ * A screen reader says what is written. These are the characters it spells out
+ * or swallows rather than reads: the true minus the app uses for a fall, the
+ * approximation sign, the separator dot, the tolerance's plus-or-minus, the
+ * multiplication sign in a zoom factor, the backspace glyph, and a spaced slash.
+ * A bare percentage is the odd one out — grammatical, and still a percentage of
+ * nothing.
+ */
+internal object Speech {
+    fun readsAsSymbols(text: String): Boolean =
+        text.any { it in "−≈·±×⌫" } ||
+            text.contains(" / ") ||
+            Regex("""^\d+%$""").matches(text)
+}
+
+/**
+ * What the app says when it is read out rather than looked at, and whether its
+ * controls can be hit.
+ *
+ * The widgets got this first (WidgetSpeechTest) and the app's own screens were
+ * written the same way: tight, with the figures placed rather than labelled. Read
+ * out, a history row was "09-08, 79.2, minus 0.2, Manual" — a date with no year,
+ * a weight with no unit, a delta as a symbol and a source word with nothing to
+ * attach to — and the backspace key on the log sheet's keypad was a control that
+ * announced nothing at all.
+ *
+ * This walks the merged semantics tree, which is the tree an accessibility
+ * service walks, over every screen the app has: the four the bottom bar reaches,
+ * the log sheet, the three Settings leads to, the plan editor, and onboarding,
+ * which is the one screen a first-time user cannot avoid.
+ */
+class ScreenSpeechTest : E2eTestBase() {
+
+    private data class Spoken(
+        val said: String,
+        val fromDescription: Boolean,
+        val clickable: Boolean,
+        val widthDp: Float,
+        val heightDp: Float,
+    )
+
+    private val density get() = app.resources.displayMetrics.density
+
+    /** Every node of the merged tree that has something to say or something to do. */
+    private fun spoken(): List<Spoken> {
+        val out = mutableListOf<Spoken>()
+        walk(compose.onRoot().fetchSemanticsNode(), out)
+        return out
+    }
+
+    private fun walk(node: SemanticsNode, out: MutableList<Spoken>) {
+        val description = node.config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString(", ")?.takeIf { it.isNotBlank() }
+        val text = node.config.getOrNull(SemanticsProperties.Text)
+            ?.joinToString(" ") { it.text }?.takeIf { it.isNotBlank() }
+        val clickable = node.config.getOrNull(SemanticsActions.OnClick) != null
+        val said = description ?: text
+        if (said != null || clickable) {
+            // The node's own laid-out size, not `boundsInRoot`, which is clipped to
+            // what is on screen. §12's 44 dp is a question about how big a control
+            // was built, and a scrolling list always has one row straddling its edge:
+            // History's did, at 395x0.4 dp, on a day when the seeded dates happened
+            // to put a row there. Measuring the clipped box makes the rule fail or
+            // pass on scroll offset — and it under-reports, so it could as easily
+            // have hidden a row that really was too small.
+            out += Spoken(
+                said = said ?: "",
+                fromDescription = description != null,
+                clickable = clickable,
+                widthDp = node.size.width / density,
+                heightDp = node.size.height / density,
+            )
+        }
+        node.children.forEach { walk(it, out) }
+    }
+
+    /**
+     * Every screen in the app, each left in a state a person really meets. The
+     * plan is seeded and the widgets unlocked, so the gallery and the editor have
+     * something to show; onboarding needs the opposite and gets its own pass.
+     */
+    private fun eachScreen(check: (String, List<Spoken>) -> Unit) {
+        resetApp(seed = true, unlock = true)
+        launchApp()
+        waitFor("Today's target")
+        check("Home", spoken())
+
+        listOf("History", "Plan", "Settings").forEach { tab ->
+            tapTab(tab)
+            compose.waitForIdle()
+            check(tab, spoken())
+        }
+
+        // The three screens Settings leads to, each returned from by the back key.
+        listOf(
+            "Daily reminder" to "the reminder screen",
+            "Account & backup" to "the account screen",
+            "Widgets unlocked" to "the widget gallery",
+        ).forEach { (row, screen) ->
+            tapTab("Settings")
+            tapInScroll(row)
+            compose.waitForIdle()
+            check(screen, spoken())
+            device.pressBack()
+            compose.waitForIdle()
+        }
+
+        // The plan editor, reached the way somebody changes a goal.
+        tapTab("Plan")
+        tap("Edit")
+        waitFor("Target weight")
+        check("the plan editor", spoken())
+        device.pressBack()
+        compose.waitForIdle()
+
+        // And the log sheet, over whichever screen it opens on.
+        tapTab("Home")
+        tapByDescription("Log weight")
+        waitFor("Log weight")
+        check("the log sheet", spoken())
+        compose.waitForIdle()
+    }
+
+    /** Onboarding is the one screen a first-time user cannot avoid. */
+    private fun onboarding(check: (String, List<Spoken>) -> Unit) {
+        resetApp(seed = false)
+        runBlocking { repo.updateSettings { it.copy(onboardingComplete = false) } }
+        launchApp()
+        compose.waitForIdle()
+        check("onboarding", spoken())
+    }
+
+    /**
+     * Nothing written as symbols is left to be read as symbols. The figures stay
+     * as they are — they are what a sighted reader is there for — so what this
+     * asks is that each one also carries the fact beside it in words.
+     */
+    @Test
+    fun noScreenIsLeftReadingOutItsPunctuation() {
+        val rule = { screen: String, nodes: List<Spoken> ->
+            nodes.forEach { node ->
+                if (!node.fromDescription && node.said.isNotBlank()) {
+                    assertTrue(
+                        "$screen: \"${node.said}\" would be read out as written, with no " +
+                            "description to say it in words",
+                        !Speech.readsAsSymbols(node.said),
+                    )
+                }
+            }
+        }
+        eachScreen(rule)
+        onboarding(rule)
+    }
+
+    /**
+     * And every control says what it is. A button that announces nothing is the
+     * one failure of this kind that stops somebody using the app rather than
+     * merely puzzling them — the keypad's backspace key was exactly that.
+     */
+    @Test
+    fun noControlIsLeftWithNothingToSay() {
+        val rule = { screen: String, nodes: List<Spoken> ->
+            val mute = nodes.filter { it.clickable && it.said.isBlank() && it.widthDp > 0f }
+            assertTrue("$screen: ${mute.size} control(s) announce nothing", mute.isEmpty())
+        }
+        eachScreen(rule)
+        onboarding(rule)
+    }
+
+    /**
+     * §12 asks for 44 dp touch targets, which is also WCAG 2.1's enhanced target
+     * size. A control smaller than that is hard to hit for anybody whose aim is
+     * not exact, and it is measured here rather than trusted to the components,
+     * because the ones that go wrong are the hand-built rows and chips.
+     */
+    @Test
+    fun everyControlIsBigEnoughToHit() {
+        val rule = { screen: String, nodes: List<Spoken> ->
+            val small = nodes.filter {
+                it.clickable && it.widthDp > 0f && it.heightDp > 0f &&
+                    (it.widthDp < TARGET_DP || it.heightDp < TARGET_DP)
+            }
+            assertTrue(
+                "$screen: " + small.joinToString("; ") {
+                    "\"${it.said.take(30)}\" is %.0f×%.0f dp".format(it.widthDp, it.heightDp)
+                },
+                small.isEmpty(),
+            )
+        }
+        eachScreen(rule)
+        onboarding(rule)
+    }
+
+    /**
+     * A history row is one sentence rather than four fragments, and it names the
+     * day, the weight with its unit, the change and where the reading came from.
+     */
+    @Test
+    fun aHistoryRowIsReadAsASentence() {
+        resetApp(seed = true, unlock = true)
+        launchApp()
+        tapTab("History")
+        compose.waitForIdle()
+        val rows = spoken().map { it.said }.filter { it.contains("entered by hand") }
+        assertTrue("no history row read as a sentence: ${spoken().map { it.said }}", rows.isNotEmpty())
+        val shaped = Regex("""^\d{4}-\d{2}-\d{2}, [\d.]+ kg, .+, (entered by hand|from Health Connect)$""")
+        rows.forEach { row ->
+            assertTrue("a history row is not a sentence: \"$row\"", shaped.matches(row))
+        }
+    }
+
+    private companion object {
+        /** WtDimens.touchTarget, and WCAG 2.1 success criterion 2.5.5. */
+        const val TARGET_DP = 44f
+    }
+}
