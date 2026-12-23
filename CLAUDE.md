@@ -39,7 +39,9 @@ than adjusting a screen.
 win, Health Connect fills gaps, deleted days keep a tombstone. What a sync may write is
 decided in `domain/SyncMerge.kt`, away from the database, and `SyncMergeTest` pins it: a
 synced day takes whatever is read for it now, so the earliest reading wins whenever it
-arrives. The merge and a manual save are transactions, or one typed during a sync is lost.
+arrives. The exception is a record already stored as the other unit rounds it: rewritten
+after a change of unit, it could take back a goal reached. The merge and a manual save are
+transactions, or one typed during a sync is lost.
 
 A phone without Health Connect is never asked about it: no step after the welcome, no
 line on Home, no rows in Settings. Android 13 and older have it only where somebody
@@ -51,8 +53,10 @@ does not ask for `READ_HEALTH_DATA_HISTORY`.
 A weight is stored in kilograms and rounded in the reader's unit (`Units.asShown`): what
 is kept is exactly the figure on screen. Rounded to 0.1 kg instead, more than half of the
 weights typed in pounds came back as another weight. Every stepper is `Units.stepped`,
-for the same reason, and `PlanMath.SAME_KG` lets a goal set in one unit be met at the
-same figure in the other. `UnitsTest` walks every weight the app accepts, in both units.
+for the same reason. `PlanMath.meets` lets a goal set in one unit be met at the same figure
+in the other: a weight that is a whole tenth of a kilogram is held against the goal as
+kilograms print it. A wider `SAME_KG` is not the way, because it would let somebody weighing
+in pounds arrive a step early. `UnitsTest` walks every weight the app accepts, both ways.
 
 Signs: a gain plan uses the same maths with the sign reversed (`direction`), and
 "ahead" always means the good side of the plan line.
@@ -302,8 +306,9 @@ wrong.
   of the room to carry its scales.
 - The header of the 4x2 gives way to its chart, and not the other way round. A launcher
   that reports the bare 250x110 left the plot 18 dp under two lines of figures, 10 dp at
-  1.3x text; it has 33 and 38 now. Under `MIN_CHART_DP` (60) the header is one line: the weight, the week, and the goal where `textWidthDp` says it
-  fits. A goal that does not fit is on the chart anyway and is spoken with the week.
+  1.3x text; it has 33 and 38 now. Under `MIN_CHART_DP` (60) the header is one line: the
+  weight, the week, and the goal where `textWidthDp` says it fits. One that does not fit is
+  written on the chart (`Axes.nameGoal`), unless the axis prints it, and is spoken with the week.
 - The margins of the home chart are the prototype's shares of the box until the figures
   need more. The gutter is as wide as its widest weight and the strip below holds two
   rows of dates, both measured in the reader's text size: fixed at 34/331, the gutter
@@ -433,9 +438,9 @@ wrong.
   "BoundBrokerSvc onUnbind com.google.android.gms.ads.service.START" a second
   before it. That signature never reproduced afterwards and so was never pinned on
   the SDK — but the banner now follows the activity and is destroyed with the
-  composition, and `MobileAds.initialize` runs on IO rather than in the middle of
-  `Application.onCreate`, which is Google's own guidance and the same cold-start
-  clock the widgets were moved off. `E2eTestBase.backgroundApp` asserts the app is
+  composition, and `MobileAds.initialize` runs on IO, called by the first banner and by
+  nothing else. From `Application.onCreate` it also ran for people who had paid, whose
+  privacy policy says that the SDK has nothing to send. `E2eTestBase.backgroundApp` asserts the app is
   not in the foreground after its pause, so every scenario that ever leaves the app
   is now a test of this.
 - The banner asks for 320x50, as §10 has it, and which picture comes back is Google's
@@ -461,7 +466,16 @@ wrong.
 - Android builds the screen again on a change of theme or font size. The view model and the
   back stack survive that and `remember` does not: a flag beside the stack that said "not
   started yet" sent the second step of the welcome back to the first. What somebody has
-  typed or stepped to is `rememberSaveable`. `welcome-survives` walks it.
+  typed or stepped to is `rememberSaveable`. `welcome-survives` walks it. On a sheet that
+  state sits under `key(viewModel.overlaySession)`: the overlay dies with the process and the
+  saved state does not, so the next edit sheet opened on another day's weight and saved it.
+  The back stack is also null for a moment after a rebuild, and that is not a destination.
+- Back is `leave(route)`, never a bare `popBackStack()`. A screen can be tapped while it
+  fades out, and the second pop took the one underneath as well. `back-twice` is the test.
+- Whatever waited for a server or for Health Connect looks again before it writes. "Delete
+  all data" during a token refresh signed the account back in on an empty phone, and during
+  an upload it let that phone replace the cloud copy. `delete-during-upload` holds the
+  stand-in server's answer back to walk it.
 - Deleting a day is not just removing a row: §4 writes a tombstone, so the day is
   held empty against the next sync until it is logged by hand again. It used to be
   one tap on a bin icon with a toast saying "Entry removed" — irreversible, with a
@@ -506,8 +520,12 @@ wrong.
   longer than half a year; otherwise the last 90 days, or 30 where 90 would cover more
   than those 12 kg as well. A widget cannot be panned, so that window is the only one
   it has. An undated goal has no day to be out of view on and is left off the scale by
-  weight instead. `ChartWindowTest` pins the rule in the figure it protects: whatever a
-  plan opens on, the band is at least a fifteenth of the plot's height.
+  weight instead. A dated goal is on the scale from its day onwards, not only while that day
+  is in view: the plan line runs on at the goal, and "further on" is wrong once it has gone
+  by. The trend is on the scale as far as it is drawn (`ChartFrame.trendAcross`), because
+  ahead of a loss plan it is the lowest line there is. `ChartWindowTest` pins the rule in
+  the figure it protects: whatever a plan opens on, the band is at least a fifteenth of the
+  plot's height.
   `e2e/chart_matrix.py` draws 26 plans, from a week to two years, as the app and both
   widgets would, on one sheet in under a minute. Look at it after any change to a chart.
 - Neither chart draws a reading dated after today, and `ChartFrame.readings` is the
@@ -619,7 +637,9 @@ wrong.
   and switched their backup off.
 - A backup conflict stands until somebody chooses: `backupConflict` is what Settings says
   "Backup paused" from, and "Decide later" only puts the question off until the next visit
-  to Account. The toast is for an automatic upload, once per foreign copy.
+  to Account. The toast is for an automatic upload, once per foreign copy. A copy carrying
+  the `uploadId` this phone sent last is its own, whatever its time says: the answer to an
+  upload can be lost after the row is written.
 - `BillingManager.connect` is called on every return to the app and whenever the paywall
   opens, because a connection that failed or dropped stays closed until somebody opens it.
   The library's `enableAutoServiceReconnection` is not the shortcut it looks like: with it
@@ -646,7 +666,9 @@ wrong.
   twice, and a second ring sat beside the first through the rest of
   `temporal-widgets`. In one run the copy kept the colour it was pinned with, and
   the pixel count read it as a widget that had not noticed the day.
-  `tapSystemButton` now skips anything drawn by this package.
+  `tapSystemButton` now skips anything drawn by this package. Whether it
+  arrived is `placed(kind)`, asked of `AppWidgetManager`: `dumpsys appwidget` names every
+  provider installed, so a search in it passed on an empty launcher.
 - The margin within `BEHIND_THRESHOLD_KG` of the line, on either side, is not a
   verdict. It prints as 0.0, and every sentence built around it — the reminder's
   "You're 0.0 kg behind plan.", the home card's "0.0 kg behind" in green — was the

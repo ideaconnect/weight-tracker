@@ -886,13 +886,15 @@ Five things asked for after living with the app on a phone.
   plan squeezed a week of readings into a smear and the band into two pixels. A chart
   now opens on the whole plan up to 12 kg, and on the last 90 or 30 days beyond that,
   with the goal named at its edge; "Plan" still shows everything. The widgets follow
-  the same rule from the same code.
+  the same rule from the same code, and the dotted trend no longer runs out under the axis
+  for somebody ahead of the plan.
 
 - **The chart keeps its room on a small widget and at large text.** The smallest 4x2
   had two lines of figures over a plot 18 dp tall. They share one line there now and
   the plot is 33 dp. In the app the weights beside the chart were cut off
   at the largest text setting, the target date was missing under it and the hint lost
-  its last word; the margins grow with the text now.
+  its last word; the margins grow with the text now, and so do the widget gallery's
+  previews, which lost their last line.
 
 - **The goal's label keeps off the lines.** It covered the last readings in the week
   before the goal. And on a plan to gain weight the projected finish is marked at the
@@ -907,7 +909,8 @@ Five things asked for after living with the app on a phone.
 
 - **Pounds are kept as they are typed.** Every weight was rounded to 0.1 kg, so more than
   half of those typed in pounds came back changed and the 0.1 steppers did nothing. The
-  figure on screen is the figure stored now, in either unit. The start dialog's buttons
+  figure on screen is the figure stored now, in either unit. A goal set in one unit is met
+  at the figure the other one shows for it. The start dialog's buttons
   say the step they take ("+1.0", not "+2.2"), paces are round figures in pounds, the
   chart names its band in the unit in use, and the keypad stops at the one decimal kept.
 
@@ -928,9 +931,12 @@ Five things asked for after living with the app on a phone.
   editor. Back on "Delete this day?" keeps the edit sheet. Background sync has a back arrow
   in Settings, where the only way out besides allowing it was to switch it off. Refusing
   Health Connect in the welcome stays on that step instead of asking about background sync.
+  A back arrow tapped twice leaves one screen and not two.
 
 - **A change of theme or font size loses nothing.** It used to send the welcome back to its
-  first step and empty the keypad and the plan editor.
+  first step, empty the keypad and the plan editor, and close a sheet open on any screen
+  but Home. And a sheet left open when Android ended the app no longer hands its weight to
+  the next day edited.
 
 - **A goal met before the plan began no longer finishes it.** Anybody who had
   ever weighed the target — last winter, before putting it back on — was shown
@@ -958,7 +964,20 @@ Five things asked for after living with the app on a phone.
   button was disabled until the app was started again; it says "Try again" now, and the
   app asks again by itself on every return. Once paid for, the paywall closes. A busy
   account server no longer signs anybody out. And a backup that stopped because another
-  device holds a newer copy says so on the Settings row, not only on the Account screen.
+  device holds a newer copy says so on the Settings row, not only on the Account screen;
+  one whose answer got lost on the way is no longer taken for another device's.
+
+- **Deleting everything stays deleted.** A server or Health Connect still answering at that
+  moment could sign the account back in, or let the emptied phone replace the backup.
+
+- **"Review permissions" opens Health Connect.** It asked for the permissions already
+  granted, which shows nothing. With the connection off, the Background sync row says so.
+
+- **The ad SDK starts with the first banner.** It started with the app, for everybody,
+  including those who had paid for it to be gone.
+
+- **A payment that takes its time is not an unlock yet.** Paying by cash at a shop could
+  unlock the widgets before Google Play had the money. The paywall says it is under way.
 
 ### Known gaps
 
