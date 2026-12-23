@@ -335,9 +335,13 @@ private fun StoppedState(data: WidgetData, palette: WidgetPalette, design: Locke
         data, palette, design,
         notes = listOf("${Format.STOPPED}. Tap for a new one", Format.STOPPED),
         noteColor = palette.behindColor,
-        details = listOfNotNull(
-            suggested?.let { "Suggested: " + Format.suggestedGoal(it, data.unit) },
-        ),
+        details = { note ->
+            listOfNotNull(
+                // What to do about it, on the tiles too narrow to say both at once.
+                "Tap for a new one".takeIf { note == Format.STOPPED },
+                suggested?.let { "Suggested: " + Format.suggestedGoal(it, data.unit) },
+            )
+        },
     )
 }
 
@@ -353,8 +357,8 @@ private fun BriefState(
     /** The same line at falling lengths; the longest that fits is the one drawn. */
     notes: List<String>,
     noteColor: Int = palette.muted,
-    /** Further lines, each drawn only where the cell has the height and the width. */
-    details: List<String> = emptyList(),
+    /** Lines to follow the one drawn, each only where the cell has the room. */
+    details: (note: String) -> List<String> = { emptyList() },
 ) {
     val context = LocalContext.current
     val c = cell(locked.designWidthDp, locked.designHeightDp, locked.maxScale)
@@ -403,7 +407,7 @@ private fun BriefState(
     // What the two lines leave, spent on whole extra lines or not at all.
     val noteH = c.lineH(noteSp, 1.35f)
     val spare = c.height - c.lineH(weightSp, 1.35f) - gap - noteH
-    val shownDetails = details
+    val shownDetails = details(note)
         .filter { WidgetPainter.textWidthDp(context, it, noteSp) <= available }
         .take(if (twoLines) (spare / (noteH + gap)).toInt().coerceAtLeast(0) else 0)
 
