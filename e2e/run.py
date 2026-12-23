@@ -127,6 +127,9 @@ SCENARIOS = [
     ("chart-frames-the-plan", "ChartTest#theChartFramesThePlanAndMarksToday",
      "The chart opens on the whole plan, its first day to its target date, with today marked "
      "in the status colour between them — read back from the chart's own axis."),
+    ("chart-far-goal", "ChartTest#aFarGoalOpensOnTheDaysThatCanBeRead",
+     "Thirty kilograms from the goal the chart opens on the last 90 days, where the band and the "
+     "readings can be seen, and names the goal at its edge. The Plan chip still shows it all."),
     ("chart-gestures", "ChartTest#rangesZoomAndPan",
      "The four ranges, a pinch that zooms about the fingers, a two-finger pan, and a scrub — each read back from the chart's own axis."),
     ("on-track", "TrackingTest#onTrack",

@@ -279,13 +279,16 @@ python3 e2e/run.py --skip-build      # reuse the installed APKs
 python3 e2e/run.py backup restore    # a subset
 python3 e2e/text_scale.py            # every screen at 1.0x, 1.3x, 1.5x and 2.0x
 python3 e2e/widget_sizing.py         # every widget at every cell and density
+python3 e2e/chart_matrix.py          # 26 plans, near and far, on one sheet
 python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
 ```
 
 `text_scale.py` and `widget_sizing.py` answer the two questions a single run
 cannot: what the reader's text setting does to a layout, and what a launcher's
 grid does to a widget. Both put the device back the way they found it, and both
-write an index page beside the report.
+write an index page beside the report. `chart_matrix.py` answers a third: whether
+the chart can be read for every plan somebody might have, a week or two years long,
+2 kg or 60 kg from the goal. It draws them without touching the app's data.
 
 Needs a running emulator — with more than one up, all three runners share the work
 out between them, and a physical phone is only used when `ANDROID_SERIAL` names it —

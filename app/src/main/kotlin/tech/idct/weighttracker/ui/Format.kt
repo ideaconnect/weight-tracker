@@ -108,6 +108,15 @@ object Format {
     }
 
     /**
+     * The goal, named at the edge of a chart that does not reach it: "80.0 goal →". A
+     * dated goal is further along; an undated one is further down, or up to gain.
+     */
+    fun goalPointer(stats: PlanStats, unit: WeightUnit): String {
+        val arrow = if (stats.dated) "→" else if (stats.direction > 0f) "↓" else "↑"
+        return "${Units.format(stats.targetKg, unit)} goal $arrow"
+    }
+
+    /**
      * What a chart says to a reader who cannot see it: the stretch it draws,
      * where today falls inside it, and the verdict its colour carries. The last
      * of those was missing — a screen reader was told which part of the plan was
@@ -123,6 +132,8 @@ object Format {
         from: LocalDate,
         to: LocalDate,
         today: LocalDate?,
+        /** False where the goal is out of view, and the chart only points at it. */
+        goalInFrame: Boolean = true,
     ): String = buildString {
         append("Weight chart, ")
         append(from.format(isoDate))
@@ -132,6 +143,7 @@ object Format {
             append(", today ")
             append(today.format(isoDate))
         }
+        if (!goalInFrame) append(", goal of ${Units.formatWithUnit(stats.targetKg, unit)} further on")
         append(", ")
         append(planVerdict(stats, unit))
     }

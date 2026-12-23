@@ -57,9 +57,12 @@ object ChartScale {
         val step = WEIGHT_STEPS.firstOrNull { s ->
             countFrom(floorTo(lo, s), hi, s) in 2..GRID_LIMIT
         } ?: return Axis(lo, emptyList())
-        // The bottom is its own lowest label, so it carries the one decimal every
-        // weight in the app is printed to; never upwards, or the goal would fall off.
-        val bottom = roundTo(floorTo(lo, 0.1f), 0.1f)
+        // The bottom is its own lowest label. A weight that is one decimal in the display
+        // unit is snapped to it, so that a whole kilogram is recognised as one; a goal set
+        // in kilograms and read in pounds is not, and stays exactly where it is: floored
+        // to a tenth, the axis said 176.3 under a goal of 176.4.
+        val tenth = roundTo(lo, 0.1f)
+        val bottom = if (abs(tenth - lo) < 1e-3f) tenth else lo
         val count = countFrom(floorTo(bottom, step), hi, step)
         for (stride in 1..count) {
             val ticks = ladder(bottom, hi, step, step * stride)
