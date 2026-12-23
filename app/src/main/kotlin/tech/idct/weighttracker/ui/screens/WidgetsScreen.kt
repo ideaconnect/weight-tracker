@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -29,11 +30,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.WtBadge
 import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
+import tech.idct.weighttracker.ui.theme.AccentState
+import tech.idct.weighttracker.ui.theme.LocalAccent
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 import tech.idct.weighttracker.widget.WidgetKind
@@ -52,7 +56,10 @@ fun WidgetsScreen(
 ) {
     val colors = WtTheme.colors
     val unit = state.settings.unit
-    val stats = state.stats
+    // A stopped plan is not a picture of a widget, only of a plan nobody is following:
+    // the previews show the one suggested in its place.
+    val suggested = state.stats?.suggestion?.plan
+    val stats = suggested?.let { PlanMath.stats(it, state.entries, state.today) } ?: state.stats
     val locked = !state.unlocked
 
     Column(
@@ -121,7 +128,11 @@ fun WidgetsScreen(
                 )
                 Text(
                     "Two ways to add one: long-press your home screen and pick Weight Tracker " +
-                        "from the widget list, or tap a widget here and place it from the app.",
+                        "from the widget list, or tap a widget here and place it from the app." +
+                        if (suggested == null) "" else {
+                            " Your plan has stopped, and the widgets say so until you start " +
+                                "another. These show the suggested one."
+                        },
                     style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
                     color = colors.muted,
                 )
@@ -142,23 +153,26 @@ fun WidgetsScreen(
             return@Column
         }
 
-        WidgetSection(WidgetKind.RING, locked, onTapWidget) {
-            RingWidgetPreview(stats, unit, Modifier)
-        }
-        WidgetSection(WidgetKind.BAR, locked, onTapWidget) {
-            BarWidgetPreview(stats, unit)
-        }
-        WidgetSection(WidgetKind.CHART, locked, onTapWidget) {
-            ChartWidgetPreview(state.entries, stats, unit)
-        }
-        WidgetSection(WidgetKind.BIG, locked, onTapWidget) {
-            BigWidgetPreview(state.entries, stats, unit)
-        }
-        WidgetSection(WidgetKind.GLANCE, locked, onTapWidget) {
-            GlanceWidgetPreview(stats, unit)
-        }
-        WidgetSection(WidgetKind.GLANCE_COMPACT, locked, onTapWidget) {
-            GlanceCompactWidgetPreview(stats, unit)
+        // In the previewed plan's colour, which is not the stopped plan's amber.
+        CompositionLocalProvider(LocalAccent provides AccentState(stats.behind)) {
+            WidgetSection(WidgetKind.RING, locked, onTapWidget) {
+                RingWidgetPreview(stats, unit, Modifier)
+            }
+            WidgetSection(WidgetKind.BAR, locked, onTapWidget) {
+                BarWidgetPreview(stats, unit)
+            }
+            WidgetSection(WidgetKind.CHART, locked, onTapWidget) {
+                ChartWidgetPreview(state.entries, stats, unit)
+            }
+            WidgetSection(WidgetKind.BIG, locked, onTapWidget) {
+                BigWidgetPreview(state.entries, stats, unit)
+            }
+            WidgetSection(WidgetKind.GLANCE, locked, onTapWidget) {
+                GlanceWidgetPreview(stats, unit)
+            }
+            WidgetSection(WidgetKind.GLANCE_COMPACT, locked, onTapWidget) {
+                GlanceCompactWidgetPreview(stats, unit)
+            }
         }
 
         if (locked) {

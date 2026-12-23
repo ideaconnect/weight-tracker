@@ -15,7 +15,7 @@ private val LocalWtColors: ProvidableCompositionLocal<WtColors> =
     staticCompositionLocalOf { DarkWtColors }
 
 /** Accent for progress-carrying elements: green on or ahead of plan, amber behind. */
-private val LocalAccent: ProvidableCompositionLocal<AccentState> =
+internal val LocalAccent: ProvidableCompositionLocal<AccentState> =
     staticCompositionLocalOf { AccentState(behind = false) }
 
 data class AccentState(val behind: Boolean)

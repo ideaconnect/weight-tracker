@@ -173,12 +173,15 @@ class TrackingTest : E2eTestBase() {
 
         val target = runBlocking { repo.plan()!!.targetKg }
         assertEquals(75.0f, target, 0.001f)
+        val suggested = runBlocking { PlanMath.suggest(stats()).plan }
 
         // By tag: the card behind the takeover offers the same words, and the
         // first match in the tree is that one.
         compose.onNodeWithTag("missed-new-plan").performClick()
         waitFor("A new plan")
-        // The original goal is carried over, and the start begins again from today.
+        // The original goal is carried over, and the start begins again from today, at a
+        // pace worked out from what is left: weeks for 0.7 kg, not two months.
+        waitFor(suggested.targetDate!!.format(Format.isoDate), substring = true)
         screenshot("new-plan-for-the-same-goal")
         tapInScroll("Start this plan")
 
@@ -187,6 +190,7 @@ class TrackingTest : E2eTestBase() {
             val plan = repo.plan()!!
             assertEquals("the same goal", 75.0f, plan.targetKg, 0.001f)
             assertEquals("a schedule that starts today", LocalDate.now(), plan.startDate)
+            assertEquals("to the date suggested", suggested.targetDate, plan.targetDate)
             assertEquals(
                 "from today's weight, not the old plan's",
                 repo.entry(LocalDate.now())!!.kg,
@@ -249,6 +253,12 @@ class TrackingTest : E2eTestBase() {
         device.pressBack()
         compose.waitForIdle()
 
+        // The gallery previews the plan that would run, not the one nobody follows.
+        tapTab("Settings")
+        tapInScroll("Widgets", substring = true)
+        waitFor("These show the suggested one.", substring = true)
+        screenshot("stopped-gallery")
+
         tapTab("Home")
         tapInScroll("Start this plan")
         waitUntilGone("Suggested plan")
@@ -276,6 +286,47 @@ class TrackingTest : E2eTestBase() {
     }
 
     private suspend fun stats() = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
+
+    /**
+     * An edit keeps the plan's first day, and a much lower goal is one the last weeks
+     * were never on course for: saved as an edit, the plan would stop on the spot. The
+     * editor says so and starts it today instead. And a second weigh-in on that first
+     * day moves the start only to where the plan could have started.
+     */
+    @Test
+    fun aGoalTooFarForAnEditStartsAgainFromToday() {
+        resetApp(seed = true)
+        launchApp()
+        waitFor("79.2", substring = true)
+        val today = LocalDate.now()
+
+        tapTab("Plan")
+        tap("Edit")
+        waitFor("Your goal")
+        // Twenty taps of the 0.5 stepper: 75.0 becomes 65.0.
+        repeat(20) { tap("−") }
+        waitFor("this plan would already be over, so it starts again from today.", substring = true)
+        screenshot("plan-edit-starts-again")
+        tapInScroll("Start this plan")
+        waitFor("Lost so far")
+        runBlocking {
+            val plan = repo.plan()!!
+            assertEquals(today, plan.startDate)
+            assertEquals(79.2f, plan.startKg, 0.001f)
+            assertEquals(65.0f, plan.targetKg, 0.001f)
+        }
+
+        // A second reading the same morning is the better baseline, and moves it.
+        tapByDescription("Log weight")
+        logWeightViaKeypad("79.0")
+        pollUntil { runBlocking { repo.plan()!!.startKg == 79.0f } }
+        // One already past the goal is not a baseline: the goal has been met.
+        tapByDescription("Log weight")
+        logWeightViaKeypad("64.8")
+        waitFor("You did it", substring = true)
+        runBlocking { assertEquals("still a plan to lose", 79.0f, repo.plan()!!.startKg, 0.001f) }
+        screenshot("plan-edit-reached-on-day-one")
+    }
 
     /**
      * §3 pins startDate and startKg when the plan is created, so *editing* a plan
@@ -345,9 +396,10 @@ class TrackingTest : E2eTestBase() {
         waitFor("The soonest date that would work is", substring = true)
         screenshot("plan-draft-out-of-reach")
 
-        // Refused: the button is there and does nothing, and the plan is untouched.
+        // So far below the plan's own line that it would start again from today, which
+        // is what the button says. Refused: the button is there and does nothing, and the plan is untouched.
         val before = runBlocking { repo.plan()!! }
-        tapInScroll("Save plan")
+        tapInScroll("Start this plan")
         waitFor("Most likely impossible", substring = true)
         runBlocking {
             assertEquals("the plan was not changed", before.targetKg, repo.plan()!!.targetKg, 0.001f)
@@ -356,7 +408,7 @@ class TrackingTest : E2eTestBase() {
         // Back inside the threshold, and it saves.
         repeat(36) { tap("+") }
         assertNotVisible("Most likely impossible")
-        tapInScroll("Save plan")
+        tapInScroll("Start this plan")
         waitFor("Lost so far")
         runBlocking {
             assertTrue("the steep plan saved", repo.plan()!!.targetKg < before.targetKg)

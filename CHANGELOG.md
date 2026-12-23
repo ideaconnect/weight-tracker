@@ -892,6 +892,13 @@ Five things asked for after living with the app on a phone.
   before the goal. And on a plan to gain weight the projected finish is marked at the
   goal, where the dotted line ends, instead of down on the axis.
 
+- **Figures no longer contradict the plan.** A plan that is over projects no finish. An
+  edit that would end a plan on the spot starts a new one today instead, and says so. A
+  second weigh-in on the first morning cannot turn a plan to lose into a plan to gain.
+  The weight at the top of Home is never one dated in the future, a week without change
+  reads "0.0" rather than "−0.0", and "Most likely impossible" is amber on every widget.
+  A new plan after a missed one opens on a date worked out from what is left.
+
 - **A goal met before the plan began no longer finishes it.** Anybody who had
   ever weighed the target — last winter, before putting it back on — was shown
   the trophy and a full bar on the first morning of the new plan. Only readings

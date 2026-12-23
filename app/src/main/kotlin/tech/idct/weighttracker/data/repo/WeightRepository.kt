@@ -13,6 +13,7 @@ import tech.idct.weighttracker.data.db.TombstoneRow
 import tech.idct.weighttracker.domain.AppSettings
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
+import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import java.time.LocalDate
@@ -59,6 +60,9 @@ class WeightRepository(private val db: AppDatabase) {
      * plan line follows it. From the next day on the start is frozen, and the schedule
      * is measured against it. A Health Connect record for that day counts the same
      * way, as long as it is the record that ends up stored (see the merge rules).
+     *
+     * The start stays put where the plan could not have been started from that weight:
+     * see [PlanMath.startedFrom].
      */
     private suspend fun repinPlanStartIfToday(date: LocalDate, kg: Float) {
         val today = LocalDate.now()
@@ -66,7 +70,7 @@ class WeightRepository(private val db: AppDatabase) {
         val plan = db.plans().get() ?: return
         if (plan.startDate != today.toEpochDay()) return
         if (plan.startKg == kg) return
-        db.plans().put(plan.copy(startKg = kg))
+        PlanMath.startedFrom(plan.toDomain(), kg)?.let { db.plans().put(it.toRow()) }
     }
 
     /**

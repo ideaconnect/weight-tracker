@@ -75,7 +75,6 @@ fun PlanEditScreen(
         mode: PlanMode,
         targetDate: LocalDate?,
         ratePerWeek: Float?,
-        startKg: Float,
     ) -> Unit,
     /**
      * A plan that does not exist yet. The starting weight is not settled here: §3
@@ -96,18 +95,16 @@ fun PlanEditScreen(
     // What is being edited, if anything: a restart keeps the goal in view but not
     // the pinned origin, because a new plan starts today by definition.
     val plan = state.plan.takeIf { !restart }
-    // A stopped plan is replaced by the one suggested for it, so "Change it" opens on
-    // the figures the reader was just looking at rather than on the ones that failed.
-    val goalBasis = state.stats?.suggestion?.plan.takeIf { restart } ?: state.plan
+    // A plan that stopped or ran out of time is replaced by the one suggested for it, not
+    // by the figures that failed: on a stopped one they are the figures "Change it" was
+    // tapped under, and on a missed one the old date is past and the first of the usual
+    // dates can be two months away for the half kilo that is left.
+    val goalBasis = state.stats?.takeIf { restart && (it.stopped || it.missed) }
+        ?.let { PlanMath.suggest(it).plan } ?: state.plan
     val today = state.today
-    // Provisional for a new plan — it drives the paces previewed here, and the start
-    // dialog confirms the real one against today before anything is saved.
-    val startKg = plan?.startKg ?: state.currentKg ?: DEFAULT_START_KG
-    val currentKg = state.currentKg ?: startKg
-    /** Where the plan line begins: pinned for an existing plan, today for a new one. */
-    val planStart = plan?.startDate ?: today
+    val currentKg = state.currentKg ?: plan?.startKg ?: DEFAULT_START_KG
 
-    var targetKg by remember { mutableFloatStateOf(goalBasis?.targetKg ?: (startKg - 5f)) }
+    var targetKg by remember { mutableFloatStateOf(goalBasis?.targetKg ?: (currentKg - 5f)) }
     var mode by remember { mutableStateOf(goalBasis?.mode ?: PlanMode.BY_DATE) }
     // Never adopt a stored date that has already gone by. §13 routes users here
     // precisely because the target date has passed, and offering it back as the
@@ -123,6 +120,15 @@ fun PlanEditScreen(
     val dateOptions = remember(today, targetDate) {
         (defaultDateOptions(today) + targetDate).distinct().sorted()
     }
+    // The plan as this edit would leave it, unless that plan would be over already: then
+    // the same figures start a new one from today. See PlanMath.overOnceSaved.
+    val edited = plan?.edited(targetKg, mode, targetDate, ratePerWeek)
+        ?.takeIf { !PlanMath.overOnceSaved(it, state.entries, today) }
+    // Where the plan line begins: pinned for an existing plan, today for a new one, whose
+    // weight is provisional here and confirmed by the start dialog before it is saved.
+    val startKg = edited?.startKg ?: currentKg
+    val planStart = edited?.startDate ?: today
+
     // What this draft would be if it were saved, read exactly as a saved plan is
     // read: PlanMath builds it and PlanMath grades it, so the figure quoted here is
     // the figure Home prints tomorrow morning.
@@ -211,9 +217,12 @@ fun PlanEditScreen(
                             Format.spokenDraftEnergy(draft)?.let { contentDescription = it }
                         }
                     },
-                text = error ?: if (plan != null) {
+                text = error ?: if (edited != null) {
                     "Starting from ${Units.formatWithUnit(startKg, unit)} on " +
-                        "${plan.startDate.format(Format.isoDate)}."
+                        "${planStart.format(Format.isoDate)}."
+                } else if (plan != null) {
+                    "Counted from ${plan.startDate.format(Format.isoDate)} this plan would " +
+                        "already be over, so it starts again from today."
                 } else {
                     // §3 pins the start to today's weight, and the next screen is
                     // where that weight is settled — so this does not promise one.
@@ -411,16 +420,16 @@ fun PlanEditScreen(
         }
         Spacer(Modifier.height(4.dp))
         PrimaryButton(
-            label = if (plan == null) "Start this plan" else "Save plan",
-            icon = if (plan == null) WtIcons.Flag else WtIcons.Check,
+            label = if (edited == null) "Start this plan" else "Save plan",
+            icon = if (edited == null) WtIcons.Flag else WtIcons.Check,
             enabled = error == null,
             onClick = {
                 val target = Units.roundKg(targetKg)
                 val date = if (mode == PlanMode.BY_DATE) targetDate else null
                 val rate = if (mode == PlanMode.AT_PACE) ratePerWeek else null
                 // Editing keeps the pinned origin (§3); starting has to establish it.
-                if (plan == null) onStart(PlanDraft(target, mode, date, rate))
-                else onSave(target, mode, date, rate, Units.roundKg(startKg))
+                if (edited == null) onStart(PlanDraft(target, mode, date, rate))
+                else onSave(target, mode, date, rate)
             },
         )
     }

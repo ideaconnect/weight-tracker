@@ -162,7 +162,7 @@ object Format {
         val delta = -change * stats.direction
         val size = Units.formatWithUnit(abs(delta), unit)
         return when {
-            abs(delta) < 0.05f -> "no change over seven days"
+            weekChange(stats, unit).none { it in '1'..'9' } -> "no change over seven days"
             delta < 0f -> "$size down over seven days"
             else -> "$size up over seven days"
         }

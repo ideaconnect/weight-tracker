@@ -408,13 +408,17 @@ fun GlanceWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier =
                     style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
                     color = colors.onSurface,
                 )
-                Text(
-                    Format.kcalCompact(stats)
-                        ?.let { "${Units.formatWithUnit(stats.leftKg, unit)} left · $it" }
-                        ?: "${Units.formatWithUnit(stats.leftKg, unit)} left",
-                    style = TextStyle(fontSize = 11.5.sp),
-                    color = colors.muted,
-                )
+                val kcal = Format.kcalCompact(stats)
+                Row {
+                    Text(
+                        "${Units.formatWithUnit(stats.leftKg, unit)} left" + if (kcal != null) " · " else "",
+                        style = TextStyle(fontSize = 11.5.sp),
+                        color = colors.muted,
+                    )
+                    kcal?.let {
+                        Text(it, style = TextStyle(fontSize = 11.5.sp), color = kcalColour(stats))
+                    }
+                }
             }
             Spacer(Modifier.weight(1f))
             Text(

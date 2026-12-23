@@ -445,8 +445,8 @@ fun WeightTrackerApp(
                                 state = state,
                                 restart = backStack.arguments?.getBoolean("restart") == true,
                                 onBack = { navController.popBackStack() },
-                                onSave = { target, mode, date, rate, start ->
-                                    viewModel.savePlan(target, mode, date, rate, start)
+                                onSave = { target, mode, date, rate ->
+                                    viewModel.savePlan(target, mode, date, rate)
                                     navController.navigateSingle(Routes.PLAN)
                                 },
                                 onStart = startDraft,
