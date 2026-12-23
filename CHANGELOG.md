@@ -881,6 +881,18 @@ Five things asked for after living with the app on a phone.
   the trophy and a full bar on the first morning of the new plan. Only readings
   since the plan's start count now.
 
+- **The pace no longer hangs on two mornings.** It was the slope from the first
+  reading to the last, so an ordinary half kilo of water on either one moved the
+  projected finish by weeks. It is a line fitted through the last six weeks now.
+  Simulated on the section 5 plan with half a kilo of daily noise, the finish on
+  day 57 moves 4 days from one morning to the next instead of 27, and a stall
+  shows while it is happening. The first week of a plan projects nothing: the date
+  it gave was water.
+
+- **"Last 7 days" compares two weeks, not two mornings.** This week's average
+  against the week before. Somebody losing steadily at the section 5 pace was told
+  the week had gone the wrong way on 29 mornings in a hundred; now on 7.
+
 ### Known gaps
 
 

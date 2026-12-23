@@ -53,6 +53,16 @@ weight it could be undone: logging 75.4 the morning after touching 75.0 took the
 plan back to "behind plan", and past the target date all the way to `missed`,
 turning "You did it" into "Time is up" over 400 grams.
 
+Two numbers are measured over many readings because one reading is mostly noise: a
+body moves about half a kilo from one morning to the next. The pace
+(`PlanMath.trend`) is a line fitted through the last six weeks since `startDate`,
+not first reading to last, and the projection starts from where that line stands;
+it waits for a week of readings, or a quarter of a plan shorter than four weeks.
+"Last 7 days" (`PlanMath.weekChange`) is this week's average against the week
+before. §5's two-reading example still lands on 2026-11-10; the seeded fixture,
+which is the same plan with noise in it, lands on 2026-11-07. The status — ahead,
+behind, needed per day — is still judged on the last reading alone, as §5 has it.
+
 What follows a reached plan is not nothing. It becomes a plan to *hold*, and the
 number that matters changes with it: `overGoalKg` — positive over the goal, negative
 under it — replaces `aheadKg`, which measured a journey that is over. §6's amber
