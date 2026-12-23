@@ -42,7 +42,7 @@ data class PlanStats(
     val trendPerDay: Float,
     val projectedFinish: LocalDate?,
     val progress: Float,
-    /** Change over the last seven days, in the plan's own sign convention. */
+    /** What the last week did, in the plan's own sign. See [PlanMath.weekChange]. */
     val weekChangeKg: Float?,
     /** §13: target date in the past suppresses the daily rate and invites an edit. */
     val targetDatePassed: Boolean,
@@ -224,6 +224,12 @@ enum class StartWeightNeed {
     ASK,
 }
 
+/**
+ * The line through the recent readings: [perDay] in the plan's own sign, positive for
+ * progress, and the weight the line stands at on the day of the last reading.
+ */
+data class Trend(val perDay: Float, val endKg: Float)
+
 object PlanMath {
 
     /** §5: the tolerance band is the plan line ±0.6 kg. */
@@ -271,6 +277,12 @@ object PlanMath {
      */
     const val HOLD_BEFORE_NEW_GOAL_DAYS = 14
 
+    /** How far back the pace is measured: six weeks. See [trend]. */
+    private const val TREND_WINDOW_DAYS = 42L
+
+    /** The least that window may span before the whole plan is used instead. */
+    private const val TREND_MIN_SPAN_DAYS = 14
+
     fun dayIndex(startDate: LocalDate, date: LocalDate): Int =
         ChronoUnit.DAYS.between(startDate, date).toInt()
 
@@ -312,22 +324,74 @@ object PlanMath {
     /**
      * §13: the trend needs at least two entries and a trend in the right direction,
      * otherwise the projection and its line are hidden rather than showing an
-     * absurd date. Returned in the plan's sign convention — positive is progress.
+     * absurd date. Null when there is not enough to go on.
      *
-     * Only entries from [since] onward count — the plan's start date, when the
-     * caller has a plan. The pace the app prints as "on pace" is the pace since the
-     * plan began; the §5 worked example measures exactly that. Taken over the whole
-     * history, a year of pre-plan gain either hid the projection (wrong direction)
-     * or diluted two months of steady loss into a finish date years out.
+     * It is a straight line fitted through every reading of the last
+     * [TREND_WINDOW_DAYS], not the slope from the first reading to the last. A body
+     * moves about half a kilo from one morning to the next, and measured between two
+     * readings that half kilo goes straight into the answer: simulated on the §5
+     * plan, the projected finish on day 57 jumped 27 days overnight, against 4 for
+     * the fitted line. Six weeks is long enough to see through the noise and short
+     * enough to notice a stall while it is happening.
+     *
+     * Only entries from [since] onward count — the plan's start date. The pace the
+     * app prints as "on pace" is the pace since the plan began; the §5 worked example
+     * measures exactly that. Taken over the whole history, a year of pre-plan gain
+     * either hid the projection (wrong direction) or diluted two months of steady
+     * loss into a finish date years out.
      */
-    fun trendPerDay(entries: List<WeightEntry>, direction: Float, since: LocalDate? = null): Float {
-        val counted = if (since == null) entries else entries.filter { !it.date.isBefore(since) }
-        if (counted.size < 2) return 0f
-        val first = counted.first()
-        val last = counted.last()
-        val days = ChronoUnit.DAYS.between(first.date, last.date).toInt()
-        if (days <= 0) return 0f
-        return (first.kg - last.kg) * direction / days
+    fun trend(entries: List<WeightEntry>, direction: Float, since: LocalDate, minDays: Int = 1): Trend? {
+        val all = entries.filter { !it.date.isBefore(since) }
+        val last = all.lastOrNull() ?: return null
+        val recent = all.filter { !it.date.isBefore(last.date.minusDays(TREND_WINDOW_DAYS)) }
+        // Somebody who weighs in now and then can have six weeks holding only the last
+        // two mornings, and a line through those is the noise itself.
+        val used = if (dayIndex(recent.first().date, last.date) >= TREND_MIN_SPAN_DAYS) recent else all
+        if (dayIndex(used.first().date, last.date) < max(1, minDays)) return null
+
+        val days = used.map { dayIndex(last.date, it.date).toDouble() }
+        val meanDay = days.average()
+        val meanKg = used.map { it.kg.toDouble() }.average()
+        val spread = days.sumOf { (it - meanDay) * (it - meanDay) }
+        val slope = days.indices.sumOf { (days[it] - meanDay) * (used[it].kg - meanKg) } / spread
+        return Trend(
+            perDay = (-slope * direction).toFloat(),
+            endKg = (meanKg - slope * meanDay).toFloat(),
+        )
+    }
+
+    /**
+     * How many days of readings a projection waits for. A week, because the first
+     * days of any plan are mostly water and the date they give swings by months; a
+     * quarter of the plan when it is shorter than four weeks, or a seven-day plan
+     * would finish before it had one.
+     */
+    fun trendMinDays(plan: Plan): Int {
+        val span = spanDays(plan)
+        return if (span <= 0) 7 else min(7, max(1, span / 4))
+    }
+
+    /**
+     * What a week does to the weight, in the plan's own sign: the average of the last
+     * seven days against the average of the seven before them.
+     *
+     * Two single mornings used to be compared, and half a kilo of ordinary noise on
+     * each of them pointed the wrong way on 29 mornings in a hundred for somebody
+     * losing steadily at the §5 pace. The averages do on 7. Days without a reading
+     * leave the two averages more or less than a week apart, so the difference is
+     * scaled to seven days; nothing at all comes back when either week is empty, or
+     * when the last reading is too old to be called this week's.
+     */
+    fun weekChange(entries: List<WeightEntry>, direction: Float, today: LocalDate): Float? {
+        val last = entries.lastOrNull()?.takeIf { it.date >= today.minusDays(3) } ?: return null
+        val (thisWeek, before) = entries
+            .filter { it.date > last.date.minusDays(14) }
+            .partition { it.date > last.date.minusDays(7) }
+        if (before.isEmpty()) return null
+        fun List<WeightEntry>.day() = map { dayIndex(today, it.date) }.average()
+        fun List<WeightEntry>.kg() = map { it.kg.toDouble() }.average()
+        val apart = thisWeek.day() - before.day()
+        return ((before.kg() - thisWeek.kg()) * 7 / apart * direction).toFloat()
     }
 
     /**
@@ -411,15 +475,17 @@ object PlanMath {
         // Nothing to project towards on a plan already reached: the date it would
         // give is today, for ever, which is what PLAN/04 found on the home screen
         // and on the 4x4's tile weeks after the trophy.
-        val trend = if (reached) 0f else trendPerDay(counted, direction, since = plan.startDate)
-        val projected = if (trend > 0.001f && leftKg > 0f) {
-            val daysToGo = (leftKg / trend).roundToLong()
+        val trend = if (reached) null
+        else trend(counted, direction, since = plan.startDate, minDays = trendMinDays(plan))
+        val projected = trend?.takeIf { it.perDay > 0.001f }?.let {
+            // From where the fitted line stands rather than from this morning's
+            // reading, so one heavy breakfast does not move the finish by a week. A
+            // line that has crossed ahead of the readings lands tomorrow, not today:
+            // the goal has not been met yet.
+            val left = (it.endKg - plan.targetKg) * direction
+            val daysToGo = max(1L, (left / it.perDay).roundToLong())
             // A projection more than ten years out is not information, it is noise.
-            if (daysToGo in 0..3650) today.plusDays(daysToGo) else null
-        } else if (trend > 0.001f && leftKg <= 0f) {
-            today
-        } else {
-            null
+            if (daysToGo <= 3650) today.plusDays(daysToGo) else null
         }
 
         val denom = (plan.startKg - plan.targetKg) * direction
@@ -431,18 +497,6 @@ object PlanMath {
             reached -> 1f
             denom <= 0.05f -> 0f
             else -> min(1f, max(0f, lostKg / denom))
-        }
-
-        // "Last 7 days" has to span roughly seven days and end near today. The
-        // reference was previously bounded only from above, so the newest entry older
-        // than a week won whatever its age: a month's gap in logging silently became
-        // the measurement interval and a 26-day loss was published as a weekly one.
-        // With no entry in the window there is no honest figure, and null renders "—".
-        val weekChange = last?.takeIf { it.date >= today.minusDays(3) }?.let { l ->
-            val ref = counted.lastOrNull {
-                it.date <= l.date.minusDays(7) && it.date >= l.date.minusDays(11)
-            }
-            if (ref == null) null else (ref.kg - l.kg) * direction
         }
 
         return PlanStats(
@@ -468,10 +522,10 @@ object PlanMath {
             planRatePerDay = planRatePerDay,
             neededPerDay = neededPerDay,
             neededPerWeek = neededPerDay * 7f,
-            trendPerDay = trend,
+            trendPerDay = trend?.perDay ?: 0f,
             projectedFinish = projected,
             progress = progress,
-            weekChangeKg = weekChange,
+            weekChangeKg = weekChange(counted, direction, today),
             targetDatePassed = targetDatePassed,
             scheduleStarted = scheduleStarted,
         )

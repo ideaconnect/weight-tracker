@@ -107,7 +107,7 @@ class TemporalTest : E2eTestBase() {
         screenshot("day-57-2026-08-27-home-0.4-kg-ahead")
 
         tapTab("Plan")
-        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.04 kg", pace = "2026-11-10")
+        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.04 kg", pace = "2026-11-07")
         screenshot("day-57-2026-08-27-plan-0.04-kg-a-day")
         tapTab("Home")
 
@@ -135,7 +135,7 @@ class TemporalTest : E2eTestBase() {
         screenshot("day-92-2026-10-01-home-1.3-kg-behind")
 
         tapTab("Plan")
-        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.07 kg", pace = "2026-12-15")
+        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.07 kg", pace = "2026-12-12")
         screenshot("day-92-2026-10-01-plan-0.07-kg-a-day")
         tapTab("Home")
 

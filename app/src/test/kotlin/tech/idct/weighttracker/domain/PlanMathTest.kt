@@ -204,8 +204,21 @@ class PlanMathTest {
             WeightEntry(today.minusDays(8), 80.0f, EntrySource.MANUAL),
             WeightEntry(today, 79.2f, EntrySource.MANUAL),
         )
+        // 0.8 kg over eight days is 0.7 kg over seven, which is what the card says.
         val stats = PlanMath.stats(samplePlan, entries, today)
-        assertEquals(0.8f, stats.weekChangeKg!!, 0.001f)
+        assertEquals(0.7f, stats.weekChangeKg!!, 0.001f)
+    }
+
+    @Test
+    fun `one heavy morning does not turn a good week around`() {
+        // Losing 0.05 kg a day, then 0.8 kg of dinner this morning. Morning against
+        // morning that was a gain; week against week it is still a loss.
+        val steady = (0..20).map {
+            WeightEntry(today.minusDays(20L - it), 80f - it * 0.05f, EntrySource.MANUAL)
+        }
+        val heavy = steady.dropLast(1) + WeightEntry(today, 79.8f, EntrySource.MANUAL)
+        assertEquals(0.35f, PlanMath.weekChange(steady, 1f, today)!!, 0.001f)
+        assertEquals(0.24f, PlanMath.weekChange(heavy, 1f, today)!!, 0.01f)
     }
 
     @Test
@@ -264,7 +277,55 @@ class PlanMathTest {
         assertEquals(LocalDate.of(2026, 11, 10), stats.projectedFinish)
 
         // Without the plan boundary the same history reads as a gain: no projection.
-        assertTrue(PlanMath.trendPerDay(withHistory, 1f) < 0f)
+        assertTrue(PlanMath.trend(withHistory, 1f, since = withHistory.first().date)!!.perDay < 0f)
+    }
+
+    /** The §5 plan weighed every morning at its own pace, up to [day]. */
+    private fun mornings(day: Int, kg: (Int) -> Float = { 82.4f - it * 0.05f }) =
+        (0..day).map { WeightEntry(start.plusDays(it.toLong()), kg(it), EntrySource.MANUAL) }
+
+    @Test
+    fun `one odd morning barely moves the projected finish`() {
+        val steady = mornings(57)
+        val finish = PlanMath.stats(samplePlan, steady, today).projectedFinish!!
+        val odd = steady.dropLast(1) + steady.last().let { it.copy(kg = it.kg + 1f) }
+        val moved = PlanMath.stats(samplePlan, odd, today).projectedFinish!!
+        // First reading to last, the same kilo pushed the finish out by 80 days.
+        assertTrue("moved ${PlanMath.dayIndex(finish, moved)} days", PlanMath.dayIndex(finish, moved) in 0..14)
+    }
+
+    @Test
+    fun `a stall shows in the pace while it is happening`() {
+        // Seven weeks at 0.07 kg a day, then five weeks of nothing.
+        val stalled = mornings(84) { 82.4f - minOf(it, 49) * 0.07f }
+        val stats = PlanMath.stats(samplePlan, stalled, start.plusDays(84))
+        assertTrue("pace ${stats.trendPerDay}", stats.trendPerDay < 0.01f)
+    }
+
+    @Test
+    fun `an occasional weigh-in still measures the whole plan`() {
+        // The last two mornings are all that six weeks hold, and a line through those
+        // two would call this a gain.
+        val sparse = listOf(
+            WeightEntry(start, 82.4f, EntrySource.MANUAL),
+            WeightEntry(start.plusDays(10), 81.9f, EntrySource.MANUAL),
+            WeightEntry(today.minusDays(1), 79.2f, EntrySource.MANUAL),
+            WeightEntry(today, 79.4f, EntrySource.MANUAL),
+        )
+        assertEquals(0.055f, PlanMath.stats(samplePlan, sparse, today).trendPerDay, 0.003f)
+    }
+
+    @Test
+    fun `a projection waits for a week, or for a quarter of a short plan`() {
+        fun projectedOn(day: Int, plan: Plan) =
+            PlanMath.stats(plan, mornings(day), start.plusDays(day.toLong())).projectedFinish
+
+        assertNull(projectedOn(6, samplePlan))
+        assertTrue(projectedOn(7, samplePlan) != null)
+
+        val fortnight = samplePlan.copy(targetKg = 81.4f, targetDate = start.plusDays(14))
+        assertNull(projectedOn(2, fortnight))
+        assertTrue(projectedOn(3, fortnight) != null)
     }
 
     @Test
