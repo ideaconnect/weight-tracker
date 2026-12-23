@@ -49,6 +49,7 @@ import tech.idct.weighttracker.work.Reminder
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 
 /**
  * A plan the user has finished describing but not yet started: everything the edit
@@ -60,11 +61,13 @@ data class PlanDraft(
     val mode: PlanMode,
     val targetDate: LocalDate?,
     val ratePerWeek: Float?,
+    /** The weight all this was chosen against; null where none was known. */
+    val fromKg: Float?,
 )
 
 /** The plan suggested in place of a stopped one, as something the start flow can take. */
 fun SuggestedPlan.toDraft(): PlanDraft =
-    PlanDraft(plan.targetKg, plan.mode, plan.targetDate, plan.ratePerWeek)
+    PlanDraft(plan.targetKg, plan.mode, plan.targetDate, plan.ratePerWeek, fromKg = plan.startKg)
 
 /** Overlays: sheets, dialogs and the notification preview. */
 sealed interface Overlay {
@@ -199,6 +202,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var overlay by mutableStateOf<Overlay>(Overlay.None)
         private set
+
+    /**
+     * What the sheets keep their saved state under. An overlay lives here and not in the
+     * saved state, so it ends with the process, while what had been stepped or typed in it
+     * waited to be restored: the next day opened on the edit sheet showed the weight of the
+     * day before the process was killed, and saved it. Under a key that ends with this
+     * object nobody asks for it.
+     */
+    val overlaySession: String = UUID.randomUUID().toString()
 
     var toast by mutableStateOf<String?>(null)
         private set
@@ -522,8 +534,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The edit screen validated the target against a provisional start — the last
         // known weight, or the fallback. Today's confirmed weight is the one the plan
         // is really pinned to, so §13's rule is checked again against it: a plan that
-        // starts where it ends has no line and no progress to report.
-        PlanMath.validateTarget(kg, draft.targetKg)?.let { problem ->
+        // starts where it ends has no line and no progress to report, and one that starts
+        // past its end runs the other way.
+        PlanMath.validateStart(draft.fromKg, kg, draft.targetKg)?.let { problem ->
             showToast(problem)
             return problem
         }

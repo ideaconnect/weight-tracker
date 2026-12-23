@@ -42,12 +42,12 @@ object Ads {
     private val initialised = AtomicBoolean(false)
 
     /**
-     * Never on the caller's thread, because the caller is `Application.onCreate` and
-     * this is not a cheap call: Google's own guidance is to initialise on a
-     * background thread, since the SDK reads files and reaches the network before it
-     * returns. On the main thread it is on the path a cold start has to finish, which
-     * is the same clock that killed the process for painting widgets
-     * (see WidgetRefreshWorker). Requests made before it finishes are queued by the
+     * Called by the first banner and by nothing else. The SDK reaches the network as it
+     * starts, and the privacy policy says it has nothing to send once the unlock is owned:
+     * started with the process, it ran for owners as well, and for every widget and worker.
+     *
+     * Never on the caller's thread. Google's own guidance is to initialise on a background
+     * thread, since it reads files too. Requests made before it finishes are queued by the
      * SDK, so nothing is lost by not waiting.
      */
     fun initialise(context: Context) {
@@ -110,6 +110,7 @@ fun AdBanner(modifier: Modifier = Modifier) {
     AndroidView(
         modifier = modifier.width(320.dp).height(50.dp),
         factory = { context ->
+            Ads.initialise(context)
             AdView(context).apply {
                 setAdSize(AdSize.BANNER)
                 adUnitId = Ads.BANNER_UNIT_ID

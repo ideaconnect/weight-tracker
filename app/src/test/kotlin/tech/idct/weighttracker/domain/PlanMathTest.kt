@@ -877,4 +877,14 @@ class PlanMathTest {
         assertFalse("never touched", over(50 to 79.3f, 57 to 79.2f))
         assertFalse("met today, so the trophy is right", over(50 to 79.3f, 57 to 78.9f))
     }
+
+    /** The last weight known was 75.6, and this morning is 74.7: no longer a plan to lose. */
+    @Test
+    fun `a plan starts on the side of the goal it was drawn up from`() {
+        assertNull(PlanMath.validateStart(75.6f, 75.4f, 75f))
+        assertNotNull("past it", PlanMath.validateStart(75.6f, 74.7f, 75f))
+        assertNotNull("on it", PlanMath.validateStart(75.6f, 75f, 75f))
+        assertNotNull("to gain", PlanMath.validateStart(59f, 61f, 60f))
+        assertNull("no weight was known", PlanMath.validateStart(null, 90f, 85f))
+    }
 }

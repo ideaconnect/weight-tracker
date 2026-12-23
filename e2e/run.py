@@ -64,6 +64,12 @@ SCENARIOS = [
     ("backup-paused", "RecoveryTest#aPausedBackupIsSaidOutLoud",
      "An automatic upload that meets another device's copy says so, on Home once and in Settings "
      "until somebody chooses. Runs against a stand-in server on the phone."),
+    ("backup-lost-answer", "RecoveryTest#aLostAnswerIsNotAnotherDevice",
+     "An upload whose answer never arrives is still this phone's own: the next one goes up "
+     "without asking about another device. Runs against a stand-in server on the phone."),
+    ("delete-during-upload", "RecoveryTest#deletingEverythingIsNotUndoneByALateAnswer",
+     "Delete all data while the server is still answering: the late answer neither signs the "
+     "account back in nor lets the emptied phone replace the cloud copy."),
     ("paywall", "RecoveryTest#thePaywallAsksAgainAndClosesOncePaid",
      "With Play not answering, the paywall's button asks again; once paid for, the paywall closes."),
     ("celebration-once", "BackupTest#celebrationDoesNotReplayAfterRestore",
@@ -106,7 +112,10 @@ SCENARIOS = [
      "sheet, and back from Background sync leaves its switch alone."),
     ("welcome-survives", "NavigationTest#theWelcomeSurvivesTheScreenBeingRebuilt",
      "A change of theme or font size rebuilds the screen: the step of the welcome, the figure "
-     "typed on the keypad and the goal in the editor are all still there."),
+     "typed on the keypad, the goal in the editor and the sheet open on History are all still "
+     "there."),
+    ("back-twice", "NavigationTest#aBackArrowTappedTwiceLeavesOneScreen",
+     "A back arrow tapped twice leaves one screen, not the one underneath as well."),
     ("history-edit", "HistoryTest#editingAnEntryFromTheListMovesEverythingDerivedFromIt",
      "Correct a weight from the History list: the row, the sheet's source sentence, Home's "
      "margin and the snapshot the widgets draw from all follow it."),
@@ -121,10 +130,14 @@ SCENARIOS = [
      "Records written into Health Connect appear after app open; the earliest reading of a day wins."),
     ("hc-sync-out", "HealthConnectTest#syncToHealthConnect",
      "A manually logged weight is written back into Health Connect."),
+    ("hc-permissions", "HealthConnectTest#permissionsAreReviewedWhereTheyCanBeTakenBack",
+     "\"Review permissions\" opens Health Connect, where a grant can be taken back, and turning the "
+     "connection off is said on the Background sync row too."),
     ("widgets", "WidgetsTest#multipleWidgets",
      "Place the ring, the bar and both lock-screen glances from the gallery; all four end up on the launcher."),
     ("widgets-behind", "WidgetsTest#widgetsBehindPlan",
-     "The same widgets over the behind fixture: every ring, bar and percentage on the launcher turns amber."),
+     "The ring and the bar over the behind fixture: amber, and nothing on the launcher still green, "
+     "read off its own pixels."),
     ("widgets-locked", "WidgetsTest#lockedWidgetsKeepTheirShape",
      "Widgets placed while unlocked, then the entitlement taken away: they keep their shape "
      "and show the free facts - today's weight, the goal, and what the unlock buys - with no "

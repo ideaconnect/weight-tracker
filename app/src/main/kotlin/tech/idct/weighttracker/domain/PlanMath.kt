@@ -753,6 +753,16 @@ object PlanMath {
     }
 
     /**
+     * [validateTarget] for the weight confirmed as a plan starts. The plan was drawn up from
+     * [drawnFromKg], the last weight known, and it can be on the other side of the goal by
+     * now: a plan to lose the last 0.6 kg became one to gain 0.3 kg, and the goal already
+     * met was never marked. Null where no weight was known, and there is no side to keep.
+     */
+    fun validateStart(drawnFromKg: Float?, startKg: Float, targetKg: Float): String? =
+        validateTarget(startKg, targetKg) ?: "You are already past that target. Choose another one."
+            .takeIf { drawnFromKg != null && (drawnFromKg - targetKg) * (startKg - targetKg) < 0f }
+
+    /**
      * [plan] begun from [kg] instead, or null where that is no longer the plan that was
      * set: it would run the other way, start where it ends, or ask for more than
      * [MAX_ACTIONABLE_KCAL].

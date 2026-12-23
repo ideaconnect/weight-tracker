@@ -425,7 +425,7 @@ fun PlanEditScreen(
                 val date = if (mode == PlanMode.BY_DATE) targetDate else null
                 val rate = if (mode == PlanMode.AT_PACE) ratePerWeek else null
                 // Editing keeps the pinned origin (§3); starting has to establish it.
-                if (edited == null) onStart(PlanDraft(target, mode, date, rate))
+                if (edited == null) onStart(PlanDraft(target, mode, date, rate, state.currentKg))
                 else onSave(target, mode, date, rate)
             },
         )

@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.data.health
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
@@ -76,6 +77,13 @@ class HealthConnectManager(private val context: Context) {
     val isAvailable: Boolean get() = availability == HealthConnectClient.SDK_AVAILABLE
 
     val client: HealthConnectClient? get() = if (isAvailable) HealthConnectClient.getOrCreate(context) else null
+
+    /**
+     * Health Connect's first page, one tap from what this app may read and write, which is
+     * where a permission is taken back: asking for one already granted shows nothing.
+     * Android keeps the page about a single app, MANAGE_HEALTH_PERMISSIONS, to itself.
+     */
+    fun settingsIntent() = Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)
 
     fun permissionContract() = PermissionController.createRequestPermissionResultContract()
 

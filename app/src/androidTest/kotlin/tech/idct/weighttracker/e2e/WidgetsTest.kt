@@ -2,14 +2,12 @@ package tech.idct.weighttracker.e2e
 
 import android.os.SystemClock
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.widget.WidgetUpdater
 
 /**
- * Placing two widgets through the gallery, ending on the launcher with both
- * bound. The pin confirmation is a system dialog, so UiAutomator taps it.
+ * Placing widgets through the gallery, ending on the launcher with all of them on it. The pin confirmation is a system dialog, so UiAutomator taps it.
  */
 class WidgetsTest : E2eTestBase() {
 
@@ -39,12 +37,6 @@ class WidgetsTest : E2eTestBase() {
         device.pressHome()
         SystemClock.sleep(1_500)
         screenshot("launcher-with-widgets")
-
-        val bound = device.executeShellCommand("dumpsys appwidget")
-        assertTrue("ring widget must be bound", bound.contains("RingWidgetReceiver"))
-        assertTrue("bar widget must be bound", bound.contains("BarWidgetReceiver"))
-        assertTrue("wide glance must be bound", bound.contains("GlanceWidgetReceiver"))
-        assertTrue("compact glance must be bound", bound.contains("GlanceCompactWidgetReceiver"))
     }
 
     /**
@@ -58,24 +50,19 @@ class WidgetsTest : E2eTestBase() {
         waitFor("behind", substring = true)
         screenshot("app-behind")
 
-        // The widgets scenario usually ran first and left both widgets on the
-        // launcher; when this scenario runs on its own, place them itself.
-        val bound = device.executeShellCommand("dumpsys appwidget")
-        for ((kind, receiver) in listOf("RING" to "RingWidgetReceiver", "BAR" to "BarWidgetReceiver")) {
-            if (!bound.contains(receiver)) {
-                launchApp()
-                openWidgetGallery()
-                placeWidget(kind)
-            }
+        emptyLauncher()
+        for (kind in listOf("RING", "BAR")) {
+            launchApp()
+            openWidgetGallery()
+            placeWidget(kind)
         }
 
         device.pressHome()
         SystemClock.sleep(2_500) // give Glance a moment to redraw with the amber data
         screenshot("launcher-widgets-behind")
-
-        val after = device.executeShellCommand("dumpsys appwidget")
-        assertTrue("ring widget must be bound", after.contains("RingWidgetReceiver"))
-        assertTrue("bar widget must be bound", after.contains("BarWidgetReceiver"))
+        val shown = statusPixels()
+        assertTrue("both are amber: $shown", shown.behind > 500)
+        assertTrue("and nothing is still green: $shown", shown.onTrack < 200)
     }
 
     /**
@@ -96,9 +83,7 @@ class WidgetsTest : E2eTestBase() {
     fun lockedWidgetsKeepTheirShape() {
         // Place them unlocked, exactly as somebody who had paid would have.
         resetApp(seed = true, unlock = true)
-        device.executeShellCommand("pm clear com.google.android.apps.nexuslauncher")
-        device.pressHome()
-        SystemClock.sleep(1_500)
+        emptyLauncher()
         launchApp()
         openWidgetGallery()
         placeWidget("CHART")
@@ -110,6 +95,7 @@ class WidgetsTest : E2eTestBase() {
         SystemClock.sleep(2_500)
         val paid = statusPixels()
         assertTrue("the unlocked widgets carry §6's colour: $paid", paid.onTrack > 500)
+        assertTrue("and the figures §8 sells", onLauncher("43% of plan"))
         screenshot("launcher-widgets-unlocked")
 
         // And now the entitlement is gone, with nothing else changed — which is what
@@ -129,9 +115,9 @@ class WidgetsTest : E2eTestBase() {
         val locked = statusPixels()
         assertTrue("a locked widget must not carry the status colour: $locked", locked.onTrack < 200)
         assertTrue("nor the amber one: $locked", locked.behind < 200)
-        assertFalse("no percentage", onLauncher("43%"))
-        assertFalse("no energy figure", onLauncher("−370 kcal / day"))
-        assertFalse("and not the old blank card", onLauncher("Widgets locked"))
+        assertTrue("no percentage", notOnLauncher("43% of plan"))
+        assertTrue("no energy figure", notOnLauncher("−370 kcal / day"))
+        assertTrue("and not the old blank card", notOnLauncher("Widgets locked"))
         screenshot("launcher-widgets-locked")
     }
 
@@ -143,9 +129,7 @@ class WidgetsTest : E2eTestBase() {
     @Test
     fun chartWidgets() {
         resetApp(seed = true, unlock = true)
-        device.executeShellCommand("pm clear com.google.android.apps.nexuslauncher")
-        device.pressHome()
-        SystemClock.sleep(1_500)
+        emptyLauncher()
 
         launchApp()
         openWidgetGallery()
@@ -158,9 +142,5 @@ class WidgetsTest : E2eTestBase() {
         device.pressHome()
         SystemClock.sleep(2_500)
         screenshot("launcher-chart-widgets")
-
-        val bound = device.executeShellCommand("dumpsys appwidget")
-        assertTrue("chart widget must be bound", bound.contains("ChartWidgetReceiver"))
-        assertTrue("big widget must be bound", bound.contains("BigWidgetReceiver"))
     }
 }

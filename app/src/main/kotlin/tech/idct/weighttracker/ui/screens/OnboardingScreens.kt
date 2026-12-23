@@ -161,6 +161,8 @@ fun HealthConnectScreen(
     onConnect: () -> Unit,
     onSkip: () -> Unit,
     connected: Boolean = false,
+    /** Health Connect's own app, where a permission can be looked at or taken back. */
+    onReview: () -> Unit = onConnect,
     /** Null during onboarding, where this is a step rather than a screen. */
     onBack: (() -> Unit)? = null,
     skipLabel: String = "Not now, I'll log by hand",
@@ -253,7 +255,7 @@ fun HealthConnectScreen(
             if (available && connected) {
                 PrimaryButton(
                     "Review permissions",
-                    onClick = onConnect,
+                    onClick = onReview,
                     icon = WtIcons.Link,
                     background = colors.surface,
                     contentColor = colors.onSurface,

@@ -38,7 +38,6 @@ class SyncService(
         val settings = repo.settings()
         if (!settings.healthConnectEnabled) return Result(false, 0, "Health Connect is off")
         if (!health.isAvailable) return Result(false, 0, "Health Connect is unavailable")
-        if (!health.hasReadPermission()) return Result(false, 0, "Read permission not granted")
 
         // Every sync re-reads a whole year, and further back still if the plan is
         // older than that: a diet runs for months, records arrive late, and edits
@@ -57,8 +56,17 @@ class SyncService(
             plan?.startDate?.minusDays(1),
         ).min()
 
+        // Asked for in here because the Health Connect app on Android 13 and older can fail
+        // to answer, while Play updates it for one. Outside, that closed this app as it opened.
         return runCatching {
+            if (!health.hasReadPermission()) {
+                return@runCatching Result(false, 0, "Read permission not granted")
+            }
             val incoming = health.readWeights(from, LocalDate.now())
+            // Everything may have been deleted while that was being read.
+            if (!repo.settings().healthConnectEnabled) {
+                return@runCatching Result(false, 0, "Health Connect is off")
+            }
             val written = repo.mergeHealthConnectEntries(incoming)
             repo.updateSettings { it.copy(lastSyncAt = System.currentTimeMillis()) }
             WidgetUpdater.updateAll(context)

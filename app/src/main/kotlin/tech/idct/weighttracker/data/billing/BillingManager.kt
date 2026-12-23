@@ -56,7 +56,12 @@ class BillingManager(
         /** Play did not answer the last time it was asked. */
         val unreachable: Boolean = false,
         val message: String? = null,
-    )
+        /** Paid for by a method that takes its time, cash at a shop for one. */
+        val pending: Boolean = false,
+    ) {
+        /** What the paywall says: the last attempt, or the payment still under way. */
+        val notice: String? get() = message ?: PENDING.takeIf { pending }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(State())
@@ -174,13 +179,7 @@ class BillingManager(
                 .build()
         ) { result, purchases ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) return@queryPurchasesAsync
-            val owned = purchases.any {
-                productId in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED
-            }
-            if (owned) {
-                purchases.forEach { acknowledgeIfNeeded(it) }
-                grant()
-            }
+            take(purchases)
         }
     }
 
@@ -202,26 +201,25 @@ class BillingManager(
 
     private fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
         when (result.responseCode) {
-            BillingClient.BillingResponseCode.OK -> {
-                val ours = purchases.orEmpty().filter { productId in it.products }
-                ours.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }.forEach {
-                    acknowledgeIfNeeded(it)
-                    grant()
-                }
-                if (ours.any { it.purchaseState == Purchase.PurchaseState.PENDING }) {
-                    _state.value = _state.value.copy(message = PENDING)
-                }
-            }
+            BillingClient.BillingResponseCode.OK -> take(purchases.orEmpty())
 
             BillingClient.BillingResponseCode.USER_CANCELED -> Unit
 
-            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
-                grant()
-                restorePurchases()
-            }
+            // Owned or still being paid for: only the purchase itself says which.
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> restorePurchases()
 
             else -> purchaseFailed(result)
         }
+    }
+
+    /** What Play holds for this app: the unlock where it is paid for, or that it is on its way. */
+    private fun take(purchases: List<Purchase>) {
+        val ours = purchases.filter { productId in it.products }
+        val paid = ours.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+        paid.forEach { acknowledgeIfNeeded(it) }
+        if (paid.isNotEmpty()) grant()
+        val pending = paid.isEmpty() && ours.any { it.purchaseState == Purchase.PurchaseState.PENDING }
+        _state.value = _state.value.copy(pending = pending)
     }
 
     private fun purchaseFailed(result: BillingResult) {

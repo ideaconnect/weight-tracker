@@ -128,17 +128,18 @@ class TemporalTest : E2eTestBase() {
         waitFor("—")
         screenshot("day-71-2026-09-10-home-0.3-kg-behind")
 
-        // Three weeks on, outside the band for the second day. The weight has not
+        // Three weeks on, outside the band for the third day. The weight has not
         // moved, so "lost so far" and "left to go" are frozen, but the plan now asks
         // for 0.06 kg a day instead of 0.04 and the projected finish has slid from
-        // three weeks before the deadline to the deadline itself.
-        travelAndResume(day(80))
+        // three weeks before the deadline to the day after it. Not the deadline
+        // itself: that date is on this screen anyway, whatever the projection says.
+        travelAndResume(day(81))
         assertHome(target = "78.5", verdict = "0.7 kg behind", chip = "+0.7 vs plan")
-        screenshot("day-80-2026-09-19-home-0.7-kg-behind")
+        screenshot("day-81-2026-09-20-home-0.7-kg-behind")
 
         tapTab("Plan")
-        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.06 kg", pace = "2026-11-30")
-        screenshot("day-80-2026-09-19-plan-0.06-kg-a-day")
+        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.06 kg", pace = "2026-12-01")
+        screenshot("day-81-2026-09-20-plan-0.06-kg-a-day")
         tapTab("Home")
 
         // The seventh day outside it is day 85, and the seven are only complete once
@@ -257,9 +258,7 @@ class TemporalTest : E2eTestBase() {
 
         // An empty launcher, so both widgets land on the first page and the shot
         // shows them rather than a page of somebody else's icons.
-        device.executeShellCommand("pm clear com.google.android.apps.nexuslauncher")
-        device.pressHome()
-        SystemClock.sleep(1_500)
+        emptyLauncher()
 
         launchApp()
         openWidgetGallery()
@@ -267,6 +266,7 @@ class TemporalTest : E2eTestBase() {
         launchApp()
         openWidgetGallery()
         placeWidget("BAR")
+        val widgets = placed("RING") to placed("BAR")
 
         // The one press of Home: pinning leaves the launcher on the page it put the
         // widgets on, and pressing Home again would scroll back to the default page,
@@ -305,9 +305,7 @@ class TemporalTest : E2eTestBase() {
 
         // Still bound, so what changed on the launcher was the drawing and not the
         // widgets falling off it.
-        val bound = device.executeShellCommand("dumpsys appwidget")
-        assertTrue("ring widget must still be bound", bound.contains("RingWidgetReceiver"))
-        assertTrue("bar widget must still be bound", bound.contains("BarWidgetReceiver"))
+        assertEquals("the ring and the bar must still be placed", widgets, placed("RING") to placed("BAR"))
     }
 
     // ------------------------------------------------------- the axioms of time
@@ -896,9 +894,7 @@ class TemporalTest : E2eTestBase() {
         }
 
         // An empty launcher, so the widget lands on the page Home returns to.
-        device.executeShellCommand("pm clear com.google.android.apps.nexuslauncher")
-        device.pressHome()
-        SystemClock.sleep(1_500)
+        emptyLauncher()
 
         // By intent: this scenario leaves and re-enters the app fifteen times, and
         // ActivityScenario cannot follow an activity through that (E2eTestBase).

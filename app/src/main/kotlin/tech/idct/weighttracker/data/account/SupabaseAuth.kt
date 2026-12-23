@@ -176,6 +176,12 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
         _session.value = null
     }
 
+    /**
+     * Whether [userId] is still signed in on this phone. Read from storage and not from the
+     * copy in memory, because the backup worker holds an instance of its own.
+     */
+    fun isSignedIn(userId: String): Boolean = loadSession()?.userId == userId
+
     // ---- session -----------------------------------------------------------
 
     /** A valid access token, refreshed behind a mutex if it is about to expire. */
@@ -189,7 +195,12 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
         refreshMutex.withLock {
             val expiresAt = prefs.getLong("expiresAt", 0L)
             val access = prefs.getString("access", null)
-            if (access != null && expiresAt - 60 > System.currentTimeMillis() / 1000) return access
+            val now = System.currentTimeMillis() / 1000
+            // Both times are this phone's. Stored while its clock was a day ahead, a token
+            // looked good for a day after the clock was put right and the server had long
+            // refused it. A clock earlier than the token itself is that case.
+            val clockWentBack = now < prefs.getLong("storedAt", 0L) - 60
+            if (access != null && expiresAt - 60 > now && !clockWentBack) return access
             val refresh = prefs.getString("refresh", null) ?: return null
             val r = client.call("/auth/v1/token?grant_type=refresh_token", buildJsonObject {
                 put("refresh_token", refresh)
@@ -204,6 +215,9 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
                 }
                 return null
             }
+            // Everything may have been deleted while the server was answering, and storing
+            // the answer signed the account back in on an emptied phone.
+            if (prefs.getString("refresh", null) != refresh) return null
             storeSession(r)
             return prefs.getString("access", null)
         }
@@ -213,10 +227,12 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
         val o = r.body.jsonObject
         val user = o["user"]?.jsonObject ?: return
         val expiresIn = o["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3600L
+        val now = System.currentTimeMillis() / 1000
         prefs.edit()
             .putString("access", o["access_token"]?.jsonPrimitive?.content)
             .putString("refresh", o["refresh_token"]?.jsonPrimitive?.content)
-            .putLong("expiresAt", System.currentTimeMillis() / 1000 + expiresIn)
+            .putLong("expiresAt", now + expiresIn)
+            .putLong("storedAt", now)
             .putString("email", user["email"]?.jsonPrimitive?.content)
             .putString("userId", user["id"]?.jsonPrimitive?.content)
             .apply()

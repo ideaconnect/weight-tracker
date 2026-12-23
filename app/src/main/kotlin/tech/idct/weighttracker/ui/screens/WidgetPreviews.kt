@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -134,6 +137,7 @@ fun Sparkline(
     )
 }
 
+/** Every preview's size is a minimum: at a larger text size it grows, and nothing is cut. */
 @Composable
 private fun WidgetSurface(
     modifier: Modifier = Modifier,
@@ -154,8 +158,9 @@ private fun WidgetSurface(
 @Composable
 fun RingWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier = Modifier) {
     val colors = WtTheme.colors
-    WidgetSurface(modifier.size(168.dp)) {
+    WidgetSurface(modifier.sizeIn(minWidth = 168.dp, minHeight = 168.dp)) {
         Column(
+            modifier = Modifier.padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -184,9 +189,9 @@ fun RingWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier = M
 @Composable
 fun BarWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier = Modifier) {
     val colors = WtTheme.colors
-    WidgetSurface(modifier.fillMaxWidth().height(110.dp)) {
+    WidgetSurface(modifier.fillMaxWidth().heightIn(min = 110.dp)) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
@@ -241,9 +246,9 @@ fun ChartWidgetPreview(
 ) {
     val colors = WtTheme.colors
     // Laid out the way a 4x2 cell on a phone actually renders it: figures across the
-    // top, the chart taking the rest of the width and height.
-    WidgetSurface(modifier.fillMaxWidth().height(150.dp)) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
+    // top, the chart under them across the whole width.
+    WidgetSurface(modifier.fillMaxWidth().heightIn(min = 150.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text(
                     Units.format(stats.currentKg, unit),
@@ -273,7 +278,7 @@ fun ChartWidgetPreview(
             Sparkline(
                 entries = entries,
                 stats = stats,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().height(76.dp),
                 axes = WidgetPainter.Axes(unit, 9.5f, WidgetPainter.mono(LocalContext.current)),
             )
         }
@@ -393,7 +398,7 @@ fun GlanceWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Modifier =
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(80.dp)
+            .heightIn(min = 80.dp)
             .clip(shape)
             .background(colors.surface)
             .border(WtDimens.hairline, colors.outline, shape)
@@ -439,8 +444,8 @@ fun GlanceCompactWidgetPreview(stats: PlanStats, unit: WeightUnit, modifier: Mod
     val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = modifier
-            .width(186.dp)
-            .height(64.dp)
+            .widthIn(min = 186.dp)
+            .heightIn(min = 64.dp)
             .clip(shape)
             .background(colors.surface)
             .border(WtDimens.hairline, colors.outline, shape)
