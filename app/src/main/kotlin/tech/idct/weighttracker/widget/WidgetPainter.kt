@@ -270,20 +270,22 @@ object WidgetPainter {
         // ring is drawn centred on the axis, and the target's date directly under it
         // had its last digit behind the ring on every launcher.
         val ringRoom = dotR * 0.8f
-        fun gutter(rows: Int) = if (axes != null) ringRoom + labelPx * (0.7f + rows * 1.2f) else 0f
+        // Digits have no descenders, so a third of a line under the last row is margin
+        // enough, and the widget's own padding follows it.
+        fun gutter(rows: Int) = if (axes != null) ringRoom + labelPx * (0.1f + rows * 1.2f) else padY
         // A second row of dates costs the plot a whole label's height. That is affordable
         // on a cell with room to spare and ruinous on one where the plot is already only
         // three labels tall, so a small cell keeps one row and shows whichever landing
         // fits — the projection, by the order above.
         val dateRows =
-            if (landings.size > 1 && heightPx - gutter(2) - padY * 2f >= labelPx * 3f) 2 else 1
+            if (landings.size > 1 && heightPx - gutter(2) - padY >= labelPx * 3f) 2 else 1
         val gutterB = gutter(dateRows)
         val plotL = gutterL + padX
         // The goal marker sits on the plan's last day, so the plot stops a dot short of
         // the right edge rather than drawing half of one.
         val plotR = widthPx - padX - dotR
         val plotT = padY
-        val plotB = heightPx - gutterB - padY
+        val plotB = heightPx - gutterB
 
         // How many figures the plot can carry, read off the plot rather than fixed by
         // the caller — the home screen's chart sizes its own scales this way, and a

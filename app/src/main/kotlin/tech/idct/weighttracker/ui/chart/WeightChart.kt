@@ -140,10 +140,22 @@ fun WeightChart(
     // Derived from whatever width and height are in hand: the draw pass uses the
     // DrawScope's own size, so the first frame is never blank, while the pointer
     // and overlay maths fall back to the last measured size.
-    fun axOf(width: Float) = width * 34f / 331f
-    fun awOf(width: Float) = width * 286f / 331f
+    //
+    // The figures around the plot are in sp and the proportions are not, so both margins
+    // grow with the figures: at 2.0x the gutter cut "83.0" down to "33.0" and the second
+    // row of dates fell off the bottom.
+    val axisStyle = TextStyle(fontFamily = RobotoMono, fontSize = 9.5.sp, color = colors.muted)
+    val gutter = remember(yTicks, measurer, axisStyle, density) {
+        (yTicks.maxOfOrNull { (_, label) -> measurer.measure(label, axisStyle).size.width } ?: 0) +
+            8f * density.density
+    }
+    val dateLabel = remember(measurer, axisStyle, density) { measurer.measure("00-00", axisStyle).size }
+    val dateStrip = 5f * density.density + dateLabel.height * 2.1f
+
+    fun axOf(width: Float, gutterPx: Float = gutter) = max(width * 34f / 331f, gutterPx)
+    fun awOf(width: Float, gutterPx: Float = gutter) = width * 320f / 331f - axOf(width, gutterPx)
     fun ayOf(height: Float) = height * 14f / 206f
-    fun ahOf(height: Float) = height * 150f / 206f
+    fun ahOf(height: Float) = min(height * 150f / 206f, height - ayOf(height) - dateStrip)
 
     fun xIn(width: Float, day: Float): Float = axOf(width) + (day - win.x0) / win.width * awOf(width)
     fun yIn(height: Float, kg: Float): Float =
@@ -156,10 +168,8 @@ fun WeightChart(
     fun xOf(day: Float): Float = xIn(w, day)
     fun yOf(kg: Float): Float = yIn(h, kg)
 
-    val axisStyle = TextStyle(fontFamily = RobotoMono, fontSize = 9.5.sp, color = colors.muted)
     // Calendar-aligned dates, as many as the plot can label without them touching.
-    val dateLabelWidth = measurer.measure("00-00", axisStyle).size.width.toFloat()
-    val maxDateTicks = if (w > 0f) (awOf(w) / (dateLabelWidth * 1.7f)).toInt().coerceIn(2, 8) else 4
+    val maxDateTicks = if (w > 0f) (awOf(w) / (dateLabel.width * 1.7f)).toInt().coerceIn(2, 8) else 4
     val dateTicks = remember(win, startDate, maxDateTicks) {
         ChartScale.dateTicks(startDate, win.x0, win.x1, maxDateTicks)
             .map { PlanMath.dayIndex(startDate, it).toFloat() to it.format(Format.monthDay) }
@@ -174,6 +184,7 @@ fun WeightChart(
     val liveWindow = rememberUpdatedState(win)
     val liveFrame = rememberUpdatedState(frame)
     val liveWidth = rememberUpdatedState(w)
+    val liveGutter = rememberUpdatedState(gutter)
 
     // The scrubber snaps to the nearest entry in view — never to one off-screen,
     // which used to fling the marker weeks away at the edge of a narrow window.
@@ -208,7 +219,8 @@ fun WeightChart(
                         fun dayAt(px: Float, window: Win): Float {
                             val width = liveWidth.value
                             if (width <= 0f) return window.x0
-                            return window.x0 + (px - axOf(width)) / awOf(width) * window.width
+                            val left = axOf(width, liveGutter.value)
+                            return window.x0 + (px - left) / awOf(width, liveGutter.value) * window.width
                         }
                         awaitEachGesture {
                             val first = awaitFirstDown(requireUnconsumed = false)
@@ -241,7 +253,8 @@ fun WeightChart(
                                         val newWidth = (window.width * prevDistance / distance)
                                             .coerceIn(ChartFrame.MIN_WINDOW_DAYS, limits.bounds.width)
                                         val focal = dayAt(prevCentroid, window)
-                                        val frac = (centroid - axOf(width)) / awOf(width)
+                                        val left = axOf(width, liveGutter.value)
+                                        val frac = (centroid - left) / awOf(width, liveGutter.value)
                                         val x0 = focal - frac * newWidth
                                         window = limits.clamp(Win(x0, x0 + newWidth))
                                         custom = window
@@ -646,6 +659,27 @@ fun WeightChart(
             }
         }
 
+        // The hint shares the chips' row until the reader's text is so large that there
+        // is no row left to share.
+        val hint = when {
+            custom == null -> "drag to scrub · pinch to zoom"
+            abs(zoom - 1f) < 0.05f -> "moved · two fingers pan · tap a range to reset"
+            else -> "${"%.1f".format(zoom)}× · two fingers pan · tap a range to reset"
+        }
+        val hintBelow = density.fontScale > 1.5f
+        val hintText = @Composable { modifier: Modifier ->
+            Text(
+                text = hint,
+                style = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp),
+                color = colors.muted,
+                textAlign = if (hintBelow) TextAlign.Start else TextAlign.End,
+                maxLines = 3,
+                // The dots are separators to the eye and punctuation to a reader.
+                modifier = modifier.semantics {
+                    contentDescription = hint.replace(" · ", ", ").replace("×", " times zoom")
+                },
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -667,27 +701,9 @@ fun WeightChart(
                     )
                 }
             }
-            val hint = when {
-                custom == null -> "drag to scrub · pinch to zoom"
-                abs(zoom - 1f) < 0.05f -> "moved · two fingers pan · tap a range to reset"
-                else -> "${"%.1f".format(zoom)}× · two fingers pan · tap a range to reset"
-            }
-            Text(
-                text = hint,
-                style = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp),
-                color = colors.muted,
-                textAlign = TextAlign.End,
-                // Three, for the same reason as Home's weekly pace: at 2.0x two lines
-                // ended this one at "pinch to".
-                maxLines = 3,
-                modifier = Modifier
-                    .weight(1f)
-                    // The dots are separators to the eye and punctuation to a reader.
-                    .semantics {
-                        contentDescription = hint.replace(" · ", ", ").replace("×", " times zoom")
-                    },
-            )
+            if (!hintBelow) hintText(Modifier.weight(1f))
         }
+        if (hintBelow) hintText(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 6.dp))
 
         // Legend. Amber means only one thing, so the label says it out loud. It wraps:
         // five entries do not fit across a small phone at any spacing worth reading,
