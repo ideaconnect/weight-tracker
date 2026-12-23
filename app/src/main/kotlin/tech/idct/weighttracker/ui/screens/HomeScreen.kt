@@ -59,7 +59,7 @@ fun HomeScreen(
     onPlan: () -> Unit,
     onPlanEdit: () -> Unit,
     onNewPlan: () -> Unit,
-    /** Section 7: start the plan suggested in place of one that has stopped. */
+    /** Start the plan suggested in place of one that has stopped. */
     onStartSuggested: (SuggestedPlan) -> Unit,
     onHealthConnect: () -> Unit,
     onLog: () -> Unit,
