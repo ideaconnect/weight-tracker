@@ -87,8 +87,10 @@ SCENARIOS = [
      "A plan is pinned to today's weight, so saving a goal with nothing logged asks for it "
      "first, and the answer becomes both the plan's origin and the chart's first reading."),
     ("plan-start-turned", "TrackingTest#aPlanThatTurnsRoundAsksOnce",
-     "Today's weight is on the other side of the goal: the dialog says what the plan is now, and "
-     "starts it on the second tap."),
+     "Today's weight is on the other side of the goal: the dialog names the plan it is now, and "
+     "starts that on the second tap."),
+    ("plan-same-goal", "TrackingTest#theSameGoalCanBeSetFromTheWeightItWasLeftAt",
+     "The last weigh-in is the goal itself and today's is over it: the same goal can be set again."),
     ("plan-start-synced", "TrackingTest#aSyncedWeightIsConfirmedBeforeItBecomesAPlansOrigin",
      "A weight Health Connect supplied for today is offered for confirmation, not taken: "
      "starting from it makes it the user's own entry."),

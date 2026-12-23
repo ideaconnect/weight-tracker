@@ -88,7 +88,8 @@ sealed interface Overlay {
     data class ConfirmDeleteEntry(val entry: WeightEntry) : Overlay
 
     /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
-    data class StartPlan(val draft: PlanDraft) : Overlay
+    /** [turned] once today's weight has turned the plan round, and the dialog says so. */
+    data class StartPlan(val draft: PlanDraft, val turned: Boolean = false) : Overlay
 }
 
 data class HealthState(
@@ -549,11 +550,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             showToast(problem)
             return problem
         }
-        // Asked once. The dialog stays, holding the plan as it is now, and the same tap
-        // again starts it.
+        // Asked once, in the dialog and not in a toast: whoever missed one would have
+        // started the other plan with the next tap. From here on the dialog names the plan
+        // it starts, so there is no side left to compare with.
         if (PlanMath.turnsRound(draft.fromKg, kg, draft.targetKg)) {
-            overlay = Overlay.StartPlan(draft.copy(fromKg = kg))
-            return Format.turnedRound(kg, draft.targetKg, ui.value.settings.unit).also(::showToast)
+            overlay = Overlay.StartPlan(draft.copy(fromKg = null), turned = true)
+            return "The plan runs the other way"
         }
         viewModelScope.launch {
             repo.saveManualEntry(today, kg)

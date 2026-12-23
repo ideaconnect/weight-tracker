@@ -123,12 +123,10 @@ object Format {
         if (stats.reached) "Goal" to Units.formatWithUnit(stats.targetKg, unit)
         else "Left" to Units.formatWithUnit(stats.leftKg, unit)
 
-    /** What the start dialog says when today's weight turns the plan round. */
-    fun turnedRound(startKg: Float, targetKg: Float, unit: WeightUnit): String {
-        val way = if (startKg > targetKg) "lose" else "gain"
-        return "From ${Units.formatWithUnit(startKg, unit)} this is a plan to $way " +
-            "${Units.formatWithUnit(abs(startKg - targetKg), unit)}. Tap again to start it."
-    }
+    /** What a plan between two weights is for: "a plan to gain 1.0 kg". */
+    fun planAim(startKg: Float, targetKg: Float, unit: WeightUnit): String =
+        "a plan to ${if (startKg > targetKg) "lose" else "gain"} " +
+            Units.formatWithUnit(abs(startKg - targetKg), unit)
 
     /**
      * The goal, named at the edge of a chart that does not reach it: "80.0 goal →". A

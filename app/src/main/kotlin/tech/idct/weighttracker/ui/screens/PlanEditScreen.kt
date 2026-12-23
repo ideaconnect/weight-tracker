@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanPace
+import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
@@ -142,7 +143,11 @@ fun PlanEditScreen(
     // has already run past what the app will put a number on is not a plan, it is a
     // sentence the home screen would have to print every morning. Refused here, at
     // the moment it can still be changed, rather than diagnosed on day five.
-    val error = PlanMath.validateTarget(startKg, targetKg)
+    // The first rule waits for a start weight that is known: judged on the last weigh-in, it
+    // shut out somebody who once stopped at 75.0, is back at 77.5 and wants 75.0 again.
+    val startIsKnown = edited != null ||
+        PlanMath.startWeightNeed(state.entries, today) == StartWeightNeed.READY
+    val error = PlanMath.validateTarget(startKg, targetKg).takeIf { startIsKnown }
         ?: if (draft.pace == PlanPace.OUT_OF_REACH) energy else null
 
     Column(

@@ -705,6 +705,7 @@ fun WeightTrackerApp(
                         StartWeightDialog(
                             need = PlanMath.startWeightNeed(state.entries, state.today),
                             syncedKg = todays?.takeIf { it.source != EntrySource.MANUAL }?.kg,
+                            turnedTowardsKg = pending.draft.targetKg.takeIf { pending.turned },
                             lastKnownKg = state.currentKg,
                             unit = state.settings.unit,
                             today = state.today,

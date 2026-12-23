@@ -161,19 +161,17 @@ class BackupService(
         val token = auth.accessToken() ?: return noToken("Sign in to back up")
         val userId = auth.session.value?.userId ?: return Result.Error("Sign in to back up")
 
-        if (!force) {
-            when (val remote = remote(token)) {
-                is Remote.Unreachable -> return Result.Error(remote.message)
-                is Remote.Absent -> Unit
-                is Remote.Present -> {
-                    if (remote.uploadId != null && remote.uploadId == lastUploadId) ownedAt = remote.at
-                    if (remote.at != ownedAt) {
-                        return Result.Conflict(remote.at, remote.entryCount)
-                    }
-                }
+        val remote = if (force) null else remote(token)
+        // Before the copy is looked at: with the tie cut, this phone's own looks foreign.
+        if (forgotten.get() != began) return Result.Error("Sign in to back up")
+        when (remote) {
+            null, is Remote.Absent -> Unit
+            is Remote.Unreachable -> return Result.Error(remote.message)
+            is Remote.Present -> {
+                if (remote.uploadId != null && remote.uploadId == lastUploadId) ownedAt = remote.at
+                if (remote.at != ownedAt) return Result.Conflict(remote.at, remote.entryCount)
             }
         }
-        if (forgotten.get() != began) return Result.Error("Sign in to back up")
         lastUploadId = uploadId
 
         val row = buildJsonObject {

@@ -145,9 +145,10 @@ fun WeightChart(
     // grow with the figures: at 2.0x the gutter cut "83.0" down to "33.0" and the second
     // row of dates fell off the bottom.
     val axisStyle = TextStyle(fontFamily = RobotoMono, fontSize = 9.5.sp, color = colors.muted)
-    val gutter = remember(yTicks, measurer, axisStyle, density) {
-        (yTicks.maxOfOrNull { (_, label) -> measurer.measure(label, axisStyle).size.width } ?: 0) +
-            8f * density.density
+    val goalFigure = Units.format(plan.targetKg, unit)
+    val gutter = remember(yTicks, goalFigure, weights.goal, measurer, axisStyle, density) {
+        val figures = yTicks.map { (_, label) -> label } + listOfNotNull(goalFigure.takeIf { weights.goal })
+        figures.maxOf { measurer.measure(it, axisStyle).size.width } + 8f * density.density
     }
     val dateLabel = remember(measurer, axisStyle, density) { measurer.measure("00-00", axisStyle).size }
     val dateStrip = 5f * density.density + dateLabel.height * 2.1f
@@ -494,19 +495,16 @@ fun WeightChart(
                 }
                 val targetX = if (dated && span > 0) span.toFloat() else win.x1 - 6f
                 // The ring is the finish. A window that opens after the target date has the
-                // goal's level in it and not that day, and its figure is on the axis: written
-                // on the plot as well, it stood on the readings and named them the goal.
+                // goal's level in it and not that day, so there the goal is a figure on the
+                // axis: written on the plot, it stood on the readings and named them the goal.
                 val finishInView = targetX in win.x0..win.x1
-                val goalOnAxis = yTicks.any { (_, label) -> label == Units.format(plan.targetKg, unit) }
-                if (weights.goal && (finishInView || !goalOnAxis)) {
-                    if (finishInView) {
-                        drawCircle(
-                            colors.onSurface,
-                            radius = 3.5f * dpx,
-                            center = Offset(xOf(targetX), yOf(plan.targetKg)),
-                            style = Stroke(width = 1.4f * dpx),
-                        )
-                    }
+                if (weights.goal && finishInView) {
+                    drawCircle(
+                        colors.onSurface,
+                        radius = 3.5f * dpx,
+                        center = Offset(xOf(targetX), yOf(plan.targetKg)),
+                        style = Stroke(width = 1.4f * dpx),
+                    )
                     val goalLabel = measurer.measure(Format.goalLabel(plan.targetKg, unit), goalStyle)
                     // Right of the ring where the window keeps room for it there, else
                     // against the edge; and clear of every line that crosses its width,
@@ -532,8 +530,8 @@ fun WeightChart(
                 }
 
                 // Axis figures, always monospaced.
-                yTicks.forEach { (kg, label) ->
-                    val layout = measurer.measure(label, axisStyle)
+                fun figure(kg: Float, label: String, style: TextStyle) {
+                    val layout = measurer.measure(label, style)
                     drawText(
                         layout,
                         topLeft = Offset(
@@ -542,6 +540,13 @@ fun WeightChart(
                         ),
                     )
                 }
+                val goalOnAxis = weights.goal && !finishInView
+                yTicks.forEach { (kg, label) ->
+                    // The goal's own figure takes the place of any it would touch.
+                    val covered = goalOnAxis && abs(yOf(kg) - yOf(plan.targetKg)) < dateLabel.height
+                    if (!covered) figure(kg, label, axisStyle)
+                }
+                if (goalOnAxis) figure(plan.targetKg, goalFigure, goalStyle)
                 // Where each line reaches the goal, named on the axis it reaches it
                 // on: the plan on its target date, the trend on the date the weights
                 // are actually heading for. Both are marked with a dot on the axis and

@@ -240,7 +240,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-Seventy-three scenarios drive the real UI on an emulator, the account ones against
+Seventy-four scenarios drive the real UI on an emulator, the account ones against
 the real Supabase project — accounts (sign-up with the emailed code, login, password reset and
 change, email change, deletion), the backup round trip, Health Connect in both
 directions, manual logging, widget placement (in both status colours), deleting all data,
@@ -281,7 +281,7 @@ python3 e2e/run.py --skip-build      # reuse the installed APKs
 python3 e2e/run.py backup restore    # a subset
 python3 e2e/text_scale.py            # every screen at 1.0x, 1.3x, 1.5x and 2.0x
 python3 e2e/widget_sizing.py         # every widget at every cell and density
-python3 e2e/chart_matrix.py          # 26 plans, near and far, on one sheet
+python3 e2e/chart_matrix.py          # 28 plans, near and far, on one sheet
 python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
 ```
 

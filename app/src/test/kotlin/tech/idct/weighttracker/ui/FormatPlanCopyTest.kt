@@ -48,12 +48,8 @@ class FormatPlanCopyTest {
 
     @Test
     fun `a plan turned round says what it is now`() {
-        assertEquals(
-            "From 77.5 kg this is a plan to lose 2.5 kg. Tap again to start it.", Format.turnedRound(77.5f, 75f, kg),
-        )
-        assertEquals(
-            "From 74.7 kg this is a plan to gain 0.3 kg. Tap again to start it.", Format.turnedRound(74.7f, 75f, kg),
-        )
+        assertEquals("a plan to lose 2.5 kg", Format.planAim(77.5f, 75f, kg))
+        assertEquals("a plan to gain 0.3 kg", Format.planAim(74.7f, 75f, kg))
     }
 
     @Test

@@ -137,7 +137,10 @@ class RecoveryTest : E2eTestBase() {
      */
     @Test
     fun deletingEverythingIsNotUndoneByALateAnswer() {
-        for (late in listOf("grant_type=refresh_token", "GET /rest/v1/backups", "POST /rest/v1/backups")) {
+        // The look at the cloud copy twice: before there is one, and at the one that went up.
+        val look = "GET /rest/v1/backups"
+        val steps = listOf("grant_type=refresh_token" to 0, look to 0, "POST /rest/v1/backups" to 1, look to 1)
+        for ((late, uploads) in steps) {
             signedInWithAnExpiredToken()
             val answer = CountDownLatch(1)
             server.holds = late to answer
@@ -149,7 +152,8 @@ class RecoveryTest : E2eTestBase() {
             assertEquals("$late: the copy is nobody's here", 0L, stored("wt_backup").getLong("ownedAt", 0L))
             assertEquals("$late: nor its id", null, stored("wt_backup").getString("lastUploadId", null))
             // Only the upload that had already left when everything was deleted.
-            assertEquals("$late: uploads", if (late.startsWith("POST")) 1 else 0, server.uploads)
+            assertEquals("$late: uploads", uploads, server.uploads)
+            assertNotVisible("Backup paused · another device has a newer copy")
             server.holds = null
         }
     }

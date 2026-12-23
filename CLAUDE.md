@@ -525,11 +525,12 @@ wrong.
   it has. An undated goal has no day to be out of view on and is left off the scale by
   weight instead. A dated goal is on the scale from its day onwards, not only while that day
   is in view: the plan line runs on at the goal, and "further on" is wrong once it has gone
-  by. The trend is on the scale as far as it is drawn (`ChartFrame.trendAcross`), because
+  by. A window past that day has no ring, and names the goal in the gutter and not on the
+  plot. The trend is on the scale as far as it is drawn (`ChartFrame.trendAcross`), because
   ahead of a loss plan it is the lowest line there is. `ChartWindowTest` pins the rule in
   the figure it protects: whatever a plan opens on, the band is at least a fifteenth of the
   plot's height.
-  `e2e/chart_matrix.py` draws 26 plans, from a week to two years, as the app and both
+  `e2e/chart_matrix.py` draws 28 plans, from a week to two years, as the app and both
   widgets would, on one sheet in under a minute. Look at it after any change to a chart.
 - Neither chart draws a reading dated after today, and `ChartFrame.readings` is the
   only list they draw from. The home chart used to stop its window at today but keep
@@ -607,8 +608,9 @@ wrong.
   claim it. `AppViewModel.startPlan` writes the confirmed weight as today's entry
   *and* as the plan's origin, so the two cannot disagree; `savePlan` remains the
   edit path and leaves a running plan's origin alone. A weight on the other side of the goal
-  turns the plan round, and `PlanMath.turnsRound` has the dialog say so once. Refused
-  outright, somebody back over an old goal could not start at all.
+  turns the plan round: `PlanMath.turnsRound` keeps the dialog up, and from then on it and its
+  button name the plan being started. Refused outright, somebody back over an old goal could
+  not start at all; said in a toast, whoever missed it started the other plan.
 - A finished plan is not a plan to edit. Both endings — the trophy and the missed
   deadline — route to `Routes.PLAN_RESTART`, which is the same screen with
   `restart = true`: the old plan supplies the goal to aim at again, and everything

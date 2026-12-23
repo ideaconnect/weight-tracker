@@ -19,6 +19,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
@@ -67,6 +69,8 @@ class ChartMatrixTest {
         val entries: List<WeightEntry>,
         val stats: PlanStats,
         val unit: WeightUnit,
+        /** The range tapped in the app; null leaves the chart as it opens. */
+        val chip: String?,
     )
 
     /**
@@ -85,6 +89,7 @@ class ChartMatrixTest {
         /** Days of history from before the plan, coming down from this much heavier. */
         before: Int = 0,
         beforeKg: Float = 0f,
+        chip: String? = null,
     ): Case {
         val start = today.minusDays(day.toLong())
         val dated = span > 0
@@ -108,7 +113,7 @@ class ChartMatrixTest {
             entry(start.minusDays(d.toLong()), from + beforeKg * d / before)
         }
         val entries = earlier + own
-        return Case(name, entries, PlanMath.stats(plan, entries, today), unit)
+        return Case(name, entries, PlanMath.stats(plan, entries, today), unit, chip)
     }
 
     private fun entry(date: LocalDate, kg: Float) =
@@ -141,6 +146,8 @@ class ChartMatrixTest {
         case("no deadline, 45 kg away", 120f, 72f, 0, 40),
         case("history from before", 95f, 80f, 200, 20, before = 200, beforeKg = 15f),
         case("reached and held", 78f, 75f, 60, 90, offKg = 0.2f),
+        case("reached and held, last 7 days", 78f, 75f, 60, 90, offKg = 0.2f, chip = "7d"),
+        case("gained and held, last 7 days", 60f, 65f, 60, 72, offKg = 0.4f, chip = "7d"),
     )
 
     @Test
@@ -173,6 +180,8 @@ class ChartMatrixTest {
             }
             cases.forEachIndexed { index, case ->
                 shown = case
+                compose.waitForIdle()
+                case.chip?.let { compose.onNodeWithText(it).performClick() }
                 compose.waitForIdle()
                 val chart = compose.onNodeWithTag("matrix").captureToImage().asAndroidBitmap()
                 val name = "%02d %s".format(index, case.name)

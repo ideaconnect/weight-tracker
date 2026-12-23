@@ -7,7 +7,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanState
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.ui.Format
@@ -122,8 +124,8 @@ class TrackingTest : E2eTestBase() {
     }
 
     /**
-     * Weighed on the other side of the goal, the plan runs the other way. It says so once and
-     * starts on the second tap: refused, somebody back over an old goal had no way on.
+     * Weighed on the other side of the goal, the plan runs the other way. The dialog names the
+     * plan it is now, and starts that: refused, somebody back over an old goal had no way on.
      */
     @Test
     fun aPlanThatTurnsRoundAsksOnce() {
@@ -139,16 +141,43 @@ class TrackingTest : E2eTestBase() {
         waitFor("What do you weigh today?")
         repeat(6) { tap("−1.0") }
         tap("Start from 74.0 kg")
-        waitFor("From 74.0 kg this is a plan to gain 1.0 kg. Tap again to start it.")
+        waitFor("Your goal is 75.0 kg, so from 74.0 kg this is a plan to gain 1.0 kg.")
         assertEquals("not started yet", null, runBlocking { repo.plan() })
         screenshot("a-plan-to-gain-now")
-        tap("Start from 74.0 kg")
+        tap("Start a plan to gain 1.0 kg")
         waitFor("Left to go")
         runBlocking {
             assertEquals(74.0f, repo.plan()!!.startKg, 0.001f)
             assertEquals(75.0f, repo.plan()!!.targetKg, 0.001f)
         }
         screenshot("started-on-the-second-tap")
+    }
+
+    /** Once at the goal exactly, back over it now, and the same goal again. */
+    @Test
+    fun theSameGoalCanBeSetFromTheWeightItWasLeftAt() {
+        resetApp(seed = false)
+        val left = LocalDate.now().minusDays(30)
+        runBlocking {
+            repo.saveManualEntry(left, 75f)
+            repo.savePlan(
+                Plan(left.minusDays(60), 80f, 75f, PlanMode.BY_DATE, left, null)
+            )
+            // The trophy was shown when it was reached.
+            repo.updateSettings { it.copy(celebratedPlanKey = "${left.minusDays(60)}|75.0|BY_DATE") }
+        }
+        launchApp()
+        tapTab("Plan")
+        tap("New plan")
+        waitFor("A new plan")
+        screenshot("the-goal-is-the-last-weight")
+        tapInScroll("Start this plan")
+        waitFor("What do you weigh today?")
+        repeat(2) { tap("+1.0") }
+        tap("+0.5")
+        tap("Start from 77.5 kg")
+        waitFor("Left to go")
+        assertEquals(77.5f, runBlocking { repo.plan()!!.startKg }, 0.001f)
     }
 
     /**
