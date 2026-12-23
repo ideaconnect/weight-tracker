@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
  *
  * Extras: --ez behind   true (seed a plan the user is behind on)
  *         --ez missed   true (a plan whose target date went by with the goal unmet)
+ *         --ez stopped  true (a plan lost for a week, with a new one suggested)
  *         --ez synced   true (today's reading comes from Health Connect, not by hand)
  *         --ez unlock   true (grant the widget entitlement)
  *         --ez reminder true (leave the daily reminder switched on and armed)
@@ -50,6 +51,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
                         reminder = intent.getBooleanExtra("reminder", false),
                         reminderMinute = intent.getIntExtra("minute", -1).takeIf { it in 0..1439 },
                         missed = intent.getBooleanExtra("missed", false),
+                        stopped = intent.getBooleanExtra("stopped", false),
                         syncedToday = intent.getBooleanExtra("synced", false),
                     )
                 }

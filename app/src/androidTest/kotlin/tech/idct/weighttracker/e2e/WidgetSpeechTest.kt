@@ -167,6 +167,22 @@ class WidgetSpeechTest {
         }
     }
 
+    /** A stopped plan has no picture on any widget, and every one of them says why. */
+    @Test
+    fun aStoppedPlanIsSaidInWordsOnEveryWidget() {
+        runBlocking { SeedData.seed(app, stopped = true, unlock = true) }
+        cases().forEach { case ->
+            val nodes = render(case)
+            assertTrue(
+                "${case.label} never says the plan has stopped: $nodes",
+                nodes.any { it.text?.startsWith(Format.STOPPED) == true },
+            )
+            nodes.mapNotNull { node -> node.text.takeIf { node.description == null } }.forEach { text ->
+                assertTrue("${case.label}: \"$text\" is read as symbols", !Speech.readsAsSymbols(text))
+            }
+        }
+    }
+
     private fun seed(behind: Boolean) = runBlocking {
         SeedData.seed(app, behind = behind, unlock = true, reminder = false, reminderMinute = null)
     }

@@ -154,6 +154,9 @@ adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez clear 
 # A plan whose target date has gone by with the goal not reached
 adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez missed true
 
+# A plan that has been lost for a week, so it has stopped and a new one is suggested
+adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez stopped true
+
 # Today's reading arrives from Health Connect rather than by hand — what the
 # reminder and the plan-start dialog have to tell apart from the user's own answer
 adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez synced true

@@ -876,6 +876,12 @@ Five things asked for after living with the app on a phone.
 
 ### A plan has one state, and the chart always makes sense
 
+- **A lost plan stops, and the next one is offered where the chart was.** After seven
+  days in a row more than 0.6 kg behind the line, Home, the Plan screen and every widget
+  stop drawing a plan nobody is following and show a suggested one: the same goal, from
+  today's weight, at the pace really kept (never under 0.25 kg a week, never steeper than
+  before). One tap starts it. A weight back inside the band picks the old plan up again.
+
 - **A goal met before the plan began no longer finishes it.** Anybody who had
   ever weighed the target — last winter, before putting it back on — was shown
   the trophy and a full bar on the first morning of the new plan. Only readings

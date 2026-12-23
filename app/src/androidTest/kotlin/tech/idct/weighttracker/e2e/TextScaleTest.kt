@@ -83,6 +83,12 @@ class TextScaleTest : E2eTestBase() {
         waitFor("Time is up")
         screenshot("missed")
 
+        // A plan that has stopped, whose card stands where the chart was.
+        resetApp(seed = true, stopped = true, unlock = true)
+        launchApp()
+        waitFor("Suggested plan")
+        screenshot("stopped")
+
         // And day one, where the app has nothing to show and says so.
         resetApp(seed = false)
         runBlocking { repo.updateSettings { it.copy(onboardingComplete = false) } }

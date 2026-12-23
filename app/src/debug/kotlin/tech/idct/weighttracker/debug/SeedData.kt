@@ -44,10 +44,12 @@ object SeedData {
         reminderMinute: Int? = null,
         /**
          * A plan whose deadline went by unmet: the same history, with the target
-         * date pulled back behind today. Implies [behind] — a plan that ran out of
-         * days without reaching its goal was, by then, behind it.
+         * date pulled back behind today. It kept close to its line all the way, or it
+         * would have stopped before its date came.
          */
         missed: Boolean = false,
+        /** A plan lost for more than a week, so it has stopped and a new one is offered. */
+        stopped: Boolean = false,
         /**
          * Today's reading comes from Health Connect rather than by hand, which is
          * what the false "already logged today" reminder was reported over.
@@ -56,58 +58,8 @@ object SeedData {
     ) {
         val repo = WeightRepository.get(app)
         repo.deleteAllData()
-
-        // Day 57 of a 152-day plan — the specification's worked example — anchored to
-        // the device's today, so the fixture keeps those numbers on any date. Absolute
-        // dates rotted twice: first "today" lost its entry after 2026-08-27, then the
-        // plan line fell past the pinned reading and the on-track seed started reading
-        // behind (2026-09-06), and the plan would have expired outright on 2026-11-30.
-        val today = LocalDate.now()
-        val todayIndex = 57
-        val startDate = today.minusDays(todayIndex.toLong())
-        val startKg = 82.4f
-        val plan = Plan(
-            startDate = startDate,
-            startKg = startKg,
-            targetKg = 75.0f,
-            mode = PlanMode.BY_DATE,
-            // A missed plan is the same plan with a deadline that has gone by: day
-            // 50 of the same history, seven days behind today.
-            targetDate = startDate.plusDays(if (missed) 50 else 152),
-            ratePerWeek = null,
-        )
+        val (plan, entries) = fixture(LocalDate.now(), behind, missed, stopped, syncedToday)
         repo.savePlan(plan)
-
-        // The prototype's own sample series: a steady fall with daily noise,
-        // a few missing days, and every fourth reading arriving from a scale.
-        // A missed plan is a plan that nearly made it: the series has to land where
-        // the pinned last reading is (0.7 above a target the plan line reached on day
-        // 50), or the fixture draws a cliff on the final day that no real history has.
-        val slope = when {
-            missed -> (startKg - 75.7f) / todayIndex
-            behind -> 0.0400f
-            else -> 0.05614f
-        }
-        val entries = (0..todayIndex).mapNotNull { d ->
-            if ((d % 7 == 3 || d % 11 == 5) && d != todayIndex) return@mapNotNull null
-            val kg = startKg - slope * d + 0.32f * sin(d * 1.7f) + 0.18f * sin(d * 0.55f)
-            WeightEntry(
-                date = startDate.plusDays(d.toLong()),
-                kg = Units.roundKg(kg),
-                source = if (d % 4 == 2) EntrySource.HEALTH_CONNECT else EntrySource.MANUAL,
-                recordedAt = System.currentTimeMillis() - (todayIndex - d) * 86_400_000L,
-            )
-        }.toMutableList()
-
-        // Today's reading is pinned relative to the plan line — 0.4 kg on the good
-        // side, or 0.7 on the wrong one — which on day 57 is the documented 79.2 and
-        // 80.3, and stays a true "ahead"/"behind" fixture forever.
-        val planToday = PlanMath.planKgAt(plan, todayIndex)
-        entries[entries.lastIndex] = entries.last().copy(
-            kg = Units.roundKg(planToday + if (behind || missed) 0.7f else -0.4f),
-            source = if (syncedToday) EntrySource.HEALTH_CONNECT else EntrySource.MANUAL,
-        )
-
         entries.forEach { entry ->
             if (entry.source == EntrySource.MANUAL) repo.saveManualEntry(entry.date, entry.kg)
         }
@@ -125,9 +77,80 @@ object SeedData {
         WidgetUpdater.updateAll(app)
         Log.i(
             "DebugSeed",
-            "seeded ${entries.size} entries, behind=$behind missed=$missed synced=$syncedToday " +
+            "seeded ${entries.size} entries, behind=$behind missed=$missed stopped=$stopped " +
+                "synced=$syncedToday " +
                 "unlock=$unlock reminder=$reminder minute=$reminderMinute",
         )
+    }
+
+    /**
+     * The plan and its readings, with nothing written anywhere. `SeedFixtureTest` holds
+     * each of them to the state it is named after.
+     *
+     * Day 57 of a 152-day plan — the specification's worked example — anchored to
+     * [today], so the fixture keeps those numbers on any date. Absolute dates rotted
+     * twice: first "today" lost its entry after 2026-08-27, then the plan line fell past
+     * the pinned reading and the on-track seed started reading behind (2026-09-06), and
+     * the plan would have expired outright on 2026-11-30.
+     */
+    internal fun fixture(
+        today: LocalDate,
+        behind: Boolean = false,
+        missed: Boolean = false,
+        stopped: Boolean = false,
+        syncedToday: Boolean = false,
+    ): Pair<Plan, List<WeightEntry>> {
+        val todayIndex = 57
+        val startDate = today.minusDays(todayIndex.toLong())
+        val startKg = 82.4f
+        // A missed plan is the same plan with a deadline that has gone by: day 50 of
+        // the same history, seven days behind today.
+        val span = if (missed) 50 else 152
+        val plan = Plan(
+            startDate = startDate,
+            startKg = startKg,
+            targetKg = 75.0f,
+            mode = PlanMode.BY_DATE,
+            targetDate = startDate.plusDays(span.toLong()),
+            ratePerWeek = null,
+        )
+
+        // The prototype's own sample series: a steady fall with daily noise,
+        // a few missing days, and every fourth reading arriving from a scale.
+        fun trendKg(d: Int): Float = when {
+            // Close to its own line until the date, half a kilo short of the goal, and
+            // holding there since. Its noise is damped below for the same reason: one
+            // good morning would have reached the goal.
+            missed -> startKg - 6.9f / span * minOf(d, span)
+            stopped -> startKg - 0.0200f * d
+            behind -> startKg - 0.0400f * d
+            else -> startKg - 0.05614f * d
+        }
+        val noise = if (missed) 0.6f else 1f
+        val entries = (0..todayIndex).mapNotNull { d ->
+            if ((d % 7 == 3 || d % 11 == 5) && d != todayIndex) return@mapNotNull null
+            val kg = trendKg(d) + noise * (0.32f * sin(d * 1.7f) + 0.18f * sin(d * 0.55f))
+            WeightEntry(
+                date = startDate.plusDays(d.toLong()),
+                kg = Units.roundKg(kg),
+                source = if (d % 4 == 2) EntrySource.HEALTH_CONNECT else EntrySource.MANUAL,
+                recordedAt = System.currentTimeMillis() - (todayIndex - d) * 86_400_000L,
+            )
+        }.toMutableList()
+
+        // Today's reading is pinned relative to the plan line: 0.4 kg on the good side,
+        // 0.7 on the wrong one, or 1.7 where the plan has been lost. On day 57 the first
+        // two are the documented 79.2 and 80.3, and they stay true fixtures forever.
+        val offPlan = when {
+            stopped -> 1.7f
+            behind || missed -> 0.7f
+            else -> -0.4f
+        }
+        entries[entries.lastIndex] = entries.last().copy(
+            kg = Units.roundKg(PlanMath.planKgAt(plan, todayIndex) + offPlan),
+            source = if (syncedToday) EntrySource.HEALTH_CONNECT else EntrySource.MANUAL,
+        )
+        return plan to entries
     }
 
     /**

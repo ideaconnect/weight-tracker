@@ -183,6 +183,7 @@ abstract class E2eTestBase {
         reminderMinute: Int? = null,
         /** A plan whose target date has gone by with the goal not reached. */
         missed: Boolean = false,
+        stopped: Boolean = false,
         /** Today's reading arrives from Health Connect rather than by hand. */
         syncedToday: Boolean = false,
         signedIn: Pair<String, String>? = null,
@@ -213,6 +214,7 @@ abstract class E2eTestBase {
             reminder = reminder,
             reminderMinute = reminderMinute,
             missed = missed,
+            stopped = stopped,
             syncedToday = syncedToday,
         )
         repo.updateSettings { it.copy(onboardingComplete = true) }

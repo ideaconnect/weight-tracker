@@ -26,12 +26,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanStats
+import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
@@ -219,6 +223,83 @@ fun HeldGoalCard(stats: PlanStats, unit: WeightUnit, onNewGoal: () -> Unit) {
             icon = WtIcons.Flag,
             height = 46.dp,
         )
+    }
+}
+
+/**
+ * A plan that has stopped, and the one to start instead. It stands where the chart
+ * stood: a line that has been out of reach for a week has nothing left to say about
+ * today, and drawing it only squeezes the readings into a corner of the plot.
+ *
+ * The next plan is offered as numbers rather than as an errand — goal, date, pace
+ * and what it asks for in energy — so taking it is one tap, and [onChange] opens the
+ * editor on the same figures for somebody who wants others.
+ */
+@Composable
+fun StoppedPlanCard(
+    stats: PlanStats,
+    suggested: SuggestedPlan,
+    unit: WeightUnit,
+    onStart: (SuggestedPlan) -> Unit,
+    onChange: () -> Unit,
+) {
+    val colors = WtTheme.colors
+    WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 18.dp, modifier = Modifier.testTag("stopped-plan")) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(
+                WtIcons.DatePassed,
+                contentDescription = null,
+                modifier = Modifier.size(21.dp),
+                tint = colors.behind,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    Format.STOPPED,
+                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    color = colors.onSurface,
+                )
+                Text(
+                    Format.stoppedNote(stats, unit),
+                    style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
+                    color = colors.muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
+        Spacer(Modifier.height(16.dp))
+        Text("Suggested plan", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+        Spacer(Modifier.height(5.dp))
+        Text(
+            Format.suggestedGoal(suggested, unit),
+            style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp),
+            color = colors.onSurface,
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            Format.suggestedPace(suggested, unit),
+            style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
+            color = colors.muted,
+        )
+        val asked = PlanMath.stats(suggested.plan, emptyList(), suggested.plan.startDate)
+        Format.draftEnergy(asked)?.let { line ->
+            val spoken = Format.spokenDraftEnergy(asked) ?: line
+            Text(
+                line,
+                style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
+                color = colors.muted,
+                modifier = Modifier.semantics { contentDescription = spoken },
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        PrimaryButton(
+            "Start this plan",
+            onClick = { onStart(suggested) },
+            icon = WtIcons.Restart,
+            height = 46.dp,
+        )
+        Spacer(Modifier.height(10.dp))
+        SecondaryButton("Change it", onClick = onChange, height = 46.dp)
     }
 }
 

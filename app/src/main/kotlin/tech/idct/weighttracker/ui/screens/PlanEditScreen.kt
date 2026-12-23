@@ -96,7 +96,9 @@ fun PlanEditScreen(
     // What is being edited, if anything: a restart keeps the goal in view but not
     // the pinned origin, because a new plan starts today by definition.
     val plan = state.plan.takeIf { !restart }
-    val goalBasis = state.plan
+    // A stopped plan is replaced by the one suggested for it, so "Change it" opens on
+    // the figures the reader was just looking at rather than on the ones that failed.
+    val goalBasis = state.stats?.suggestion?.plan.takeIf { restart } ?: state.plan
     val today = state.today
     // Provisional for a new plan — it drives the paces previewed here, and the start
     // dialog confirms the real one against today before anything is saved.

@@ -22,6 +22,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.PlanState
+import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
@@ -47,6 +49,7 @@ fun PlanScreen(
     state: AppUiState,
     onEdit: () -> Unit,
     onNewPlan: () -> Unit,
+    onStartSuggested: (SuggestedPlan) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = WtTheme.colors
@@ -68,9 +71,9 @@ fun PlanScreen(
         ) {
             Text("Plan", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
             // A finished plan is not a plan to edit: editing keeps the pinned origin,
-            // so both endings lead to the restart flow the trophy and the missed
-            // screen already use — the one action a week of use would tap here.
-            val finished = stats != null && (stats.reached || stats.missed)
+            // so both endings, and a plan that has stopped, lead to the restart flow
+            // the trophy and the missed screen already use.
+            val finished = stats != null && stats.state != PlanState.RUNNING
             Box(
                 modifier = Modifier
                     .height(WtDimens.touchTarget)
@@ -109,6 +112,9 @@ fun PlanScreen(
         }
 
         if (stats.missed) MissedPlanCard(stats, unit, onNewPlan)
+        stats.suggestion?.let { suggested ->
+            StoppedPlanCard(stats, suggested, unit, onStart = onStartSuggested, onChange = onNewPlan)
+        }
 
         WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 18.dp) {
             Row(
@@ -208,9 +214,9 @@ fun PlanScreen(
                     valueColor = if (stats.lostKg < 0f) colors.behind else colors.onTrack,
                 )
                 StatLine("Left to go", Units.formatWithUnit(stats.leftKg, unit))
-                // A reached plan asks for nothing; "0.00 kg" beside Home's "Goal
-                // reached" was the same fact said worse.
-                val asking = stats.hasRate && !stats.reached
+                // Only a running plan asks for anything; "0.00 kg" beside Home's
+                // "Goal reached" was the same fact said worse.
+                val asking = stats.hasRate
                 StatLine(
                     "Needed per day",
                     if (asking) Units.formatWithUnit(stats.neededPerDay, unit, 2) else "—",

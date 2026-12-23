@@ -106,6 +106,13 @@ class AccessibilityChecksTest : E2eTestBase() {
         device.pressBack()
         compose.waitForIdle()
 
+        // The card a stopped plan puts where the chart was.
+        resetApp(seed = true, stopped = true)
+        launchApp()
+        waitFor("Suggested plan")
+        tapTab("Plan")
+        waitFor("Suggested plan")
+
         // Onboarding, which a first-time user cannot avoid.
         resetApp(seed = false)
         runBlocking { repo.updateSettings { it.copy(onboardingComplete = false) } }

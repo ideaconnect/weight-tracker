@@ -174,8 +174,9 @@ object Format {
 
     /** [weekPace] said aloud, for the same reason. */
     fun spokenWeekPace(stats: PlanStats, unit: WeightUnit): String =
-        if (stats.hasRate) {
-            "the plan asks ${Units.format(stats.planRatePerDay * 7f, unit, 2)} ${unit.label} a week"
+        if (stats.hasRate || stats.stopped) {
+            val verb = if (stats.stopped) "asked" else "asks"
+            "the plan $verb ${Units.format(stats.planRatePerDay * 7f, unit, 2)} ${unit.label} a week"
         } else {
             weekPace(stats, unit).lowercase()
         }
@@ -210,10 +211,10 @@ object Format {
         return "about ${stats.neededKcalRounded} kcal a day $word needed"
     }
 
-    /** What the plan asks of a week, for as long as it is asking for anything. */
+    /** What the plan asks of a week, or asked until it stopped. */
     fun weekPace(stats: PlanStats, unit: WeightUnit): String = when {
         stats.reached -> "Goal reached"
-        stats.stopped -> STOPPED
+        stats.stopped -> "Plan asked ${Units.format(stats.planRatePerDay * 7f, unit, 2)} / week"
         !stats.dated -> "Open-ended goal"
         stats.targetDatePassed -> "Target date passed"
         else -> "Plan asks ${Units.format(stats.planRatePerDay * 7f, unit, 2)} / week"

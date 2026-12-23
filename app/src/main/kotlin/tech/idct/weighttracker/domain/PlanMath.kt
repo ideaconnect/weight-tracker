@@ -509,17 +509,6 @@ object PlanMath {
         // margin from the plan line belongs to a journey already finished.
         val overGoalKg = (currentKg - plan.targetKg) * direction
 
-        // §6's amber, and on a reached plan it is the margin over the goal that
-        // decides it rather than the margin from a plan line the reader has already
-        // left behind. The threshold is the same one, deliberately: one rule governs
-        // the colour everywhere, so a bounce that reads as "over" reads as amber for
-        // exactly the reason it reads as "behind" on a plan still running.
-        val behind = if (reached) {
-            overGoalKg > BEHIND_THRESHOLD_KG
-        } else {
-            scheduleStarted && aheadKg < -BEHIND_THRESHOLD_KG
-        }
-
         val lostKg = (plan.startKg - currentKg) * direction
         val leftKg = max(0f, (currentKg - plan.targetKg) * direction)
 
@@ -540,6 +529,19 @@ object PlanMath {
             else -> PlanState.RUNNING
         }
         val running = state == PlanState.RUNNING
+
+        // §6's amber, and on a reached plan it is the margin over the goal that
+        // decides it rather than the margin from a plan line the reader has already
+        // left behind. The threshold is the same one, deliberately: one rule governs
+        // the colour everywhere, so a bounce that reads as "over" reads as amber for
+        // exactly the reason it reads as "behind" on a plan still running. A stopped
+        // plan stopped for being behind, whatever this morning's margin is.
+        val behind = when (state) {
+            PlanState.REACHED -> overGoalKg > BEHIND_THRESHOLD_KG
+            PlanState.STOPPED -> true
+            else -> scheduleStarted && aheadKg < -BEHIND_THRESHOLD_KG
+        }
+
         val planRatePerDay = if (dated && span > 0) (plan.startKg - plan.targetKg) * direction / span else 0f
         val neededPerDay = if (dated && running && !targetDatePassed) leftKg / daysLeft else 0f
 

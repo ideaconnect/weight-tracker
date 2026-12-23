@@ -85,6 +85,11 @@ SCENARIOS = [
      "and the new plan it offers keeps the original goal and starts from today."),
     ("missed-plan-card", "TrackingTest#aMissedPlanKeepsItsWayForward",
      "Dismissing that ending leaves the same offer on Home and on the Plan screen."),
+    ("plan-stopped", "TrackingTest#aStoppedPlanMakesWayForTheNextOne",
+     "A plan more than 0.6 kg behind its line for a week stops: a suggested plan stands where the "
+     "chart was, on Home and on the Plan screen, and one tap starts it and brings the chart back."),
+    ("plan-resumed", "TrackingTest#aWeightBackInTheBandResumesAStoppedPlan",
+     "A stopped plan is not final: one weigh-in back inside the band picks it up again."),
     ("history-edit", "HistoryTest#editingAnEntryFromTheListMovesEverythingDerivedFromIt",
      "Correct a weight from the History list: the row, the sheet's source sentence, Home's "
      "margin and the snapshot the widgets draw from all follow it."),
@@ -179,8 +184,8 @@ SCENARIOS = [
      "nothing posted by hand."),
     ("temporal-plan", "TemporalTest#planFollowsTheCalendar",
      "The clock moves from day 57 to day 92 of the plan and nothing else does: the same 79.2 kg reads "
-     "0.4 ahead, 0.1 ahead, 0.3 behind, 1.3 behind, the daily rate climbs from 0.04 to 0.07 kg, and the "
-     "projected finish slides past the deadline. One weigh-in on day 92 puts it back on the good side."),
+     "0.4 ahead, 0.1 ahead, 0.3 behind, 0.7 behind, the daily rate climbs from 0.04 to 0.06 kg, and on "
+     "day 86, after seven days outside the band, the plan stops. One weigh-in on day 92 picks it up."),
     ("temporal-widgets", "TemporalTest#widgetsFollowTheCalendar",
      "The ring and the bar are placed on day 57 and then only the clock moves: with the app closed, both "
      "widgets redraw themselves amber for day 71 — read back from the launcher's own pixels."),

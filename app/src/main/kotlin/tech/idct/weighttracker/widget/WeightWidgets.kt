@@ -277,6 +277,7 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
                     when {
                         !data.unlocked -> LockedState(data, palette, locked)
                         !data.hasPlan -> NoPlanState(palette)
+                        data.stats?.stopped == true -> StoppedState(data, palette, locked)
                         else -> Content(data, palette)
                     }
                 }
@@ -285,7 +286,7 @@ abstract class BaseWeightWidget : GlanceAppWidget() {
     }
 }
 
-/** What [LockedState] needs of a widget: what it loses, and the box its type scales in. */
+/** What [BriefState] needs of a widget: what a lock takes away, and the box its type scales in. */
 class LockedDesign(
     val missing: String,
     val designWidthDp: Float,
@@ -315,7 +316,46 @@ class LockedDesign(
  * because type is asked for in sp and the reader's setting multiplies it.
  */
 @Composable
-private fun LockedState(data: WidgetData, palette: WidgetPalette, locked: LockedDesign) {
+private fun LockedState(data: WidgetData, palette: WidgetPalette, locked: LockedDesign) =
+    BriefState(
+        data, palette, locked,
+        notes = listOf("Unlock for ${locked.missing}", "Tap to unlock", "Unlock"),
+    )
+
+/**
+ * A plan that has stopped, on every size: the weight, the goal, and the plan to start
+ * instead. A chart, a ring or a bar would go on measuring against a line that has been
+ * out of reach for a week, which is the picture the reader is being spared. Tapping
+ * opens Home, where the suggestion can be taken.
+ */
+@Composable
+private fun StoppedState(data: WidgetData, palette: WidgetPalette, design: LockedDesign) {
+    val suggested = data.stats?.suggestion
+    BriefState(
+        data, palette, design,
+        notes = listOf("${Format.STOPPED}. Tap for a new one", Format.STOPPED),
+        noteColor = palette.behindColor,
+        details = listOfNotNull(
+            suggested?.let { "Suggested: " + Format.suggestedGoal(it, data.unit) },
+        ),
+    )
+}
+
+/**
+ * A weight, the goal beside it, and one line in place of the picture: what a widget
+ * shows when it has no picture to show.
+ */
+@Composable
+private fun BriefState(
+    data: WidgetData,
+    palette: WidgetPalette,
+    locked: LockedDesign,
+    /** The same line at falling lengths; the longest that fits is the one drawn. */
+    notes: List<String>,
+    noteColor: Int = palette.muted,
+    /** Further lines, each drawn only where the cell has the height and the width. */
+    details: List<String> = emptyList(),
+) {
     val context = LocalContext.current
     val c = cell(locked.designWidthDp, locked.designHeightDp, locked.maxScale)
 
@@ -354,13 +394,18 @@ private fun LockedState(data: WidgetData, palette: WidgetPalette, locked: Locked
     } ?: 0f
     // The longest of these that fits. On one line the weight is beside it and takes
     // its width out of the budget first.
-    fun noteFor(room: Float) = listOf("Unlock for ${locked.missing}", "Tap to unlock", "Unlock")
-        .firstOrNull { WidgetPainter.textWidthDp(context, it, noteSp) <= room }
-        ?: "Unlock"
+    fun noteFor(room: Float) =
+        notes.firstOrNull { WidgetPainter.textWidthDp(context, it, noteSp) <= room } ?: notes.last()
     val note = noteFor(if (twoLines) available else available - weightW - gap)
     val goal = goalText?.takeIf { g ->
         twoLines && weightW + gap + WidgetPainter.textWidthDp(context, g, goalSp) <= available
     }
+    // What the two lines leave, spent on whole extra lines or not at all.
+    val noteH = c.lineH(noteSp, 1.35f)
+    val spare = c.height - c.lineH(weightSp, 1.35f) - gap - noteH
+    val shownDetails = details
+        .filter { WidgetPainter.textWidthDp(context, it, noteSp) <= available }
+        .take(if (twoLines) (spare / (noteH + gap)).toInt().coerceAtLeast(0) else 0)
 
     Column(
         modifier = GlanceModifier.fillMaxSize(),
@@ -390,7 +435,7 @@ private fun LockedState(data: WidgetData, palette: WidgetPalette, locked: Locked
                 Text(
                     note,
                     style = TextStyle(
-                        color = ColorProvider(Color(palette.muted)),
+                        color = ColorProvider(Color(noteColor)),
                         fontSize = noteSp.sp,
                         textAlign = TextAlign.End,
                     ),
@@ -435,11 +480,22 @@ private fun LockedState(data: WidgetData, palette: WidgetPalette, locked: Locked
         Text(
             note,
             style = TextStyle(
-                color = ColorProvider(Color(palette.muted)),
+                color = ColorProvider(Color(noteColor)),
                 fontSize = noteSp.sp,
             ),
             maxLines = 1,
         )
+        shownDetails.forEach { line ->
+            Spacer(GlanceModifier.height(gap.dp))
+            Text(
+                line,
+                style = TextStyle(
+                    color = ColorProvider(Color(palette.muted)),
+                    fontSize = noteSp.sp,
+                ),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -589,7 +645,7 @@ class RingWidget : BaseWeightWidget() {
         // ring the difference instead of leaving a hole.
         val labelH = c.lineH(labelSp, 1.5f)
         val kcalH = c.lineH(kcalSp, 1.5f)
-        val kcal = kcalLabel(stats)?.takeIf { c.height - labelH - kcalH - gap >= c.space(40f) }
+        val kcal = Format.kcalCompact(stats)?.takeIf { c.height - labelH - kcalH - gap >= c.space(40f) }
         val label = c.height - labelH - gap >= c.space(28f)
         val labelsH = (if (label) labelH else 0f) + (if (kcal != null) kcalH else 0f)
         val ringBox = (c.height - labelsH - (if (labelsH > 0f) gap else 0f)).coerceAtLeast(16f)
@@ -684,7 +740,7 @@ class BarWidget : BaseWeightWidget() {
         // what limits the scale: c.text(190f) inverts back to exactly c.width, so it
         // answered yes at the very size that had nothing to spare. At 1.3x the three
         // labels ran together into one word.
-        val kcal = kcalLabel(stats)?.takeIf { label ->
+        val kcal = Format.kcalCompact(stats)?.takeIf { label ->
             val ink = WidgetPainter.textWidthDp(
                 context, Units.format(stats.currentKg, data.unit), headerSp * k, medium = true,
             ) +
@@ -823,7 +879,7 @@ class ChartWidget : BaseWeightWidget() {
         // the figure it replaces, and the right column sits beside the weight on one
         // row. A dp budget cannot see the reader's text setting, so this asks the
         // face Glance will really lay out (see WidgetPainter.textWidthDp).
-        val kcal = kcalLabel(stats)?.takeIf { label ->
+        val kcal = Format.kcalCompact(stats)?.takeIf { label ->
             val ink = WidgetPainter.textWidthDp(
                 context, Units.format(stats.currentKg, data.unit), bigSp, medium = true,
             ) +
@@ -869,7 +925,7 @@ class ChartWidget : BaseWeightWidget() {
                 Spacer(GlanceModifier.defaultWeight())
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        weekChangeLabel(stats, data) + " / 7d",
+                        Format.weekChange(stats, data.unit) + " / 7d",
                         style = TextStyle(
                             color = ColorProvider(Color(palette.accent)),
                             fontSize = smallSp.sp,
@@ -976,7 +1032,7 @@ class BigWidget : BaseWeightWidget() {
 
         // A quarter-width tile cannot hold "370 kcal", so the energy figure is a
         // full-width line under the chart instead — the same place the app puts it.
-        val kcal = kcalLabel(stats)
+        val kcal = Format.kcalCompact(stats)
 
         // Every other row has a known height, so the chart takes the remainder — and
         // takes it as a weight, so it grows into a cell bigger than the one reported
@@ -1168,7 +1224,7 @@ class GlanceWidget : BaseWeightWidget() {
         // all fit the span; a narrow 4x1 keeps the plain "left" label instead. The
         // em counts this replaces (`subSp * 13f`) could not see the reader's text
         // setting, so the same strip fitted or clipped by the font scale alone.
-        val kcal = kcalLabel(stats)?.takeIf { label ->
+        val kcal = Format.kcalCompact(stats)?.takeIf { label ->
             val line = "${remainingLabel(stats, data)} · $label"
             val ink = WidgetPainter.textWidthDp(context, line, subSp * k) +
                 WidgetPainter.textWidthDp(context, pctLabel(stats), weightSp * k, medium = true)
@@ -1327,28 +1383,6 @@ class GlanceCompactWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 // ---- shared labels ---------------------------------------------------------
-
-private fun weekChangeLabel(stats: PlanStats, data: WidgetData): String {
-    val change = stats.weekChangeKg ?: return "—"
-    // weekChangeKg is positive when moving the right way; show it as the weight moved.
-    val asWeight = -change * stats.direction
-    return Units.formatSigned(asWeight, data.unit)
-}
-
-/**
- * The daily energy figure, mirroring Format.kcalCompact: "−370 kcal / day" is the
- * deficit a loss plan asks for, "+370" the surplus of a gain plan. Null hides the
- * line when there is no rate or nothing left, and the out-of-reach sentence takes
- * its place once the catch-up rate has run past what anybody could act on — the
- * same words the home screen prints, because a widget saying something different
- * about the same plan is the drift this file exists to avoid.
- */
-private fun kcalLabel(stats: PlanStats): String? {
-    if (!stats.hasKcal) return null
-    if (stats.kcalOutOfReach) return Format.OUT_OF_REACH
-    val sign = if (stats.direction > 0) "−" else "+"
-    return "$sign${stats.neededKcalRounded} kcal / day"
-}
 
 /** Muted for a figure, amber for the sentence that replaces it. */
 private fun kcalColour(stats: PlanStats, palette: WidgetPalette): Int =

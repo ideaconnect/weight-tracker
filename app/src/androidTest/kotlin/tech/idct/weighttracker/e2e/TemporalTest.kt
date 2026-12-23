@@ -76,10 +76,10 @@ class TemporalTest : E2eTestBase() {
     // ---------------------------------------------------------------- the plan
 
     /**
-     * One fixture, five dates, and not a single row changed between the first four:
-     * 0.4 kg ahead, 0.1 ahead, 0.3 behind, 1.3 behind — because the plan line kept
-     * falling while the user's weight did not. Then one weigh-in on the last date
-     * puts them back on the good side, to show the verdict is not a ratchet.
+     * One fixture, six dates, and not a single row changed between the first five:
+     * 0.4 kg ahead, 0.1 ahead, 0.3 behind, 0.7 behind, and then stopped — because the
+     * plan line kept falling while the user's weight did not. Then one weigh-in on the
+     * last date picks the plan up again, to show the verdict is not a ratchet.
      *
      * The app is sent to the background and brought back rather than relaunched:
      * the view model re-reads the day when the screen comes back, and that is the
@@ -127,17 +127,33 @@ class TemporalTest : E2eTestBase() {
         waitFor("—")
         screenshot("day-71-2026-09-10-home-0.3-kg-behind")
 
-        // Five weeks on. The weight has not moved, so "lost so far" and "left to go"
-        // are frozen — but the plan now asks for 0.07 kg a day instead of 0.04, and
-        // the projected finish has slid from before the deadline to after it.
-        travelAndResume(day(92))
-        assertHome(target = "77.9", verdict = "1.3 kg behind", chip = "+1.3 vs plan")
-        screenshot("day-92-2026-10-01-home-1.3-kg-behind")
+        // Three weeks on, outside the band for the second day. The weight has not
+        // moved, so "lost so far" and "left to go" are frozen, but the plan now asks
+        // for 0.06 kg a day instead of 0.04 and the projected finish has slid from
+        // three weeks before the deadline to the deadline itself.
+        travelAndResume(day(80))
+        assertHome(target = "78.5", verdict = "0.7 kg behind", chip = "+0.7 vs plan")
+        screenshot("day-80-2026-09-19-home-0.7-kg-behind")
 
         tapTab("Plan")
-        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.07 kg", pace = "2026-12-12")
-        screenshot("day-92-2026-10-01-plan-0.07-kg-a-day")
+        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.06 kg", pace = "2026-11-30")
+        screenshot("day-80-2026-09-19-plan-0.06-kg-a-day")
         tapTab("Home")
+
+        // The seventh day outside it is day 85, and the seven are only complete once
+        // it is over. That morning the plan is still there; the next one it is not.
+        travelAndResume(day(85))
+        waitFor("0.9 kg behind")
+        assertNotVisible("Suggested plan")
+        travelAndResume(day(86))
+        waitFor("Suggested plan")
+        waitFor("75.0 kg by 2026-12-21")
+        compose.onNodeWithTag("chart").assertDoesNotExist()
+        screenshot("day-86-2026-09-25-home-stopped")
+
+        travelAndResume(day(92))
+        waitFor("75.0 kg by 2026-12-27")
+        screenshot("day-92-2026-10-01-home-still-stopped")
 
         // And it is not a ratchet: one weigh-in on the day the clock says it is,
         // and the same plan reads green again.
@@ -510,7 +526,14 @@ class TemporalTest : E2eTestBase() {
         screenshot("day-71-2026-09-10-chart-same-frame-today-moved")
 
         // Past the deadline, the frame follows today rather than stopping at a date
-        // in the past: a plan that ran out of days still shows where it got to.
+        // in the past: a plan that ran out of days still shows where it got to. Kept
+        // near its line until then, because one left alone would have stopped.
+        runBlocking {
+            val plan = repo.plan()!!
+            (78L..150L step 6).forEach { d ->
+                repo.saveManualEntry(day(d), Units.roundKg(PlanMath.planKgAt(plan, d.toInt()) + 0.3f))
+            }
+        }
         travelAndResume(day(160))
         val late = chartFrame()
         assertEquals("the plan still starts where it started", early.from, late.from)
@@ -518,7 +541,7 @@ class TemporalTest : E2eTestBase() {
         assertEquals(day(160), late.today)
         assertEquals(
             "a month past the deadline the ending is named, not the margin",
-            "target date passed, 4.2 kg to go",
+            "target date passed, 0.4 kg to go",
             late.verdict,
         )
         screenshot("day-160-2026-12-08-chart-past-the-deadline")

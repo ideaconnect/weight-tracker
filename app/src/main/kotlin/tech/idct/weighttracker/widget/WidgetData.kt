@@ -60,7 +60,7 @@ data class WidgetData(
             unlocked, unit, dark, today,
             plan?.startDate, plan?.startKg, plan?.targetKg, plan?.targetDate, plan?.mode,
             entries.size, last?.date, last?.kg, last?.source,
-            stats?.aheadKg, stats?.behind, stats?.progress, stats?.reached, stats?.missed,
+            stats?.aheadKg, stats?.behind, stats?.progress, stats?.state,
             stats?.neededPerDay, stats?.projectedFinish, stats?.weekChangeKg,
         ).joinToString("|")
     }

@@ -7,7 +7,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.PlanState
 import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.ui.Format
 import java.time.LocalDate
 
 /** Logging, the plan verdicts, and the finish line. */
@@ -214,6 +217,65 @@ class TrackingTest : E2eTestBase() {
         waitFor("Target date passed")
         screenshot("missed-card-on-plan")
     }
+
+    /**
+     * A plan lost for a week stops. The plan to start instead stands where the chart
+     * was, on Home and on the Plan screen, and taking it is one tap: the chart comes
+     * back on the same screen, drawn over the new plan.
+     */
+    @Test
+    fun aStoppedPlanMakesWayForTheNextOne() {
+        resetApp(seed = true, stopped = true)
+        launchApp()
+        waitForHome()
+        waitFor("Suggested plan")
+        waitFor("0.25 kg a week from 81.3 kg, gentler than before.")
+        compose.onNodeWithTag("chart").assertDoesNotExist()
+        waitFor("To the goal")
+        assertNotVisible("Today's target")
+        screenshot("stopped-home")
+
+        tapTab("Plan")
+        waitFor("Suggested plan")
+        waitFor("New plan")
+        screenshot("stopped-plan")
+
+        // The editor opens on the suggestion and not on the plan that failed.
+        val suggested = runBlocking { stats().suggestion!!.plan }
+        tapInScroll("Change it")
+        waitFor("A new plan")
+        waitFor(suggested.targetDate!!.format(Format.isoDate), substring = true)
+        screenshot("stopped-change-it")
+        device.pressBack()
+        compose.waitForIdle()
+
+        tapTab("Home")
+        tapInScroll("Start this plan")
+        waitUntilGone("Suggested plan")
+        compose.onNodeWithTag("chart").assertExists()
+        waitFor("Starts from today")
+        runBlocking {
+            assertEquals("the plan that was offered is the plan that runs", suggested, repo.plan())
+            assertEquals(PlanState.RUNNING, stats().state)
+        }
+        screenshot("stopped-new-plan-running")
+    }
+
+    /** And it is not final: a weight back inside the band picks the old plan up again. */
+    @Test
+    fun aWeightBackInTheBandResumesAStoppedPlan() {
+        resetApp(seed = true, stopped = true)
+        launchApp()
+        waitFor("Suggested plan")
+        tapByDescription("Log weight")
+        logWeightViaKeypad("79.9")
+        waitUntilGone("Suggested plan")
+        waitFor("0.3 kg behind")
+        compose.onNodeWithTag("chart").assertExists()
+        screenshot("stopped-resumed")
+    }
+
+    private suspend fun stats() = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
 
     /**
      * §3 pins startDate and startKg when the plan is created, so *editing* a plan
