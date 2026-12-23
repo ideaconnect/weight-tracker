@@ -187,11 +187,12 @@ class PlanMathTest {
 
     @Test
     fun `the target date itself has not passed`() {
-        val onTheDay = PlanMath.stats(samplePlan, sampleEntries, LocalDate.of(2026, 11, 30))
+        val kept = mornings(152) { 82.6f - it * 0.0487f }
+        val onTheDay = PlanMath.stats(samplePlan, kept, LocalDate.of(2026, 11, 30))
         assertFalse("the deadline day is still the deadline", onTheDay.targetDatePassed)
         assertTrue(onTheDay.hasRate)
 
-        val dayAfter = PlanMath.stats(samplePlan, sampleEntries, LocalDate.of(2026, 12, 1))
+        val dayAfter = PlanMath.stats(samplePlan, kept, LocalDate.of(2026, 12, 1))
         assertTrue(dayAfter.targetDatePassed)
         assertFalse(dayAfter.hasRate)
     }
@@ -511,8 +512,9 @@ class PlanMathTest {
 
     @Test
     fun `a deadline that goes by unmet is a missed plan`() {
-        val lapsed = samplePlan.copy(targetDate = LocalDate.of(2026, 8, 1))
-        val stats = PlanMath.stats(lapsed, sampleEntries, today)
+        // Followed to the end and 0.4 kg short on the day.
+        val nearly = mornings(152) { 82.8f - it * 0.0487f }
+        val stats = PlanMath.stats(samplePlan, nearly, LocalDate.of(2026, 12, 1))
         assertTrue(stats.targetDatePassed)
         assertTrue(stats.missed)
         assertFalse(stats.reached)
@@ -536,9 +538,10 @@ class PlanMathTest {
 
     @Test
     fun `the deadline day itself has not been missed`() {
-        val ends = samplePlan.copy(targetDate = today)
-        assertFalse(PlanMath.stats(ends, sampleEntries, today).missed)
-        assertTrue(PlanMath.stats(ends, sampleEntries, today.plusDays(1)).missed)
+        val nearly = mornings(152) { 82.8f - it * 0.0487f }
+        val ends = samplePlan.targetDate!!
+        assertFalse(PlanMath.stats(samplePlan, nearly, ends).missed)
+        assertTrue(PlanMath.stats(samplePlan, nearly, ends.plusDays(1)).missed)
     }
 
     @Test
@@ -646,7 +649,9 @@ class PlanMathTest {
     @Test
     fun `the plan rate is the same figure on day one and day one hundred`() {
         val early = PlanMath.stats(samplePlan, sampleEntries, start.plusDays(1))
-        val late = PlanMath.stats(samplePlan, sampleEntries, start.plusDays(100))
+        // Half a kilo off the line all along: inside the band, so still running.
+        val trailing = mornings(100) { 82.9f - it * 0.0487f }
+        val late = PlanMath.stats(samplePlan, trailing, start.plusDays(100))
         assertEquals(early.planKcalRounded, late.planKcalRounded)
         assertTrue("the catch-up rate does move", late.neededKcalRounded > early.neededKcalRounded)
     }
@@ -727,5 +732,93 @@ class PlanMathTest {
         assertFalse(Units.isPlausible(401f, WeightUnit.KG))
         assertTrue(Units.isPlausible(174.6f, WeightUnit.LB))
         assertFalse(Units.isPlausible(40f, WeightUnit.LB))
+    }
+
+    // ---- the plan that replaces a stopped one ------------------------------
+
+    private fun stoppedOn(day: Int, plan: Plan = samplePlan, kg: (Int) -> Float): PlanStats {
+        val stats = PlanMath.stats(plan, mornings(day, kg), start.plusDays(day.toLong()))
+        assertTrue("the fixture is a stopped plan", stats.stopped)
+        return stats
+    }
+
+    @Test
+    fun `the band and the week are both exact`() {
+        fun off(kg: Float, days: Int) = PlanMath.stats(
+            samplePlan,
+            // On the line until day 50, then [kg] over it.
+            mornings(50 + days) { PlanMath.planKgAt(samplePlan, it) + if (it > 50) kg else 0f },
+            start.plusDays(50L + days),
+        ).state
+        assertEquals("on the edge of the band is inside it", PlanState.RUNNING, off(0.6f, 20))
+        assertEquals("six days are not a week", PlanState.RUNNING, off(0.7f, 6))
+        assertEquals(PlanState.STOPPED, off(0.7f, 7))
+        assertEquals("far ahead is not lost", PlanState.RUNNING, off(-3f, 20))
+    }
+
+    @Test
+    fun `one morning inside the band picks a stopped plan up again`() {
+        val far = mornings(60) { PlanMath.planKgAt(samplePlan, it) + if (it > 40) 1f else 0f }
+        val day61 = start.plusDays(61)
+        assertTrue(PlanMath.stats(samplePlan, far, day61).stopped)
+        val back = far + WeightEntry(day61, PlanMath.planKgAt(samplePlan, 61) + 0.5f, EntrySource.MANUAL)
+        val stats = PlanMath.stats(samplePlan, back, day61)
+        assertEquals(PlanState.RUNNING, stats.state)
+        assertTrue(stats.hasRate)
+    }
+
+    @Test
+    fun `an open-ended plan has no line to lose`() {
+        val open = samplePlan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
+        assertEquals(PlanState.RUNNING, PlanMath.stats(open, mornings(90) { 84f }, start.plusDays(90)).state)
+    }
+
+    @Test
+    fun `a gain plan stops on its own wrong side`() {
+        val gain = samplePlan.copy(startKg = 60f, targetKg = 67.4f)
+        assertTrue(PlanMath.stats(gain, mornings(40) { 60f }, start.plusDays(40)).stopped)
+        assertFalse(PlanMath.stats(gain, mornings(40) { 60f + it * 0.1f }, start.plusDays(40)).stopped)
+    }
+
+    @Test
+    fun `the suggestion keeps the goal and starts from here`() {
+        val stats = stoppedOn(57) { 82.4f - it * 0.036f }
+        val next = stats.suggestion!!
+        assertEquals(today, next.plan.startDate)
+        assertEquals(stats.currentKg, next.plan.startKg, 0f)
+        assertEquals(75.0f, next.plan.targetKg, 0f)
+        assertEquals(PlanMode.BY_DATE, next.plan.mode)
+        assertEquals("their own quarter of a kilo a week", PaceBasis.OWN, next.basis)
+        assertEquals(0.25f, PlanMath.stats(next.plan, emptyList(), today).planRatePerDay * 7f, 0.01f)
+    }
+
+    @Test
+    fun `the suggestion is never steep, never faster than before and never endless`() {
+        // Nothing lost at all: a gentle pace rather than a projection of zero.
+        val stalled = stoppedOn(40) { 82.4f }.suggestion!!
+        assertEquals(PaceBasis.GENTLER, stalled.basis)
+        assertEquals(0.25f, PlanMath.stats(stalled.plan, emptyList(), today).planRatePerDay * 7f, 0.01f)
+
+        // A plan of a kilo and a half a week, kept at 1.2: slower than was asked and
+        // still steep, so the offer comes down to where steep begins.
+        val crash = samplePlan.copy(targetDate = start.plusDays(35))
+        val steep = stoppedOn(30, crash) { 82.4f - it * 0.171f }.suggestion!!
+        val graded = PlanMath.stats(steep.plan, emptyList(), steep.plan.startDate)
+        assertEquals(PlanPace.STEADY, graded.pace)
+
+        // A plan already slower than the gentle pace is not sped up.
+        val slow = samplePlan.copy(targetKg = 78.4f, targetDate = start.plusDays(200))
+        val same = stoppedOn(60, slow) { 82.4f }.suggestion!!
+        assertEquals(PaceBasis.SAME, same.basis)
+        assertEquals(0.14f, PlanMath.stats(same.plan, emptyList(), today).planRatePerDay * 7f, 0.01f)
+    }
+
+    @Test
+    fun `a plan fixed by its pace is offered another one fixed by its pace`() {
+        val paced = samplePlan.copy(mode = PlanMode.AT_PACE, targetDate = null, ratePerWeek = 0.5f)
+        val next = stoppedOn(57, paced) { 82.4f - it * 0.05f }.suggestion!!.plan
+        assertEquals(PlanMode.AT_PACE, next.mode)
+        assertNull(next.targetDate)
+        assertEquals(0.35f, next.ratePerWeek!!, 0.001f)
     }
 }

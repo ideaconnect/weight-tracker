@@ -56,8 +56,8 @@ class FormatReminderTest {
         // The same sentence whichever side of the line yesterday fell: the reader
         // has both numbers and the difference is theirs to read.
         assertEquals(
-            "Today's target is 79.6 kg. Yesterday you were 80.3 kg.",
-            body(listOf(entry(start, 82.4f), entry(today.minusDays(1), 80.3f))),
+            "Today's target is 79.6 kg. Yesterday you were 80.1 kg.",
+            body(listOf(entry(start, 82.4f), entry(today.minusDays(1), 80.1f))),
         )
     }
 
@@ -115,8 +115,18 @@ class FormatReminderTest {
      */
     @Test
     fun `a week-old entry is not yesterday, and still gets a verdict`() {
+        val entries = listOf(entry(start, 82.4f), entry(LocalDate.of(2026, 8, 20), 80.3f))
+        assertEquals("You're 0.7 kg behind plan. Last logged 80.3 kg on 2026-08-20.", body(entries))
+    }
+
+    /** A plan a week outside its band has stopped, and has no target for today. */
+    @Test
+    fun `a stopped plan offers the next one instead of a margin`() {
         val entries = listOf(entry(start, 82.4f), entry(LocalDate.of(2026, 8, 20), 81.0f))
-        assertEquals("You're 1.4 kg behind plan. Last logged 81.0 kg on 2026-08-20.", body(entries))
+        assertEquals(
+            "Your plan has stopped. A new one is ready in the app. Last logged 81.0 kg on 2026-08-20.",
+            body(entries),
+        )
     }
 
     @Test
@@ -184,9 +194,11 @@ class FormatReminderTest {
     @Test
     fun `target date passed`() {
         val lapsed = plan.copy(targetDate = LocalDate.of(2026, 8, 1))
-        val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.2f))
+        val entries = listOf(
+            entry(start, 82.4f), entry(LocalDate.of(2026, 7, 30), 75.6f), entry(today.minusDays(1), 75.5f),
+        )
         assertEquals(
-            "The target date has passed — 4.2 kg to your goal. Yesterday you were 79.2 kg.",
+            "The target date has passed — 0.5 kg to your goal. Yesterday you were 75.5 kg.",
             body(entries, lapsed),
         )
     }
