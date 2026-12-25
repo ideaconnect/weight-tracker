@@ -460,6 +460,8 @@ wrong.
   in AdMob the update *fails* (code 3) and the answer is still yes. Until the server was heard
   in this run only an answer the reader gave counts (`AdConsent.adsAllowed`), because "nothing
   to ask" may have been said in another country.
+  It is yes after a refusal too, and the banner stays: Google serves limited ads at most after
+  a full one. That is the owner's decision and what the privacy policy says, so do not hide it.
 - The banner asks for 320x50, as §10 has it, and which picture comes back is Google's
   choice. The test creative names its own size, and it has said "468x60" both before and
   after `AdView` was given `WRAP_CONTENT`: Compose hands the view its exact 320x50 box
