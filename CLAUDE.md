@@ -510,7 +510,8 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   then. `showPrivacyOptionsForm` shows one it fetched when the app started, and the page in
   that can have died since: an invisible window that Back does not close. `AdConsent.open`
   fetches a fresh form for both, and `Ump` builds the screen again when a page dies while it
-  is up; `ads-google-form` kills a real one. UMP 4.0.0 is declared by hand, because the 3.2.0
+  is up; `ads-google-form` kills a real one. It finds the buttons through the page and not
+  through UiAutomator, to which the WebView of Android 13 is an empty box. UMP 4.0.0 is declared by hand, because the 3.2.0
   that the ads library brings takes the app down with its WebView.
 - `canRequestAds()` alone decides whether an ad may be asked for: with no message published
   in AdMob the update *fails* (code 3) and the answer is still yes. Until the server was heard
@@ -844,6 +845,9 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   because it can say the widgets are updated. It goes through `confirm`, which says
   nothing once another sheet or question is open: it would lie on its buttons. So does
   whatever waited for a server and went well. An ending drops the message it kept back.
+  The questions of the Account screen are not overlays. The screen says that one is open
+  (`accountAsks`), and the call that answers it says that it is over (`questionAnswered`):
+  left to the next frame, a quick server had answered first and nothing was said.
 - A sheet or dialog is given what is open (`OverScreen(open = …)`) and not a boolean: it
   draws the last thing that was open until it is gone, and takes no taps on the way. In
   `AppNav` the content reads `state` from `Shown`, not from outside, or the save that

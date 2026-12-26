@@ -1,17 +1,19 @@
 package tech.idct.weighttracker.e2e
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
-import android.view.accessibility.AccessibilityEvent
+import android.graphics.Point
 import android.webkit.WebView
 import androidx.compose.ui.test.hasTestTag
-import androidx.test.uiautomator.By
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.google.android.ump.ConsentDebugSettings
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -238,11 +240,55 @@ class ConsentTest : E2eTestBase() {
         until(20_000, there)
     }
 
-    /** The web page in Google's form. Only for before the answer: the banner is a web page too. */
+    /** The web page in Google's form, which has a window of its own. The banner is a page too. */
     private fun formPage(google: AdConsent.Ump): WebView? {
         var page: WebView? = null
-        onMain { page = google.formPage() }
+        onMain {
+            val screens = ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(Stage.RESUMED).map { it.window.decorView }
+            page = google.formPage(before = screens)
+        }
         return page
+    }
+
+    /**
+     * Where a button of the form is on the screen, asked of the page itself: to Android an
+     * older WebView, as Android 13 brings it, is an empty box. Null while the page still moves.
+     */
+    private fun formButton(google: AdConsent.Ump, name: String): Point? {
+        fun place(): Point? {
+            val page = formPage(google) ?: return null
+            val answers = ArrayBlockingQueue<String>(1)
+            onMain {
+                page.evaluateJavascript(
+                    """
+                    (function() {
+                        const button = [...document.querySelectorAll('button')]
+                            .find(b => b.innerText.trim() === '$name');
+                        const box = button && button.getBoundingClientRect();
+                        const dpr = window.devicePixelRatio;
+                        return box && box.width > 0
+                            ? [(box.x + box.width / 2) * dpr, (box.y + box.height / 2) * dpr] : null;
+                    })()
+                    """,
+                    answers::offer,
+                )
+            }
+            // A page whose process has gone never answers.
+            val answer = answers.poll(2, TimeUnit.SECONDS)?.takeUnless { it == "null" } ?: return null
+            val (x, y) = JSONArray(answer).let { it.getDouble(0).toInt() to it.getDouble(1).toInt() }
+            val corner = IntArray(2)
+            onMain { page.getLocationOnScreen(corner) }
+            return Point(corner[0] + x, corner[1] + y)
+        }
+        val first = place() ?: return null
+        Thread.sleep(100)
+        return first.takeIf { it == place() }
+    }
+
+    private fun tapInForm(google: AdConsent.Ump, name: String) {
+        val button = checkNotNull(formButton(google, name)) { "no \"$name\" in the form" }
+        device.click(button.x, button.y)
     }
 
     /** What the ads library reads: a digit for each purpose, 1 where it was agreed to. */
@@ -264,35 +310,29 @@ class ConsentTest : E2eTestBase() {
                     .build()
             )
             .build()
-        val refuse = By.desc("Do not consent")
         val information = UserMessagingPlatform.getConsentInformation(app)
         information.reset()
         val google = AdConsent.Ump(app, sample)
         AdConsent.platformForTests = google
-        // The form is a web page, and a page keeps its buttons to itself until somebody asks
-        // for more than the views around it.
-        instrumentation.uiAutomation.serviceInfo = instrumentation.uiAutomation.serviceInfo.apply {
-            flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY or
-                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-            eventTypes = AccessibilityEvent.TYPES_ALL_MASK
-        }
+        fun asked() = formButton(google, "Do not consent") != null
         try {
             resetApp(seed = true)
             launchApp()
             waitForHome()
-            waitForForm { device.hasObject(refuse) }
+            waitForForm { asked() }
             assertTrue("no ad before the answer", !bannerShown())
             screenshot("consent-google-form")
             device.pressBack()
-            assertNotNull("back does not answer for anybody", device.findObject(refuse))
+            compose.waitForIdle()
+            assertTrue("back does not answer for anybody", asked())
 
             // Android takes the page's process away. What Google's library leaves is a window
             // that nobody can see or close, so the screen is built again and asks again.
             val page = checkNotNull(formPage(google)) { "no page in the form" }
             onMain { page.loadUrl("chrome://kill") }
-            waitForForm { formPage(google).let { it != null && it !== page } && device.hasObject(refuse) }
+            waitForForm { formPage(google).let { it != null && it !== page } && asked() }
 
-            device.findObject(refuse).click()
+            tapInForm(google, "Do not consent")
             until { bannerNow() }
             until { purposes() != null }
             assertTrue("refused: ${purposes()}", '1' !in purposes()!!)
@@ -302,13 +342,13 @@ class ConsentTest : E2eTestBase() {
             launchApp()
             waitForHome()
             until { bannerNow() }
-            assertNull("asked once", device.findObject(refuse))
+            assertTrue("asked once", !asked())
             tapTab("Settings")
             tapInScroll("Ad privacy choices")
-            until { device.hasObject(refuse) }
+            until { asked() }
             screenshot("consent-google-choices")
-            device.findObject(By.desc("Consent")).click()
-            until { !device.hasObject(refuse) }
+            tapInForm(google, "Consent")
+            until { !asked() }
             until { '1' in purposes().orEmpty() }
         } finally {
             information.reset()

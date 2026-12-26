@@ -409,6 +409,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (asks) hideMessage()
     }
 
+    /**
+     * Said here and not left to the screen, which closes its question when it is drawn next:
+     * a quick server has answered by then, and nobody heard that the backup was deleted.
+     */
+    private fun questionAnswered() {
+        accountAsks = false
+    }
+
     // ---- lifecycle ---------------------------------------------------------
 
     /** Section 4 rule 1: autosync runs on every app open, silently. */
@@ -790,6 +798,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * still signed in to an account that was gone.
      */
     private fun leaveAccount(way: Leaving, done: String, leave: suspend () -> String?) {
+        questionAnswered()
         if (leaving != null) return
         leaving = way
         accountError = null
@@ -829,6 +838,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun answerBackupQuestion(yes: Boolean) {
+        questionAnswered()
         backupQuestionOpen = false
         if (yes) setBackupEnabled(true)
     }
@@ -840,6 +850,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun putOffBackupConflict() {
+        questionAnswered()
         backupConflictPutOff = true
     }
 
@@ -858,10 +869,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Restore runs here rather than in the screen's own scope: on the composable's
      * scope, navigating away cancelled it half-way through replacing the database.
      */
-    fun backupRestore() =
+    fun backupRestore() {
+        questionAnswered()
         runBackup("Everything restored from the backup") { backup.restore() }
+    }
 
-    fun backupClear() = runBackup("Backed-up data deleted, backup is off") { backup.clear() }
+    fun backupClear() {
+        questionAnswered()
+        runBackup("Backed-up data deleted, backup is off") { backup.clear() }
+    }
 
     private fun runBackup(successMessage: String, block: suspend () -> BackupService.Result) {
         if (backupBusy) return
