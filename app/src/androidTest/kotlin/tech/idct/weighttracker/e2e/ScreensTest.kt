@@ -136,7 +136,7 @@ class ScreensTest : E2eTestBase() {
         tapInScroll("Widgets & no ads")
         waitFor("Preview · unlock to place them")
         page("widget-gallery-locked")
-        tap("Unlock")
+        tapInScroll("Unlock")
         waitFor("Keep using the free version")
         screenshot("paywall")
     }
