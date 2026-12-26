@@ -433,7 +433,8 @@ class PlanSetupTest : E2eTestBase() {
         waitFor("Target weight")
         assertEquals(other.toString(), chosenDate())
         tapInScroll("Save plan")
-        waitFor("Plan saved · chart and widgets updated")
+        // The widgets are locked here, so the message does not speak of them.
+        waitFor("Plan saved · chart updated")
         assertEquals(other, plan().targetDate)
 
         openEditor()

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from device import FILES, ROOT, build_and_install, devices
+from device import FILES, ROOT, arguments, build_and_install, devices
 
 TEST = "tech.idct.weighttracker.e2e.WidgetPreviewArtTest"
 RES = ROOT / "app" / "src" / "main" / "res"
@@ -23,6 +23,7 @@ FOLDERS = {"day": "drawable-xxhdpi", "night": "drawable-night-xxhdpi"}
 
 
 def main():
+    arguments(__doc__, "--skip-build")
     targets = devices()[:1]
     if "--skip-build" not in sys.argv:
         build_and_install(targets)

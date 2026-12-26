@@ -18,7 +18,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 import run
-from device import ROOT, Device, build_and_install, devices
+from device import ROOT, Device, arguments, build_and_install, devices
 
 INTO = ROOT / "app/build/coverage"
 
@@ -58,8 +58,8 @@ def gradle(*tasks):
 
 
 def main():
+    names = arguments(__doc__, "--report")
     if "--report" not in sys.argv:
-        names = sys.argv[1:]
         chosen = [s for s in run.SCENARIOS if not names or s[0] in names]
         shutil.rmtree(INTO, ignore_errors=True)
         INTO.mkdir(parents=True)

@@ -21,8 +21,8 @@ import re
 import sys
 import time
 
-from device import (FILES, PKG, ROOT, apply_display, build_and_install, devices, display,
-                    downscale, share_out)
+from device import (FILES, PKG, ROOT, apply_display, arguments, build_and_install, contact_sheet,
+                    devices, display, share_out)
 
 OUT = ROOT / "e2e" / "report" / "widget-sizing"
 TEST = "tech.idct.weighttracker.e2e.WidgetSizingTest#renderEveryWidgetAtEveryGridDensity"
@@ -51,20 +51,28 @@ PROFILES = [
 # are the honest part of it: a 110x40 strip is nearly a fifth corner by area.
 UNCOVERED_LIMIT = 0.06
 
+# Pixels on the sheet for a dp of the widget: enough to read the smallest figure of a chart.
+SHEET_SCALE = 1.5
 
-def uncovered(path):
+
+def uncovered(im):
     """The fraction of the cell the widget left showing the wallpaper."""
+    pixels = im.width * im.height
+    counts = im.getcolors(pixels * 2) or []
+    return sum(n for n, c in counts if c == (255, 0, 255)) / pixels
+
+
+def tile(im, cell):
+    """The picture of a cell at the same size on every sheet, whatever the density was."""
     from PIL import Image
 
-    with Image.open(path) as im:
-        im = im.convert("RGB")
-        pixels = im.width * im.height
-        counts = im.getcolors(pixels * 2) or []
-        magenta = sum(n for n, c in counts if c == (255, 0, 255))
-        return magenta / pixels, im.size
+    width, height = (round(int(dp) * SHEET_SCALE) for dp in cell.rsplit("-", 1)[1].split("x"))
+    return im.resize((width, height), Image.LANCZOS)
 
 
 def run(device, profile):
+    from PIL import Image
+
     name, size, density, font, note = profile
     was = display(device)
     started = time.time()
@@ -81,21 +89,18 @@ def run(device, profile):
     finally:
         apply_display(device, *was)
 
-    shots = OUT / name
-    shots.mkdir(parents=True, exist_ok=True)
-    for old in shots.glob("*.png"):
-        old.unlink()
     metrics = re.search(r"density=(\S+) fontScale=(\S+)", out)
-    cells = []
+    cells, tiles = [], []
     for png in sorted(raw.glob("*.png")):
-        frac, dims = uncovered(png)
-        downscale(png, shots / png.name, width=560)
-        cells.append({
-            "file": png.name,
-            "px": f"{dims[0]}x{dims[1]}",
-            "uncovered": frac,
-            "ok": frac <= UNCOVERED_LIMIT,
-        })
+        with Image.open(png) as im:
+            im = im.convert("RGB")
+        frac = uncovered(im)
+        cells.append({"cell": png.stem, "uncovered": frac, "ok": frac <= UNCOVERED_LIMIT})
+        tiles.append((png.stem if frac <= UNCOVERED_LIMIT else f"{png.stem}  NOT FILLED", tile(im, png.stem)))
+    if tiles:
+        # cells of one height side by side, or the sheet is mostly gaps
+        tiles.sort(key=lambda named: (named[1].height, named[0]))
+        contact_sheet(tiles, OUT / f"{name}.webp", width=3600)
 
     bad = sum(1 for c in cells if not c["ok"])
     ok = ran and bool(cells) and not bad
@@ -126,14 +131,7 @@ def render(runs):
 
     sections = []
     for r in runs:
-        figures = "".join(
-            f'<figure class="{"" if c["ok"] else "bad"}">'
-            f'<img src="{r["profile"]}/{c["file"]}" loading="lazy">'
-            f'<figcaption>{c["file"][:-4].replace("-", " ")}<br>'
-            f'<span class="px">{c["px"]} px &middot; {c["uncovered"] * 100:.1f}% uncovered</span>'
-            f'</figcaption></figure>'
-            for c in r["cells"]
-        )
+        bare = ", ".join(f'{c["cell"]} ({c["uncovered"] * 100:.1f}%)' for c in r["cells"] if not c["ok"])
         sections.append(
             f'<section id="{r["profile"]}">'
             f'<h2>{r["profile"]} '
@@ -141,7 +139,8 @@ def render(runs):
             f'<p>{r["note"]} &mdash; {r["size"]} at {r["density"]}, text {r["font"]}x. '
             f'<em>{r["reported"]}</em></p>'
             + (f'<pre>{r["log"]}</pre>' if r["log"] else "")
-            + f'<div class="shots">{figures}</div></section>'
+            + (f'<p class="fail">Not filled: {bare}</p>' if bare else "")
+            + f'<a href="{r["profile"]}.webp"><img src="{r["profile"]}.webp" loading="lazy"></a></section>'
         )
 
     html = f"""<!doctype html>
@@ -153,18 +152,14 @@ def render(runs):
  table {{ border-collapse: collapse; width: 100%; }}
  td, th {{ border-bottom: 1px solid #e4e4e4; padding: 8px 10px; text-align: left; vertical-align: top; }}
  .pass {{ color: #257a4b; font-weight: 600; }} .fail {{ color: #91620d; font-weight: 600; }}
- .shots {{ display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }}
- figure {{ margin: 0; max-width: 280px; }}
- figure.bad img {{ outline: 3px solid #91620d; }}
- img {{ max-width: 280px; border: 1px solid #e4e4e4; border-radius: 10px; background: #101010; }}
- figcaption {{ font-size: 12px; color: #6b6b6b; text-align: center; }}
- .px {{ font-size: 11px; color: #9a9a9a; }}
+ img {{ width: 100%; border: 1px solid #e4e4e4; }}
  pre {{ background: #f6f6f6; border: 1px solid #e4e4e4; border-radius: 8px; padding: 12px; overflow-x: auto; font-size: 12px; }}
  .meta {{ color: #6b6b6b; }}
 </style>
 <h1>Weight Tracker &middot; widget sizing</h1>
 <p class="meta">{stamp} &middot; {passed}/{len(runs)} profiles passed &middot; worst uncovered cell
-{worst * 100:.1f}% (limit {UNCOVERED_LIMIT * 100:.0f}%, and rounded corners are most of it).<br>
+{worst * 100:.1f}% (limit {UNCOVERED_LIMIT * 100:.0f}%, and rounded corners are most of it).
+Open a sheet to see it at full size.<br>
 Every widget composed at an explicit dp cell and painted over magenta, so whatever the widget did not
 cover is visible as magenta. The same cells are rendered at each density below: dp become
 pixels at the display's density, so density decides how large every bitmap the widgets draw actually is.</p>
@@ -177,7 +172,7 @@ pixels at the display's density, so density decides how large every bitmap the w
 
 
 def main():
-    wanted = [a for a in sys.argv[1:] if not a.startswith("--")]
+    wanted = arguments(__doc__, "--skip-build")
     chosen = [p for p in PROFILES if not wanted or p[0] in wanted]
     if not chosen:
         sys.exit(f"no profile matches {wanted}; known: {', '.join(p[0] for p in PROFILES)}")

@@ -106,6 +106,18 @@ class Device:
                     self.shell("settings", "delete", ns, key)
 
 
+def arguments(doc, *flags):
+    """The names on the command line. A flag nobody knows ends here: ignored, it started a full run."""
+    asked = [a for a in sys.argv[1:] if a.startswith("-")]
+    if "--help" in asked or "-h" in asked:
+        print(doc.strip())
+        sys.exit(0)
+    unknown = [a for a in asked if a.split("=", 1)[0] not in flags]
+    if unknown:
+        sys.exit(f"no such option: {', '.join(unknown)}. There are: {', '.join(('--help', *flags))}")
+    return [a for a in sys.argv[1:] if not a.startswith("-")]
+
+
 def devices():
     """The emulators that are up, or exactly what ANDROID_SERIAL names."""
     out = subprocess.run(["adb", "devices"], capture_output=True, text=True, timeout=60).stdout
@@ -241,15 +253,34 @@ def apply_display(device, size, density, font):
         time.sleep(0.25)
 
 
-def downscale(src, dst=None, width=540):
-    """A full-resolution phone screenshot is ~500 KB and a report holds sixty of
-    them; every committed run used to add megabytes to the repository for ever."""
+def downscale(png, width=540):
+    """Puts a small WebP in the place of a screenshot. A full one is about 500 KB and a report
+    holds hundreds, and what is committed stays in the repository for ever."""
     from PIL import Image
 
-    with Image.open(src) as im:
-        if im.width <= width and dst is None:
-            return
+    with Image.open(png) as im:
         im = im.convert("RGB")
-        if im.width > width:
-            im.thumbnail((width, width * 4), Image.LANCZOS)
-        im.save(dst or src, "PNG", optimize=True)
+        im.thumbnail((width, width * 4), Image.LANCZOS)
+        im.save(png.with_suffix(".webp"), quality=75, method=6)
+    png.unlink()
+
+
+def contact_sheet(tiles, out, width=2790, quality=55):
+    """Pictures on one page, in rows, each with its name above it: `tiles` is (name, picture)."""
+    from PIL import Image, ImageDraw
+
+    margin, label = 10, 26
+    places, x, y, row = [], 0, 0, 0
+    for _, tile in tiles:
+        if x and x + tile.width + margin > width:
+            x, y, row = 0, y + row, 0
+        places.append((x + margin // 2, y))
+        x += tile.width + margin
+        row = max(row, tile.height + label)
+    page = Image.new("RGB", (width, y + row), "#b8c4d8")
+    draw = ImageDraw.Draw(page)
+    for (name, tile), (x, y) in zip(tiles, places):
+        draw.text((x, y + 6), name, fill="#000000")
+        page.paste(tile, (x, y + 22))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    page.save(out, quality=quality, method=6)

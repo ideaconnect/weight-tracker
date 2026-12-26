@@ -16,13 +16,13 @@ this lays them out, one sheet for each look.
 import sys
 import time
 
-from device import (FILES, PKG, ROOT, apply_display, build_and_install, devices, display,
-                    share_out)
+from device import (FILES, PKG, ROOT, apply_display, arguments, build_and_install, contact_sheet,
+                    devices, display, share_out)
 
 OUT = ROOT / "e2e" / "report" / "screens"
 TEST = "tech.idct.weighttracker.e2e.ScreensTest"
 DEVICE_DIR = f"{FILES}/e2e"
-TILE, COLUMNS = 300, 9
+TILE = 300
 
 # name, screen, density, text size, night mode, and what it is there to prove
 LOOKS = [
@@ -68,8 +68,8 @@ def run_look(device, look):
 
 
 def sheet(raw, out):
-    """All pictures of one look on one page, each with its name above it."""
-    from PIL import Image, ImageDraw
+    """All pictures of one look on one page."""
+    from PIL import Image
 
     tiles = []
     for png in sorted(raw.glob("*.png"), key=lambda p: p.stat().st_mtime):
@@ -77,23 +77,13 @@ def sheet(raw, out):
             tile = im.convert("RGB")
             tile.thumbnail((TILE * tile.width // min(tile.size), TILE * 9), Image.LANCZOS)
         tiles.append((png.stem.split("-", 1)[1], tile))
-    if not tiles:
-        return 0
-    width, height = max(t.width for _, t in tiles) + 10, max(t.height for _, t in tiles) + 26
-    columns = max(2, COLUMNS * (TILE + 10) // width)
-    page = Image.new("RGB", (columns * width, -(-len(tiles) // columns) * height), "#b8c4d8")
-    draw = ImageDraw.Draw(page)
-    for i, (name, tile) in enumerate(tiles):
-        x, y = i % columns * width + 5, i // columns * height
-        draw.text((x, y + 6), name, fill="#000000")
-        page.paste(tile, (x, y + 22))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    page.save(out, quality=55, method=6)
+    if tiles:
+        contact_sheet(tiles, out)
     return len(tiles)
 
 
 def main():
-    names = [a for a in sys.argv[1:] if not a.startswith("--")]
+    names = arguments(__doc__, "--skip-build")
     unknown = [n for n in names if n not in {look[0] for look in LOOKS}]
     if unknown:
         sys.exit(f"no such look: {', '.join(unknown)}")

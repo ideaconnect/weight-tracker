@@ -22,7 +22,7 @@ import shutil
 import sys
 import time
 
-from device import (FILES, ROOT, as_installed, build_and_install, devices, downscale,
+from device import (FILES, ROOT, arguments, as_installed, build_and_install, devices, downscale,
                     restore_clock, share_out)
 
 REPORT = ROOT / "e2e" / "report"
@@ -546,7 +546,7 @@ def run_scenario(device, scenario, report):
             (shots_dir / "99-at-failure.png").write_bytes(png)
     for png in shots_dir.glob("*.png"):
         downscale(png)
-    shots = sorted(p.name for p in shots_dir.glob("*.png"))
+    shots = sorted(p.name for p in shots_dir.glob("*.webp"))
     print(f"{name:26s} {'PASS' if ok else 'FAIL'}  {duration:4.0f}s  {len(shots):2d} shots"
           f"  {device.serial}", flush=True)
     return {
@@ -563,7 +563,7 @@ def caption(filename):
     """The ordering prefix off, hyphens back to spaces — except inside a date, now
     that the temporal scenarios name their shots after the day they were taken on.
     "2026 09 10" is not a date anybody reads."""
-    label = filename[3:-4]
+    label = pathlib.Path(filename).stem[3:]
     out, last = [], 0
     for match in ISO_DATE.finditer(label):
         out.append(label[last:match.start()].replace("-", " "))
@@ -625,7 +625,7 @@ def render(results, fingerprint, report):
 <h1>Weight Tracker · E2E report</h1>
 <p class="meta">{stamp} · {passed}/{total} passed · every scenario drives the real UI on the emulator
 against {account_server().get("supabaseUrl", "a stand-in for the account's server")} · device {fingerprint}<br>
-The three <code>temporal-*</code> scenarios move the emulator's own clock across weeks of the plan and
+The <code>temporal-*</code> scenarios move the emulator's own clock across weeks of the plan and
 then only watch: no extra fixtures, no day-change broadcast, no reminder posted by hand. Each caption
 below is the date the device believed in when the shot was taken.</p>
 <table><tr><th>Scenario</th><th>Result</th><th>Time</th><th>What it proves</th></tr>{rows}</table>
@@ -653,7 +653,7 @@ def run_on(targets, chosen, report, full):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    args = arguments(__doc__, "--skip-build", "--out", "--real-server")
     unknown = [a for a in args if a not in {s[0] for s in SCENARIOS}]
     if unknown:
         sys.exit(f"no such scenario: {', '.join(unknown)}")
