@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -102,7 +103,9 @@ class WidgetsTest : E2eTestBase() {
         SystemClock.sleep(2_500)
         val paid = statusPixels()
         assertTrue("the unlocked widgets carry §6's colour: $paid", paid.onTrack > 500)
-        assertTrue("and the figures §8 sells", onLauncher("43% of plan"))
+        // "43% of plan" where the launcher's cell has the room for it, and "43%" elsewhere.
+        val percentage = By.textStartsWith("43%")
+        assertTrue("and the figures §8 sells", device.wait(Until.hasObject(percentage), 10_000) == true)
         screenshot("launcher-widgets-unlocked")
 
         // And now the entitlement is gone, with nothing else changed — which is what
@@ -122,7 +125,7 @@ class WidgetsTest : E2eTestBase() {
         val locked = statusPixels()
         assertTrue("a locked widget must not carry the status colour: $locked", locked.onTrack < 200)
         assertTrue("nor the amber one: $locked", locked.behind < 200)
-        assertTrue("no percentage", notOnLauncher("43% of plan"))
+        assertTrue("no percentage", !device.hasObject(percentage))
         assertTrue("no energy figure", notOnLauncher("−370 kcal / day"))
         assertTrue("and not the old blank card", notOnLauncher("Widgets locked"))
         screenshot("launcher-widgets-locked")

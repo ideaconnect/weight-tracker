@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
@@ -30,6 +31,7 @@ import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.HealthState
 import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.screens.BottomSheetScaffold
 import tech.idct.weighttracker.ui.screens.CalendarPanel
@@ -39,6 +41,7 @@ import tech.idct.weighttracker.ui.screens.OnboardingScreen
 import tech.idct.weighttracker.ui.screens.PaywallSheet
 import tech.idct.weighttracker.ui.screens.PlanScreen
 import tech.idct.weighttracker.ui.screens.ReminderScreen
+import tech.idct.weighttracker.ui.screens.SettingsScreen
 import tech.idct.weighttracker.ui.screens.StartWeightDialog
 import tech.idct.weighttracker.ui.screens.SuccessScreen
 import java.time.LocalDate
@@ -372,6 +375,24 @@ class LayoutTest : E2eTestBase() {
         }
     }
 
+    /** An address is one word, and one longer than its place takes a line of the row for itself. */
+    @Test
+    fun aLongAddressStaysBesideItsIcon() = largeText.forEach { scale ->
+        val signedIn = AppSettings(signedInEmail = "a.reader.with.a.long.name@example.com", backupEnabled = true)
+        show(320.dp, scale) {
+            SettingsScreen(
+                AppUiState(loading = false, settings = signedIn), HealthState(),
+                onUnit = {}, onTheme = {}, onHealthConnect = {}, onBackgroundSync = {}, onReminder = {},
+                onAccount = {}, onExportCsv = {}, onWidgets = {}, onDeleteAll = {},
+            )
+        }
+        val (account, export) = listOf("Account & backup", "Export CSV").map {
+            compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        }
+        assertEquals("both start beside their icon at ${scale}x", export, account, 1f)
+        screenshot("long-address-$scale")
+    }
+
     // ---- half a screen, and a whole tablet ---------------------------------
 
     /**
@@ -407,7 +428,7 @@ class LayoutTest : E2eTestBase() {
         resetApp(seed = true)
         showApp(1280.dp, 800.dp, 1f)
         waitForHome()
-        assertNarrow("Home")
+        assertNarrow("Home", limit = 568.dp)
         assertTheChartIsInSight()
         screenshot("tablet-home")
         tapByDescription("Log weight")
@@ -416,15 +437,15 @@ class LayoutTest : E2eTestBase() {
         screenshot("tablet-log-sheet")
         back()
         tapTab("History")
-        assertNarrow("History")
+        assertNarrow("History", limit = 568.dp)
         tapTab("Plan")
-        assertNarrow("Plan")
+        assertNarrow("Plan", limit = 568.dp)
         tap("Edit")
         waitFor("Target weight")
         assertNarrow("the editor")
         back()
         tapTab("Settings")
-        assertNarrow("Settings")
+        assertNarrow("Settings", limit = 568.dp)
         tapInScroll("Delete all data")
         waitFor("Delete everything")
         assertNarrow("a dialog")

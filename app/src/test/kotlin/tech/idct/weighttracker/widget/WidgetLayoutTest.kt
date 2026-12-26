@@ -109,6 +109,16 @@ class WidgetLayoutTest {
             .forEach { assertEquals("42.7 lb left", it.under.single().texts.single()) }
     }
 
+    /** 110x110 is what many launchers report for every 2x2, however large it is. */
+    @Test
+    fun `the smallest ring gives up a little size before it gives up a line`() =
+        listOf("−370 kcal / day", Format.OUT_OF_REACH).forEach { energy ->
+            val c = ring.at(110 to 110, 1f)
+            val layout = RingLayout.of(c, RingLayout.left(c, "4.2 kg left"), RingLayout.energy(c, energy))
+            assertEquals(energy, 2, layout.under.size)
+            layout.under.forEach { assertTrue(layout.line(it).k in Keep.IF_ROOM.floor..1f) }
+        }
+
     // ---- the chart's header --------------------------------------------------
 
     private fun header(c: Cell, weight: String = "312.4", unit: String = "lb", energy: String? = "−1980 kcal / day") =
@@ -137,7 +147,14 @@ class WidgetLayoutTest {
         assertTrue("$where has no weight", h.weight in h.first)
         val goalShown = if (h.oneLine) h.goal in h.first else h.goal in h.second!!
         assertTrue("$where has the goal nowhere", goalShown || h.goalOnChart)
-        assertEquals(where, h.energyShown, h.third != null || h.second?.contains(h.energy) == true)
+    }
+
+    @Test
+    fun `the chart's header has the energy figure where there is room for a second line`() {
+        fun energyShown(cell: Pair<Int, Int>) =
+            header(chart.at(cell, 1f), weight = "79.2", unit = "kg", energy = "−370 kcal / day").energyShown
+        assertTrue(energyShown(316 to 280))
+        assertFalse(energyShown(250 to 110))
     }
 
     // ---- 4x4 -----------------------------------------------------------------
@@ -234,7 +251,8 @@ class WidgetLayoutTest {
                 assertNotNull("$where says nothing", note)
                 val rows = c.lineH(b.top.sp(b.weight)) +
                     if (b.oneRow) 0f else b.gap + c.lineH(b.under.sp(b.note)) +
-                        b.details.sumOf { (line, part) -> (b.gap + c.lineH(line.sp(part))).toDouble() }.toFloat()
+                        (b.details + listOfNotNull(b.goalBelow))
+                            .sumOf { (line, part) -> (b.gap + c.lineH(line.sp(part))).toDouble() }.toFloat()
                 assertTrue("$where: $rows in ${c.height}", rows <= c.height + 0.1f)
             }
         }
@@ -256,6 +274,16 @@ class WidgetLayoutTest {
             val b = briefIn(kind, c, notes = arrayOf("Unlock"))
             assertEquals(kind.name, c.text(kind.brief.weightSp), b.top.sp(b.weight), 0.01f)
         }
+    }
+
+    /** The larger type left no room for the goal beside the weight, and rows of nothing below. */
+    @Test
+    fun `the goal gets a line of its own where the weight leaves it none`() {
+        val b = BriefLayout(
+            ring.at(186 to 212, 1f), ring.brief, "79.2 kg", "75.0 goal", listOf("Unlock for the ring"),
+        ) { emptyList() }
+        assertFalse(b.goal in b.top)
+        assertEquals("75.0 goal", b.goalBelow!!.let { (line, part) -> line.text(part) })
     }
 
     @Test

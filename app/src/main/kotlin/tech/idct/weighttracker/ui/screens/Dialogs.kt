@@ -65,7 +65,6 @@ import tech.idct.weighttracker.ui.components.ScrollOverButtons
 import tech.idct.weighttracker.ui.components.StepperButton
 import tech.idct.weighttracker.ui.components.WtChip
 import tech.idct.weighttracker.ui.components.WtIcons
-import tech.idct.weighttracker.ui.components.aloud
 import tech.idct.weighttracker.ui.components.pane
 import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.RobotoMono
@@ -115,7 +114,7 @@ fun DialogPanel(
             .clip(shape)
             .background(colors.surface)
             .border(WtDimens.hairline, colors.outline, shape)
-            .pane(aloud(title))
+            .pane(Format.aloud(title))
             .padding(horizontal = 22.dp, vertical = 24.dp),
     ) {
         ScrollOverButtons(gap = 15.dp, buttons = buttons) {

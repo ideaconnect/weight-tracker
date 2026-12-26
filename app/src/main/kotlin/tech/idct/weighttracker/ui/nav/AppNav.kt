@@ -90,10 +90,10 @@ import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.Overlay
 import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.SyncState
-import tech.idct.weighttracker.ui.toDraft
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.centred
 import tech.idct.weighttracker.ui.components.lineWidth
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.components.silentWhile
 import tech.idct.weighttracker.ui.screens.AccountScreen
 import tech.idct.weighttracker.ui.screens.BottomSheetScaffold
@@ -788,7 +788,12 @@ private fun Message(text: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.size(7.dp).background(colors.onTrack, CircleShape))
-        Text(text, style = TextStyle(fontSize = 13.sp), color = colors.onSurface)
+        Text(
+            text,
+            style = TextStyle(fontSize = 13.sp),
+            color = colors.onSurface,
+            modifier = Modifier.readAloud(text),
+        )
     }
 }
 

@@ -146,21 +146,31 @@ internal class RingLayout private constructor(private val c: Cell, val under: Li
 
     private val lines = under.map { c.type.fit(listOf(it), c.lineWidth) }
 
-    /** One size for both lines, whichever of them is the longer. */
-    private val k = lines.minOfOrNull { it.k } ?: 1f
-
     val gap = if (under.isEmpty()) 0f else c.space(6f)
 
-    val ring = minOf(
-        c.width,
-        c.height - gap - under.sumOf { c.lineH(it.sp * k).toDouble() }.toFloat(),
-    ).coerceAtLeast(16f)
+    /**
+     * One size for both lines: the one the longer of them fits the width at, and a little less
+     * where that keeps them under the percentage.
+     */
+    private val k = (lines.minOfOrNull { it.k } ?: 1f).let { own ->
+        generateSequence(own) { it - 0.01f }
+            .takeWhile { it >= own * Keep.IF_ROOM.floor }
+            .firstOrNull(::underPercent) ?: own
+    }
+
+    val ring = ring(k)
 
     /** The height of the percentage's type, in dp. */
-    val percentDp = ring * WidgetPainter.percentShare(c.type.scale)
+    val percentDp = percentDp(k)
 
-    private val fits = lines.zip(under).all { (line, part) -> part in line } &&
-        under.all { percentDp >= c.type.size(it.sp * k) }
+    private val fits = lines.zip(under).all { (line, part) -> part in line && line(part).legible } && underPercent(k)
+
+    private fun ring(k: Float) =
+        minOf(c.width, c.height - gap - under.sumOf { c.lineH(it.sp * k).toDouble() }.toFloat()).coerceAtLeast(16f)
+
+    private fun percentDp(k: Float) = ring(k) * WidgetPainter.percentShare(c.type.scale)
+
+    private fun underPercent(k: Float) = under.all { percentDp(k) >= c.type.size(it.sp * k) }
 
     fun line(part: Part) = Line(k, mapOf(part to part.texts.first()), c.type)
 
@@ -200,7 +210,10 @@ class RingWidget(shown: WidgetData? = null) : BaseWeightWidget(shown) {
                 // Not decorative. This ring's percentage is painted into the
                 // bitmap and appears nowhere else on the widget, so a null
                 // description left the whole 2x2 saying only how much was left.
-                description = spokenStatus(stats, data, energyShown = energy in layout.under),
+                description = listOfNotNull(
+                    spokenStatus(stats, data, energyShown = energy in layout.under),
+                    Format.remaining(stats, data.unit).takeIf { left !in layout.under },
+                ).joinToString(", "),
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
             ) { palette ->
                 WidgetPainter.ring(
@@ -411,8 +424,7 @@ class ChartWidget(shown: WidgetData? = null) : BaseWeightWidget(shown) {
             ) {
                 Figure(
                     h.first, h.weight, look.colour { onSurface },
-                    spoken = unprinted.takeIf { it.isNotEmpty() }
-                        ?.joinToString(", ", prefix = Units.formatWithUnit(stats.currentKg, data.unit) + ", "),
+                    spoken = spokenWeight(stats.currentKg, data.unit, unprinted),
                 )
                 Gap(h.first, h.unit)
                 Figure(h.first, h.unit, muted)
@@ -567,10 +579,12 @@ class BigWidget(shown: WidgetData? = null) : BaseWeightWidget(shown) {
         // A quarter-width tile cannot hold "370 kcal", so the energy figure is a
         // full-width line under the chart instead — the same place the app puts it.
         val b = BigLayout(c, tiles, Format.kcalCompact(stats))
+        val unprinted = listOfNotNull(Format.spokenKcal(stats).takeIf { !b.energyShown }) +
+            if (b.tilesShown) emptyList() else tiles.map { "${it.label} ${it.spoken}" }
 
         // Every row but the chart is given the height it was counted as. See [Chart].
         Column(modifier = GlanceModifier.fillMaxSize()) {
-            Header(data, look, c, b)
+            Header(data, look, c, b, unprinted)
             Spacer(GlanceModifier.height(b.gap.dp))
             Chart(data, look, c.width, b.chart)
             if (b.energyShown) {
@@ -596,7 +610,7 @@ class BigWidget(shown: WidgetData? = null) : BaseWeightWidget(shown) {
     }
 
     @Composable
-    private fun Header(data: WidgetData, look: WidgetLook, c: Cell, b: BigLayout) {
+    private fun Header(data: WidgetData, look: WidgetLook, c: Cell, b: BigLayout, unprinted: List<String>) {
         val stats = data.stats!!
         val weight = Part(Units.format(stats.currentKg, data.unit), c.text(26f), Keep.ALWAYS, medium = true)
         val unit = Part(data.unit.label, c.text(12f), Keep.IF_LEGIBLE, gap = 6f)
@@ -609,7 +623,10 @@ class BigWidget(shown: WidgetData? = null) : BaseWeightWidget(shown) {
             modifier = GlanceModifier.fillMaxWidth().height(b.headerH.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Figure(line, weight, look.colour { onSurface })
+            Figure(
+                line, weight, look.colour { onSurface },
+                spoken = spokenWeight(stats.currentKg, data.unit, unprinted),
+            )
             Gap(line, unit)
             Figure(line, unit, look.colour { muted })
             Spacer(GlanceModifier.defaultWeight())
@@ -624,10 +641,7 @@ class BigWidget(shown: WidgetData? = null) : BaseWeightWidget(shown) {
                         // "−0.4 vs plan" is 0.4 kg *ahead*: the sign belongs to
                         // the weight and not to the verdict, which is exactly the
                         // reading a symbol cannot carry.
-                        spoken = listOfNotNull(
-                            Format.planVerdict(stats, data.unit),
-                            Format.spokenKcal(stats).takeIf { !b.energyShown },
-                        ).joinToString(", "),
+                        spoken = Format.planVerdict(stats, data.unit),
                     )
                 }
             }

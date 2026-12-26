@@ -225,6 +225,25 @@ class WidgetSpeechTest {
         val chart = read(WidgetKind.CHART, data, smallest.getValue(WidgetKind.CHART), textSize = 2f)
         val goal = Format.spokenGoal(data.stats!!, data.unit)
         assertTrue("the goal is on the chart alone: $chart", chart.any { goal in it.heard })
+        val left = Format.remaining(data.stats!!, data.unit)
+        val ring = read(WidgetKind.RING, data, smallest.getValue(WidgetKind.RING), textSize = 2f)
+        assertTrue("the ring stands alone and never says \"$left\": $ring", ring.any { left in it.heard })
+        val big = read(WidgetKind.BIG, data, smallest.getValue(WidgetKind.BIG), textSize = 2f)
+        Format.tiles(data.stats!!, data.unit).forEach { tile ->
+            assertTrue("nothing says ${tile.label} ${tile.spoken}: $big", big.any { tile.spoken in it.heard })
+        }
+    }
+
+    /** On a plan's first day the 4x4 has no chip, which used to say what was left out. */
+    @Test
+    fun theFirstDaySaysItsEnergyFigureToo() {
+        val data = kilograms.startedToday
+        assertTrue("the fixture", !data.stats!!.scheduleStarted && data.stats!!.hasKcal)
+        val energy = Format.spokenKcal(data.stats!!)!!
+        listOf(1f, 1.3f, 2f).forEach { textSize ->
+            val big = read(WidgetKind.BIG, data, smallest.getValue(WidgetKind.BIG), textSize)
+            assertTrue("at ${textSize}x: $big", big.any { energy in it.heard })
+        }
     }
 
     // ---- the plans that are over ---------------------------------------------
@@ -262,9 +281,12 @@ class WidgetSpeechTest {
             assertTrue("the fixture", states.missed.stats!!.missed)
             assertOver(states.missed, Format.DATE_PASSED)
             val goal = "goal " + Units.formatWithUnit(states.missed.plan!!.targetKg, states.missed.unit)
-            listOf(WidgetKind.BAR, WidgetKind.CHART, WidgetKind.BIG).forEach { kind ->
-                val nodes = read(kind, states.missed)
-                assertTrue("$kind has no goal: $nodes", nodes.any { it.description == goal })
+            WidgetKind.entries.forEach { kind ->
+                val roomy = read(kind, states.missed)
+                val small = read(kind, states.missed, smallest.getValue(kind), textSize = 2f)
+                listOf(roomy, small).forEach { nodes ->
+                    assertTrue("$kind has no goal: $nodes", nodes.any { goal in it.heard })
+                }
             }
         }
     }

@@ -45,6 +45,7 @@ import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.WtProgressBar
 import tech.idct.weighttracker.ui.components.page
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -293,9 +294,7 @@ fun HomeScreen(
                     line,
                     style = TextStyle(fontSize = 11.5.sp),
                     color = colors.muted,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .semantics { contentDescription = line.replace(" · ", ", ") },
+                    modifier = Modifier.weight(1f, fill = false).readAloud(line),
                 )
                 Row(
                     modifier = Modifier

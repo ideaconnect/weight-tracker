@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +39,7 @@ import tech.idct.weighttracker.ui.components.WtBadge
 import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.page
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.DarkWtColors
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -98,9 +98,7 @@ fun WidgetsScreen(
                     subtitle,
                     style = TextStyle(fontSize = 12.sp),
                     color = colors.muted,
-                    modifier = Modifier.semantics {
-                        contentDescription = subtitle.replace(" · ", ", ")
-                    },
+                    modifier = Modifier.readAloud(subtitle),
                 )
             }
             if (locked) {
@@ -240,11 +238,7 @@ private fun WidgetSection(
                 style = TextStyle(fontSize = 11.5.sp),
                 color = colors.muted,
                 // "4×2 · Chart" is a size and a name, written as two symbols.
-                modifier = Modifier.weight(1f, fill = false).semantics {
-                    contentDescription = kind.sizeLabel
-                        .replace("×", " by ")
-                        .replace(" · ", ", ")
-                },
+                modifier = Modifier.weight(1f, fill = false).readAloud(kind.sizeLabel),
             )
             if (locked) WtBadge("Locked")
             if (shown.sample) WtBadge("Sample")
