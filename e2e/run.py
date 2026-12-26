@@ -140,7 +140,7 @@ SCENARIOS = [
     ("csv-overwrite", "SettingsTest#aFileIsReplacedAndNotWrittenInto",
      "A shorter export over a longer file leaves nothing of the old one, and a file that cannot be written is not called saved."),
     ("manual-entry", "TrackingTest#manualEntry",
-     "Log the first weight by hand; logging again the same day replaces the value."),
+     "Log the first weight by hand and the chart begins; logging again the same day replaces the value."),
     ("migrations", "MigrationTest",
      "Every database migration replayed against a database the older schema really wrote: "
      "the weights, the plan and the settings all come through."),
@@ -283,8 +283,9 @@ SCENARIOS = [
     ("layout", "LayoutTest",
      "Every sheet, dialog and screen on the smallest phone at one and a half times and twice the "
      "text size: each button is there and 44 dp high, and no text is cut or broken inside a word "
-     "or a figure. The log sheet in half of a split screen, and a tablet on which nothing is "
-     "stretched across. Both endings stand above the system's buttons."),
+     "or a figure. The card over a held finger is whole and inside the chart, in pounds as well. The "
+     "log sheet in half of a split screen, and a tablet on which nothing is stretched across. Both "
+     "endings stand above the system's buttons."),
     ("widget-speech", "WidgetSpeechTest",
      "Every widget rendered as a launcher would inflate it, then read the way a screen reader "
      "reads it: nothing written as symbols is left to be read as symbols, the ring and both "
@@ -296,7 +297,26 @@ SCENARIOS = [
      "Thirty kilograms from the goal the chart opens on the last 90 days, where the band and the "
      "readings can be seen, and names the goal at its edge. The Plan chip still shows it all."),
     ("chart-gestures", "ChartTest#rangesZoomAndPan",
-     "The four ranges, a pinch that zooms about the fingers, a two-finger pan, and a scrub — each read back from the chart's own axis."),
+     "The four ranges, a pinch that keeps the day between the fingers, a two-finger pan, and a chip that "
+     "takes both back: each read back from the chart's own axis."),
+    ("chart-scrub", "ChartTest#aHeldFingerReadsADay",
+     "A finger on the chart shows the date, the weight and the distance from the plan of the day it is on, "
+     "in the header's own words and colour, and nothing once it is lifted."),
+    ("chart-scroll", "ChartTest#aSwipeUpOnTheChartScrollsThePage",
+     "On a small phone a swipe up that begins on the chart scrolls Home, and one that goes across it reads "
+     "the days and leaves the page where it is."),
+    ("chart-range-kept", "ChartTest#theChosenRangeIsKept",
+     "The range that was tapped is still there after a visit to another tab and after the screen was built "
+     "again. A pinch is not, and a new goal opens a new chart."),
+    ("chart-no-goal", "ChartTest#weightsWithoutAGoalAreAChart",
+     "One weight and no goal is a chart already; with forty days of them it has the same ranges."),
+    ("chart-legend", "ChartTest#theLegendNamesWhatIsDrawn",
+     "The legend lists the lines that are on the chart and no others, and says \"over goal\", not \"behind\", "
+     "of a goal that has slipped."),
+    ("chart-drawing", "ChartDrawingTest",
+     "The chart read back from its pixels: every reading, the plan line in its band, the trend to the day it "
+     "lands, today with its date and the goal beside its own height. Three years of daily weights are drawn, "
+     "pinched and scrubbed within a frame each."),
     ("on-track", "TrackingTest#onTrack",
      "The sample plan, on schedule: green, and ahead."),
     ("behind", "TrackingTest#behind",

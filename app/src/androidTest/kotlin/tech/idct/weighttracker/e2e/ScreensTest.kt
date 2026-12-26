@@ -2,11 +2,14 @@ package tech.idct.weighttracker.e2e
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import tech.idct.weighttracker.data.ads.AdConsent
@@ -96,6 +99,11 @@ class ScreensTest : E2eTestBase() {
         launchApp()
         waitFor("Today's target")
         page("home")
+        // With a finger on the chart.
+        compose.onNodeWithTag("chart").performScrollTo().performTouchInput { down(Offset(width * 0.3f, height * 0.5f)) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("scrub")).fetchSemanticsNodes().isNotEmpty() }
+        screenshot("home-chart-held")
+        compose.onNodeWithTag("chart").performTouchInput { up() }
         tapTab("History")
         waitFor("History")
         screenshot("history")
@@ -312,7 +320,14 @@ class ScreensTest : E2eTestBase() {
         plan(82f, 78f, startedDaysAgo = 0, days = 90, readings = 1, now = 82f)
         waitForHome()
         page("home-first-day")
-        // Weights and no goal.
+        // Weights and no goal, one of them and then many.
+        runBlocking {
+            resetApp()
+            repo.saveManualEntry(today, 82.4f)
+        }
+        launchApp()
+        waitFor("No goal yet")
+        page("home-one-weight")
         runBlocking {
             resetApp()
             repeat(20) {

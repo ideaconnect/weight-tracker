@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.e2e
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -41,6 +42,9 @@ class TrackingTest : E2eTestBase() {
         tap("Log first weight")
         logWeightViaKeypad("82.4")
         waitFor("82.4", substring = true)
+        // "The chart starts drawing itself. One number is enough to begin."
+        waitFor("No goal yet")
+        compose.onNodeWithTag("chart").assertExists()
         screenshot("first-entry")
 
         // Same day, new number: one entry per day, replaced not appended.
@@ -683,7 +687,9 @@ class TrackingTest : E2eTestBase() {
             down(Offset(width * 0.8f, height * 0.5f))
             moveBy(Offset(width * 0.1f, 0f))
         }
-        waitFor("+1.0")
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("scrub") and hasText("+1.0 vs plan")).fetchSemanticsNodes().isNotEmpty()
+        }
         screenshot("gain-home")
         compose.onNodeWithTag("chart").performTouchInput { up() }
         tapTab("Plan")

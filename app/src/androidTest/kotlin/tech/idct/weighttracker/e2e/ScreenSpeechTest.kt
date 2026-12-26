@@ -134,6 +134,11 @@ class ScreenSpeechTest : E2eTestBase() {
         waitFor("Today's target")
         check("Home", spoken())
 
+        compose.onNodeWithTag("chart").performTouchInput { down(center) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("scrub")).fetchSemanticsNodes().isNotEmpty() }
+        check("a day held on the chart", spoken())
+        compose.onNodeWithTag("chart").performTouchInput { up() }
+
         listOf("History", "Plan", "Settings").forEach { tab ->
             tapTab(tab)
             compose.waitForIdle()
@@ -177,6 +182,13 @@ class ScreenSpeechTest : E2eTestBase() {
         tapTab("Plan")
         waitFor("Suggested plan")
         check("Plan with a stopped plan", spoken())
+
+        // Weights without a goal have a chart, and a card that offers one.
+        resetApp()
+        runBlocking { repo.saveManualEntry(LocalDate.now(), 82.4f) }
+        launchApp()
+        waitFor("No goal yet")
+        check("Home without a goal", spoken())
 
         // Settings has one more row for somebody who sees the banner in Europe.
         google.answer = AdConsent.State(adsAllowed = true, choicesOffered = true)
