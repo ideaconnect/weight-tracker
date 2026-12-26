@@ -915,4 +915,25 @@ class PlanMathTest {
         assertEquals(0.5f, short(19L to 76.4f).endedShortKg, 0.001f)
         assertEquals("what is left is today's", 1.4f, short(19L to 76.4f).leftKg, 0.001f)
     }
+
+    @Test
+    fun `an ending that did not happen after all is forgotten`() {
+        val shown = AppSettings(celebratedPlanKey = samplePlan.key, missedPlanKey = samplePlan.key)
+        fun after(kg: Float, on: LocalDate) = shown.withoutEndingsUndone(
+            PlanMath.stats(samplePlan, sampleEntries.take(1) + WeightEntry(today, kg, EntrySource.MANUAL), on),
+        )
+        // 62.0 kg was somebody else's, and the day was corrected to 79.2.
+        assertNull(after(79.2f, today).celebratedPlanKey)
+        assertEquals("still reached", samplePlan.key, after(74.8f, today).celebratedPlanKey)
+        // "Time is up" on a phone whose clock had run ahead.
+        assertNull(after(79.2f, today).missedPlanKey)
+        assertEquals("told once is enough", samplePlan.key, after(79.2f, start.plusDays(160)).missedPlanKey)
+    }
+
+    @Test
+    fun `an ending of another plan is left alone`() {
+        val older = samplePlan.copy(startDate = start.minusYears(1)).key
+        val shown = AppSettings(celebratedPlanKey = older, missedPlanKey = older)
+        assertEquals(shown, shown.withoutEndingsUndone(PlanMath.stats(samplePlan, sampleEntries, today)))
+    }
 }
