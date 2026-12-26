@@ -2,22 +2,17 @@ package tech.idct.weighttracker.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,6 +35,8 @@ import tech.idct.weighttracker.ui.components.WtBadge
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.WtRow
 import tech.idct.weighttracker.ui.components.WtRowGroup
+import tech.idct.weighttracker.ui.components.page
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -78,8 +75,7 @@ fun SettingsScreen(
 
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState())
             .padding(horizontal = WtDimens.screenPadding)
             .padding(top = 10.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap + 2.dp),
@@ -191,7 +187,7 @@ fun SettingsScreen(
                             line,
                             style = TextStyle(fontSize = 11.5.sp),
                             color = colors.muted,
-                            modifier = Modifier.semantics { contentDescription = line.replace(" · ", ", ") },
+                            modifier = Modifier.readAloud(line),
                         )
                     }
                     Text(
@@ -293,19 +289,15 @@ fun SettingsScreen(
 @Composable
 private fun DangerRow(icon: ImageVector, label: String, note: String, onClick: () -> Unit) {
     val colors = WtTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(WtDimens.cardRadius))
-            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(WtDimens.cardRadius))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    val shape = RoundedCornerShape(WtDimens.cardRadius)
+    WtRow(
+        modifier = Modifier.clip(shape).border(WtDimens.hairline, colors.outline, shape),
+        background = colors.background,
+        verticalPadding = 15.dp,
+        onClick = onClick,
     ) {
         Icon(icon, null, Modifier.size(21.dp), tint = colors.behind)
         Text(label, style = TextStyle(fontSize = 14.5.sp), color = colors.behind, modifier = Modifier.weight(1f))
         Text(note, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
     }
-    Box(Modifier.size(0.dp))
 }

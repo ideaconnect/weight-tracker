@@ -15,19 +15,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Icon
@@ -39,8 +43,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,9 +53,16 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -63,11 +74,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import tech.idct.weighttracker.data.ads.AdBanner
 import tech.idct.weighttracker.data.export.CsvExport
@@ -81,6 +92,9 @@ import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.toDraft
 import tech.idct.weighttracker.ui.components.WtIcons
+import tech.idct.weighttracker.ui.components.centred
+import tech.idct.weighttracker.ui.components.lineWidth
+import tech.idct.weighttracker.ui.components.silentWhile
 import tech.idct.weighttracker.ui.screens.AccountScreen
 import tech.idct.weighttracker.ui.screens.BottomSheetScaffold
 import tech.idct.weighttracker.ui.screens.ConfirmDeleteDialog
@@ -104,9 +118,10 @@ import tech.idct.weighttracker.ui.screens.SuccessScreen
 import tech.idct.weighttracker.ui.screens.WidgetInfoDialog
 import tech.idct.weighttracker.ui.screens.WidgetsScreen
 import tech.idct.weighttracker.ui.theme.WeightTrackerTheme
-import tech.idct.weighttracker.ui.theme.isDark
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
+import tech.idct.weighttracker.ui.theme.isDark
+import tech.idct.weighttracker.ui.toDraft
 import tech.idct.weighttracker.widget.WidgetUpdater
 import tech.idct.weighttracker.work.Reminder
 import tech.idct.weighttracker.work.ReminderSchedule
@@ -343,8 +358,12 @@ fun WeightTrackerApp(
         ) {
             Column(
                 modifier = Modifier
+                    // Whatever stands over the screen is all there is to read, as in a window
+                    // of its own.
+                    .silentWhile(viewModel.overlay != Overlay.None || state.showSuccess || state.showMissed)
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.systemBars)
+                    // The keyboard too, or the last field and its button lie under it.
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     NavHost(
@@ -735,39 +754,39 @@ fun WeightTrackerApp(
             // the trophy put "Logged 79.8 kg" straight over "Set a new goal" for as
             // long as it lasted. The trophy is already saying the number anyway.
             viewModel.toast?.takeIf { !showSuccess && !showMissed }?.let { message ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = WtDimens.screenPadding)
+                Message(
+                    message,
+                    // Clear of the bottom bar, where there is one.
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(bottom = if (currentRoute in Routes.withBottomBar) 82.dp else 24.dp),
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(WtDimens.rowRadius))
-                            .background(colors.surfaceAlt)
-                            .border(
-                                WtDimens.hairline,
-                                colors.outline,
-                                RoundedCornerShape(WtDimens.rowRadius),
-                            )
-                            .padding(horizontal = 15.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.onTrack)
-                        )
-                        Text(message, style = TextStyle(fontSize = 13.sp), color = colors.onSurface)
-                    }
-                }
+                )
             }
         }
+    }
+}
+
+/** What the app has to say about something just done. It is read out when it comes. */
+@Composable
+private fun Message(text: String, modifier: Modifier = Modifier) {
+    val colors = WtTheme.colors
+    val shape = RoundedCornerShape(WtDimens.rowRadius)
+    Row(
+        modifier = modifier
+            .centred()
+            .padding(horizontal = WtDimens.screenPadding)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceAlt)
+            .border(WtDimens.hairline, colors.outline, shape)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(7.dp).background(colors.onTrack, CircleShape))
+        Text(text, style = TextStyle(fontSize = 13.sp), color = colors.onSurface)
     }
 }
 
@@ -781,7 +800,7 @@ private fun BottomBar(
     onSettings: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(66.dp)
@@ -801,37 +820,66 @@ private fun BottomBar(
                     strokeWidth = 1f,
                 )
             },
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        NavItem(WtIcons.Home, "Home", currentRoute == Routes.HOME, onHome, Modifier.weight(1f))
-        NavItem(WtIcons.ListBulleted, "History", currentRoute == Routes.HISTORY, onHistory, Modifier.weight(1f))
-        Box(
-            modifier = Modifier.width(70.dp).fillMaxSize().clickable(onClick = onLog),
-            contentAlignment = Alignment.Center,
+        val labelStyle = barLabelStyle((minOf(maxWidth, WtDimens.contentWidth) - logButtonWidth) / 4 - 6.dp)
+        Row(
+            modifier = Modifier.centred().selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            NavItem(WtIcons.Home, "Home", labelStyle, currentRoute == Routes.HOME, onHome, Modifier.weight(1f))
+            NavItem(
+                WtIcons.ListBulleted,
+                "History",
+                labelStyle,
+                currentRoute == Routes.HISTORY,
+                onHistory,
+                Modifier.weight(1f),
+            )
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(23.dp))
-                    .background(colors.onTrack),
+                    .width(logButtonWidth)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = onLog),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    WtIcons.Add,
-                    contentDescription = "Log weight",
-                    modifier = Modifier.size(26.dp),
-                    tint = colors.onAccent,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(23.dp))
+                        .background(colors.onTrack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        WtIcons.Add,
+                        contentDescription = "Log weight",
+                        modifier = Modifier.size(26.dp),
+                        tint = colors.onAccent,
+                    )
+                }
             }
+            NavItem(WtIcons.Flag, "Plan", labelStyle, currentRoute == Routes.PLAN, onPlan, Modifier.weight(1f))
+            NavItem(
+                WtIcons.Settings,
+                "Settings",
+                labelStyle,
+                currentRoute == Routes.SETTINGS || currentRoute == Routes.WIDGETS,
+                onSettings,
+                Modifier.weight(1f),
+            )
         }
-        NavItem(WtIcons.Flag, "Plan", currentRoute == Routes.PLAN, onPlan, Modifier.weight(1f))
-        NavItem(
-            WtIcons.Settings,
-            "Settings",
-            currentRoute == Routes.SETTINGS || currentRoute == Routes.WIDGETS,
-            onSettings,
-            Modifier.weight(1f),
-        )
+    }
+}
+
+private val logButtonWidth = 70.dp
+
+/** The reader's text size, as far as "Settings" fits its quarter of the bar on one line. */
+@Composable
+private fun barLabelStyle(room: Dp): TextStyle {
+    val style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+    val measurer = rememberTextMeasurer()
+    return with(LocalDensity.current) {
+        val fit = (room.toPx() / measurer.lineWidth("Settings", style)).coerceAtMost(1f)
+        if (fit == 1f) style else style.copy(fontSize = (style.fontSize.toPx() * fit).toSp())
     }
 }
 
@@ -839,6 +887,7 @@ private fun BottomBar(
 private fun NavItem(
     icon: ImageVector,
     label: String,
+    labelStyle: TextStyle,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -847,18 +896,20 @@ private fun NavItem(
     val tint = if (selected) colors.onTrack else colors.muted
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .clickable(
+            .fillMaxHeight()
+            .selectable(
+                selected = selected,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                role = Role.Tab,
                 onClick = onClick,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = label, modifier = Modifier.size(23.dp), tint = tint)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp), tint = tint)
         Spacer(Modifier.height(5.dp))
-        Text(label, style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium), color = tint)
+        Text(label, style = labelStyle, color = tint, maxLines = 1)
     }
 }
 

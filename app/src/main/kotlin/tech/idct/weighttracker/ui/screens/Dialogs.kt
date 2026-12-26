@@ -1,8 +1,5 @@
 package tech.idct.weighttracker.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,14 +7,21 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,11 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -49,10 +55,18 @@ import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.DEFAULT_START_KG
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.HealthState
+import tech.idct.weighttracker.ui.components.BigFigure
+import tech.idct.weighttracker.ui.components.EqualParts
+import tech.idct.weighttracker.ui.components.OverScreen
 import tech.idct.weighttracker.ui.components.PrimaryButton
+import tech.idct.weighttracker.ui.components.QuietButton
+import tech.idct.weighttracker.ui.components.ScrollOverButtons
 import tech.idct.weighttracker.ui.components.StepperButton
 import tech.idct.weighttracker.ui.components.WtChip
 import tech.idct.weighttracker.ui.components.WtIcons
+import tech.idct.weighttracker.ui.components.aloud
+import tech.idct.weighttracker.ui.components.pane
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -62,45 +76,79 @@ import java.time.LocalDateTime
 import java.util.Locale
 import kotlin.math.abs
 
+/** A question in the middle of the window. What it holds is a [DialogPanel]. */
 @Composable
 fun DialogScaffold(
     visible: Boolean,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val colors = WtTheme.colors
-    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
+    OverScreen(visible, onDismiss) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(colors.scrim)
-                // See BottomSheetScaffold: the dark area closes the dialog, so it is
-                // a control and says so.
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClickLabel = "Close",
-                    role = Role.Button,
-                    onClick = onDismiss,
-                )
-                .padding(26.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(colors.surface)
-                    .border(WtDimens.hairline, colors.outline, RoundedCornerShape(28.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .padding(horizontal = 22.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) { content() }
+                .align(Alignment.Center)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 26.dp, vertical = 16.dp)
+                .widthIn(max = WtDimens.contentWidth),
+        ) { content() }
+    }
+}
+
+/**
+ * One dialog: an icon, [title], the text under it, whatever else [content] adds, and [buttons],
+ * which are handed over by themselves so that they stay in sight. See [ScrollOverButtons].
+ */
+@Composable
+fun DialogPanel(
+    icon: ImageVector,
+    title: String,
+    text: String,
+    buttons: @Composable ColumnScope.() -> Unit,
+    iconTint: Color = WtTheme.colors.onTrack,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    val colors = WtTheme.colors
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(WtDimens.hairline, colors.outline, shape)
+            .pane(aloud(title))
+            .padding(horizontal = 22.dp, vertical = 24.dp),
+    ) {
+        ScrollOverButtons(gap = 15.dp, buttons = buttons) {
+            IconTile(icon, iconTint)
+            Text(
+                title,
+                style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
+                color = colors.onSurface,
+                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).readAloud(title),
+            )
+            Text(
+                text,
+                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
+                color = colors.muted,
+                modifier = Modifier.readAloud(text),
+            )
+            content()
         }
+    }
+}
+
+@Composable
+private fun IconTile(icon: ImageVector, tint: Color) {
+    val colors = WtTheme.colors
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(colors.surfaceAlt)
+            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(13.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp), tint = tint)
     }
 }
 
@@ -117,70 +165,42 @@ fun WidgetInfoDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(colors.surfaceAlt)
-            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(13.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            if (unlocked) WtIcons.AddToHomeScreen else WtIcons.Lock,
-            contentDescription = null,
-            modifier = Modifier.size(23.dp),
-            tint = if (unlocked) colors.onTrack else colors.muted,
-        )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            if (unlocked) "Add the ${kind.title}" else "Widgets are part of the unlock",
-            style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
-            color = colors.onSurface,
-        )
-        Text(
-            if (unlocked) {
-                "It reads the same plan and updates after every sync, manual or background."
-            } else {
-                "The ${kind.title} needs the one-time unlock before it can go on your home " +
-                    "screen. The unlock covers every size and removes the ad banner."
-            },
-            style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
-            color = colors.muted,
-        )
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(WtDimens.rowRadius))
-            .background(colors.outline)
-            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(WtDimens.rowRadius)),
-        verticalArrangement = Arrangement.spacedBy(WtDimens.hairline),
-    ) {
-        InfoRow(WtIcons.TouchApp, "Long-press the home screen → Widgets → Weight Tracker")
-        InfoRow(WtIcons.AddToHomeScreen, "Or tap a widget here and add it from the app")
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        PrimaryButton(
-            label = if (unlocked) "Add to home screen" else "Unlock widgets",
-            icon = if (unlocked) WtIcons.Add else WtIcons.LockOpen,
-            onClick = onPrimary,
-        )
-        Box(
-            modifier = Modifier.fillMaxWidth().height(46.dp).clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (unlocked) "Close" else "Not now",
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                color = colors.muted,
+    DialogPanel(
+        icon = if (unlocked) WtIcons.AddToHomeScreen else WtIcons.Lock,
+        iconTint = if (unlocked) colors.onTrack else colors.muted,
+        title = if (unlocked) "Add the ${kind.title}" else "Widgets are part of the unlock",
+        text = if (unlocked) {
+            "It reads the same plan and updates after every sync, manual or background."
+        } else {
+            "The ${kind.title} needs the one-time unlock before it can go on your home " +
+                "screen. The unlock covers every size and removes the ad banner."
+        },
+        buttons = {
+            PrimaryButton(
+                label = if (unlocked) "Add to home screen" else "Unlock widgets",
+                icon = if (unlocked) WtIcons.Add else WtIcons.LockOpen,
+                onClick = onPrimary,
             )
+            QuietButton(if (unlocked) "Close" else "Not now", onClick = onDismiss)
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(top = 16.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(WtDimens.rowRadius))
+                .background(colors.outline)
+                .border(WtDimens.hairline, colors.outline, RoundedCornerShape(WtDimens.rowRadius)),
+            verticalArrangement = Arrangement.spacedBy(WtDimens.hairline),
+        ) {
+            InfoRow(WtIcons.TouchApp, "Long-press the home screen → Widgets → Weight Tracker")
+            InfoRow(WtIcons.AddToHomeScreen, "Or tap a widget here and add it from the app")
         }
     }
 }
 
 @Composable
-private fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+private fun InfoRow(icon: ImageVector, text: String) {
     val colors = WtTheme.colors
     Row(
         modifier = Modifier
@@ -204,47 +224,22 @@ fun ConfirmDeleteEntryDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(colors.surfaceAlt)
-            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(13.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(WtIcons.Delete, contentDescription = null, modifier = Modifier.size(23.dp), tint = colors.behind)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "Delete ${entry.date.format(Format.isoDate)}?",
-            style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
-            color = colors.onSurface,
-        )
-        Text(
-            Format.deleteDayNote(entry, unit, health),
-            style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
-            color = colors.muted,
-        )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        PrimaryButton(
-            label = "Delete this entry",
-            icon = WtIcons.Delete,
-            background = colors.behind,
-            contentColor = colors.background,
-            onClick = onConfirm,
-        )
-        Box(
-            modifier = Modifier.fillMaxWidth().height(46.dp).clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "Keep it",
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                color = colors.muted,
+    DialogPanel(
+        icon = WtIcons.Delete,
+        iconTint = colors.behind,
+        title = "Delete ${entry.date.format(Format.isoDate)}?",
+        text = Format.deleteDayNote(entry, unit, health),
+        buttons = {
+            PrimaryButton(
+                label = "Delete this entry",
+                icon = WtIcons.Delete,
+                background = colors.behind,
+                contentColor = colors.background,
+                onClick = onConfirm,
             )
-        }
-    }
+            QuietButton("Keep it", onClick = onDismiss)
+        },
+    )
 }
 
 @Composable
@@ -255,47 +250,22 @@ fun ConfirmDeleteDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(colors.surfaceAlt)
-            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(13.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(WtIcons.DeleteForever, contentDescription = null, modifier = Modifier.size(23.dp), tint = colors.behind)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "Delete every entry and your plan?",
-            style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
-            color = colors.onSurface,
-        )
-        Text(
-            Format.deleteAllNote(signedIn, healthAvailable),
-            style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
-            color = colors.muted,
-        )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        PrimaryButton(
-            label = "Delete everything",
-            icon = WtIcons.DeleteForever,
-            background = colors.behind,
-            contentColor = colors.background,
-            onClick = onConfirm,
-        )
-        Box(
-            modifier = Modifier.fillMaxWidth().height(46.dp).clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "Keep my data",
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                color = colors.muted,
+    DialogPanel(
+        icon = WtIcons.DeleteForever,
+        iconTint = colors.behind,
+        title = "Delete every entry and your plan?",
+        text = Format.deleteAllNote(signedIn, healthAvailable),
+        buttons = {
+            PrimaryButton(
+                label = "Delete everything",
+                icon = WtIcons.DeleteForever,
+                background = colors.behind,
+                contentColor = colors.background,
+                onClick = onConfirm,
             )
-        }
-    }
+            QuietButton("Keep my data", onClick = onDismiss)
+        },
+    )
 }
 
 /** Section 7 Reminder: a preview of the notification itself, as it will stand there [at] its time. */
@@ -313,17 +283,26 @@ fun NotificationPreview(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color(0xE0000000))
+            .background(Color(0xE0000000))
+            .semantics { paneTitle = "Preview of the notification" }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClickLabel = "Close the preview",
                 onClick = onDismiss,
             )
-            .padding(horizontal = 12.dp)
-            .padding(top = 44.dp, bottom = 22.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = WtDimens.contentWidth)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp)
+                .padding(top = 16.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -333,12 +312,12 @@ fun NotificationPreview(
                         java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM", java.util.Locale.US)
                     ),
                     style = TextStyle(fontSize = 12.5.sp),
-                    color = androidx.compose.ui.graphics.Color(0xCCEDEDED),
+                    color = Color(0xCCEDEDED),
                 )
                 Text(
                     at.format(tech.idct.weighttracker.ui.Format.clock),
                     style = TextStyle(fontSize = 12.5.sp),
-                    color = androidx.compose.ui.graphics.Color(0xCCEDEDED),
+                    color = Color(0xCCEDEDED),
                 )
             }
             Column(
@@ -432,7 +411,7 @@ fun NotificationPreview(
             Text(
                 "Tap anywhere to close the preview",
                 style = TextStyle(fontSize = 11.5.sp),
-                color = androidx.compose.ui.graphics.Color(0x8CEDEDED),
+                color = Color(0x8CEDEDED),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -489,151 +468,53 @@ fun StartWeightDialog(
         kg = Units.stepped(kg, by, unit)
     }
 
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(colors.surfaceAlt)
-            .border(WtDimens.hairline, colors.outline, RoundedCornerShape(13.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(WtIcons.Scale, contentDescription = null, modifier = Modifier.size(23.dp), tint = colors.onTrack)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "What do you weigh today?",
-            style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
-            color = colors.onSurface,
-        )
-        Text(
-            if (confirming) {
-                "Health Connect has " + Units.formatWithUnit(syncedKg ?: 0f, unit) +
-                    " for today. Your plan starts from today's weight, so it will begin " +
-                    "there unless you enter a different one."
-            } else {
-                "The plan starts today, from what you weigh today — every number it " +
-                    "reports is measured against that."
-            },
-            style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
-            color = colors.muted,
-        )
-    }
+    val aim = turnedTowardsKg
+        ?.takeIf { PlanMath.validateTarget(chosen, it) == null }
+        ?.let { Format.planAim(chosen, it, unit) }
 
-    if (confirming) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(WtDimens.rowRadius))
-                .background(colors.surfaceAlt)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    Units.format(syncedKg ?: 0f, unit),
-                    style = TextStyle(
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = (-0.8).sp,
-                    ),
-                    color = colors.onSurface,
-                )
-                Text(
-                    unit.label,
-                    style = TextStyle(fontSize = 13.sp),
-                    color = colors.muted,
-                    modifier = Modifier.padding(bottom = 5.dp),
-                )
-            }
-            Text(
-                "From Health Connect · " + today.format(Format.isoDate),
-                style = TextStyle(fontFamily = RobotoMono, fontSize = 11.5.sp),
-                color = colors.muted,
+    DialogPanel(
+        icon = WtIcons.Scale,
+        title = "What do you weigh today?",
+        text = if (confirming) {
+            "Health Connect has " + Units.formatWithUnit(syncedKg ?: 0f, unit) +
+                " for today. Your plan starts from today's weight, so it will begin " +
+                "there unless you enter a different one."
+        } else {
+            "The plan starts today, from what you weigh today — every number it " +
+                "reports is measured against that."
+        },
+        buttons = {
+            PrimaryButton(
+                label = aim?.let { "Start $it" } ?: ("Start from " + Units.formatWithUnit(chosen, unit)),
+                icon = WtIcons.Flag,
+                onClick = { onConfirm(chosen) },
             )
-        }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(WtDimens.rowRadius))
-                    .background(colors.surfaceAlt)
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StepperButton("−", { step(-0.1f) }, description = "Lower by 0.1")
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        Units.format(kg, unit),
-                        style = TextStyle(
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Light,
-                            letterSpacing = (-0.8).sp,
-                        ),
-                        color = colors.onSurface,
-                        modifier = Modifier.testTag("start-weight"),
-                    )
-                    Text(
-                        unit.label,
-                        style = TextStyle(fontSize = 13.sp),
-                        color = colors.muted,
-                        modifier = Modifier.padding(bottom = 5.dp),
-                    )
-                }
-                StepperButton("+", { step(0.1f) }, description = "Raise by 0.1")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf(-1f, -0.5f, 0.5f, 1f).forEach { by ->
-                    Box(modifier = Modifier.weight(1f)) {
-                        WtChip(
-                            // The step itself, in the unit on screen and not converted to it: this
-                            // read "+2.2" in pounds and moved the weight by one.
-                            label = (if (by > 0) "+" else "−") + "%.1f".format(Locale.US, abs(by)),
-                            selected = false,
-                            onClick = { step(by) },
-                            fillWidth = true,
-                        )
-                    }
-                }
-            }
+            QuietButton(
+                if (confirming) "Enter a different weight" else "Cancel",
+                onClick = { if (confirming) overriding = true else onDismiss() },
+            )
+        },
+    ) {
+        Spacer(Modifier.height(16.dp))
+        if (confirming) {
+            SyncedWeight(syncedKg ?: 0f, unit, today)
+        } else {
+            WeightStepper(kg, unit, onStep = ::step)
             // A scale that wrote this morning's weight into Health Connect has already
             // answered the question, and asking it is both quicker and more accurate
             // than stepping to the number by hand.
             if (healthConnected && need == StartWeightNeed.ASK) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(WtDimens.touchTarget)
-                        .clip(RoundedCornerShape(WtDimens.rowRadius))
-                        .clickable(enabled = !syncing, onClick = onSyncNow),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Icon(
-                            WtIcons.Sync,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                            tint = colors.onTrack,
-                        )
-                        Text(
-                            if (syncing) "Checking Health Connect…" else "Take today's from Health Connect",
-                            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
-                            color = colors.onTrack,
-                        )
-                    }
-                }
+                QuietButton(
+                    if (syncing) "Checking Health Connect…" else "Take today's from Health Connect",
+                    icon = WtIcons.Sync,
+                    enabled = !syncing,
+                    onClick = onSyncNow,
+                    color = colors.onTrack,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
             }
         }
-    }
-
-    val aim = turnedTowardsKg
-        ?.takeIf { PlanMath.validateTarget(chosen, it) == null }
-        ?.let { Format.planAim(chosen, it, unit) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (aim != null) {
             Text(
                 "Your goal is ${Units.formatWithUnit(turnedTowardsKg, unit)}, so from " +
@@ -641,26 +522,71 @@ fun StartWeightDialog(
                 style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
                 color = colors.onSurface,
                 modifier = Modifier
-                    .padding(bottom = 6.dp)
+                    .padding(top = 16.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        PrimaryButton(
-            label = aim?.let { "Start $it" } ?: ("Start from " + Units.formatWithUnit(chosen, unit)),
-            icon = WtIcons.Flag,
-            onClick = { onConfirm(chosen) },
+    }
+}
+
+private val startFigure = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Light, letterSpacing = (-0.8).sp)
+
+/** Today's weight as Health Connect has it, to be started from or corrected. */
+@Composable
+private fun SyncedWeight(kg: Float, unit: WeightUnit, today: LocalDate) {
+    val colors = WtTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(WtDimens.rowRadius))
+            .background(colors.surfaceAlt)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        BigFigure(Units.format(kg, unit), unit.label, startFigure, unitSize = 13.sp)
+        val source = "From Health Connect · " + today.format(Format.isoDate)
+        Text(
+            source,
+            style = TextStyle(fontFamily = RobotoMono, fontSize = 11.5.sp),
+            color = colors.muted,
+            modifier = Modifier.readAloud(source),
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
-                .clickable { if (confirming) overriding = true else onDismiss() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (confirming) "Enter a different weight" else "Cancel",
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                color = colors.muted,
+    }
+}
+
+/** The weight between its two buttons, and the longer steps under it. */
+@Composable
+private fun WeightStepper(kg: Float, unit: WeightUnit, onStep: (Float) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(WtDimens.rowRadius))
+            .background(WtTheme.colors.surfaceAlt)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StepperButton("−", { onStep(-0.1f) }, description = "Lower by 0.1")
+        BigFigure(
+            Units.format(kg, unit), unit.label, startFigure,
+            unitSize = 13.sp,
+            modifier = Modifier.weight(1f).testTag("start-weight"),
+        )
+        StepperButton("+", { onStep(0.1f) }, description = "Raise by 0.1")
+    }
+    EqualParts(gap = 8.dp, lineGap = 0.dp, modifier = Modifier.padding(top = 10.dp)) {
+        listOf(-1f, -0.5f, 0.5f, 1f).forEach { by ->
+            WtChip(
+                // The step itself, in the unit on screen and not converted to it: this
+                // read "+2.2" in pounds and moved the weight by one.
+                label = (if (by > 0) "+" else "−") + "%.1f".format(Locale.US, abs(by)),
+                selected = null,
+                onClick = { onStep(by) },
+                fillWidth = true,
+                modifier = Modifier.semantics {
+                    contentDescription = (if (by > 0) "Raise by " else "Lower by ") +
+                        "%.1f".format(Locale.US, abs(by))
+                },
             )
         }
     }

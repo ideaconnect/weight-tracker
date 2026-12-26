@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,11 +38,14 @@ import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.HealthState
 import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.chart.WeightChart
+import tech.idct.weighttracker.ui.components.BothEnds
+import tech.idct.weighttracker.ui.components.EqualParts
 import tech.idct.weighttracker.ui.components.IconTapTarget
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.WtProgressBar
+import tech.idct.weighttracker.ui.components.page
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -78,8 +80,7 @@ fun HomeScreen(
 
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState())
             .padding(horizontal = WtDimens.screenPadding)
             .padding(top = 10.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap),
@@ -97,17 +98,23 @@ fun HomeScreen(
                     style = TextStyle(fontSize = 12.5.sp),
                     color = colors.muted,
                 )
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(
-                        state.currentKg?.let { Units.format(it, unit) } ?: "—",
-                        style = TextStyle(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = (-0.4).sp,
-                        ),
-                        color = colors.onSurface,
-                    )
-                    Text(unit.label, style = TextStyle(fontSize = 13.sp), color = colors.muted)
+                FlowRow(
+                    itemVerticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(
+                            state.currentKg?.let { Units.format(it, unit) } ?: "—",
+                            style = TextStyle(
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = (-0.4).sp,
+                            ),
+                            color = colors.onSurface,
+                        )
+                        Text(unit.label, style = TextStyle(fontSize = 13.sp), color = colors.muted)
+                    }
                     if (stats != null && stats.scheduleStarted) {
                         Box(
                             modifier = Modifier
@@ -187,8 +194,8 @@ fun HomeScreen(
 
             // Two cards: today's target or what is left, and the last week with the pace
             // the plan asks.
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WtCard(modifier = Modifier.weight(1f), contentPadding = 13.dp) {
+            EqualParts(gap = 10.dp) {
+                WtCard(contentPadding = 13.dp) {
                     val (label, figure) = Format.targetCard(stats, unit)
                     Text(label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Spacer(Modifier.height(5.dp))
@@ -207,7 +214,7 @@ fun HomeScreen(
                         color = if (stats.dated || stats.reached) WtTheme.accent else colors.muted,
                     )
                 }
-                WtCard(modifier = Modifier.weight(1f), contentPadding = 13.dp) {
+                WtCard(contentPadding = 13.dp) {
                     Text(Format.VS_LAST_WEEK, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -228,12 +235,6 @@ fun HomeScreen(
                         Format.weekPace(stats, unit),
                         style = TextStyle(fontSize = 11.5.sp),
                         color = colors.muted,
-                        // Two lines, because one of them was "Plan asks 0.34…" at the
-                        // reader's larger text sizes: the pace the plan asks for is
-                        // the whole of what this line is for, and the half of it that
-                        // survived was the half that says nothing.
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics {
                             contentDescription = Format.spokenWeekPace(stats, unit)
                         },
@@ -243,11 +244,7 @@ fun HomeScreen(
 
             // Plan summary row.
             WtCard(onClick = onPlan, contentPadding = 14.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                BothEnds {
                     Text(
                         Format.planHeadline(stats, unit),
                         style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
@@ -268,13 +265,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(9.dp))
                 WtProgressBar(stats.progress)
                 Spacer(Modifier.height(9.dp))
-                // See the log sheet's header: two texts that fit side by side at
-                // one text size and overlap at another.
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+                BothEnds {
                     Text(
                         Format.rateNeeded(stats, unit),
                         style = TextStyle(fontSize = 11.5.sp),
@@ -370,17 +361,12 @@ fun EmptyHomeScreen(
     val colors = WtTheme.colors
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState())
             .padding(horizontal = WtDimens.screenPadding)
             .padding(top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap + 2.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        BothEnds(Modifier.padding(horizontal = 2.dp)) {
             Text("Today", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
             Text(
                 state.today.format(Format.isoDate),
@@ -456,7 +442,7 @@ private fun ShortcutCard(
     onClick: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    WtCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, contentPadding = 15.dp) {
+    WtCard(onClick = onClick, contentPadding = 15.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp), tint = colors.muted)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
