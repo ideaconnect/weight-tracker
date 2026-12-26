@@ -241,7 +241,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-A hundred and forty-one scenarios drive the real UI on an emulator — accounts (sign-up
+A hundred and forty-four scenarios drive the real UI on an emulator — accounts (sign-up
 with the emailed code, login, password reset and change, email change, deletion), the
 backup round trip, Health Connect in both directions, manual logging, widget placement
 (in both status colours), deleting all data, the daily reminder (its screen, clock
@@ -290,6 +290,7 @@ python3 e2e/widget_previews.py       # paint the pictures of the launcher's widg
 python3 e2e/chart_matrix.py          # 28 plans, near and far, on one sheet
 python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
 python3 e2e/coverage.py              # what the unit tests and the scenarios reach together
+python3 e2e/outside.py               # the app ended by Android, a restart, the release build
 ```
 
 `screens.py` and `widget_sizing.py` answer the two questions a single run
@@ -298,6 +299,13 @@ grid does to a widget. Both put the device back the way they found it, and both
 write their sheets beside the report. `chart_matrix.py` answers a third: whether
 the chart can be read for every plan somebody might have, a week or two years long,
 2 kg or 60 kg from the goal. It draws them without touching the app's data.
+
+`outside.py` covers what a scenario cannot, because a scenario lives in the app's process
+and ends with it. Its tests are in the module `outside/` and see the app as a reader does.
+Android ends the app in the background and what was open comes back; the emulator is
+restarted and the alarms are armed again; and the shrunk release build goes through its
+first day, installed beside the debug one and removed afterwards. It asks for the phone's
+own restart, so name an emulator that nothing else is using.
 
 Needs a running emulator — with more than one up, all three runners share the work out
 between them, and a physical phone is only used when `ANDROID_SERIAL` names it. An

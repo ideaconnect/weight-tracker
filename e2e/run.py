@@ -126,6 +126,8 @@ SCENARIOS = [
      "Somebody who paid is not asked and Google is not contacted. Once the purchase is gone, the question comes before the banner."),
     ("ads-offline", "ConsentTest#aFirstStartWithoutAConnectionAsksAgain",
      "A first start without a connection shows no banner; the next return to the app asks again."),
+    ("ads-banner", "BannerTest",
+     "The banner rests when the app goes to the background and ends with its place on Home. A phone 320 dp wide has the whole of it, and a window narrower than that has none."),
     ("ads-google-form", "ConsentTest#googlesOwnForm",
      "Google's own consent form, from its server. Its page is killed and the question comes back; refused, the banner follows; the app is started again, and from Settings the answer is changed. Needs a connection."),
     ("celebration-once", "BackupTest#celebrationDoesNotReplayAfterRestore",
@@ -346,6 +348,10 @@ SCENARIOS = [
     ("reminder-settings", "ReminderTest#theCardFollowsTheSettings",
      "A change of unit and the switch for the field reach a card already in the shade; a reply sent "
      "after a switch went off saves nothing."),
+    ("reminder-hanging-sync", "ReminderTest#aSyncThatHangsDoesNotHoldTheCard",
+     "Health Connect's answer cannot be stored, and the reminder comes after a few seconds all the same."),
+    ("reminder-muted", "ReminderTest#aMutedChannelIsSaidToBeBlocked",
+     "The channel is muted on Android's own page: Settings and the reminder screen say that nothing will arrive, until it is allowed again."),
     ("reminder-deep-link", "ReminderTest#theTapOpensTheLogSheetOnce",
      "A tap on the card opens the log sheet, once, with the app closed and with it in the background; "
      "a tap on the confirmation opens Home."),
@@ -411,7 +417,7 @@ SCENARIOS = [
 # Health Connect is part of Android since version 14. Older emulators have none, and that is
 # a phone worth testing too.
 NEEDS_HEALTH_CONNECT = {name for name, *_ in SCENARIOS if name.startswith("hc-")} | {
-    "back-navigation", "background-jobs", "history-delete-tombstone", "reminder-health-connect",
+    "back-navigation", "background-jobs", "history-delete-tombstone", "reminder-hanging-sync", "reminder-health-connect",
     "reminder-reply-everywhere", "welcome-survives",
 }
 NEEDS_NO_HEALTH_CONNECT = {"no-health-connect"}
