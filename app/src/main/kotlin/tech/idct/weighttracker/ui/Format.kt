@@ -2,6 +2,8 @@ package tech.idct.weighttracker.ui
 
 import tech.idct.weighttracker.domain.AppSettings
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.HistoryRow
+import tech.idct.weighttracker.domain.HistoryWeek
 import tech.idct.weighttracker.domain.Outlook
 import tech.idct.weighttracker.domain.PaceBasis
 import tech.idct.weighttracker.domain.Plan
@@ -290,12 +292,37 @@ object Format {
     }
 
     /**
+     * The days of a week in the history: "2026-12-21 – 12-27". Its rows have no year, so it
+     * stands here, and on both ends of the week that has two of them.
+     */
+    fun weekDays(week: HistoryWeek): String {
+        val sunday = week.monday.plusDays(6)
+        val end = if (sunday.year == week.monday.year) monthDay else isoDate
+        return "${week.monday.format(isoDate)} – ${sunday.format(end)}"
+    }
+
+    fun spokenWeek(week: HistoryWeek, unit: WeightUnit): String =
+        "Week of ${week.monday.format(isoDate)}, average ${Units.formatWithUnit(week.averageKg, unit)}"
+
+    /**
+     * The colour of a change in the history: towards the goal or away from it. Without a plan
+     * there is no [direction], and nobody has said which way is the good one.
+     */
+    fun changeTone(changeKg: Float?, direction: Float?, unit: WeightUnit): Tone = when {
+        changeKg == null || direction == null || Units.isNoChange(changeKg, unit) -> Tone.NEUTRAL
+        changeKg * direction < 0f -> Tone.GOOD
+        else -> Tone.BAD
+    }
+
+    /**
      * A row of the history, which is four fragments placed in a line: a date with
      * no year, a weight with no unit, a signed delta and a source word. Read out
      * one after another they are "09-08, 79.2, minus 0.2, Manual"; read as a
      * sentence they are what the row means.
      */
-    fun spokenEntry(entry: WeightEntry, delta: Float?, unit: WeightUnit): String {
+    fun spokenEntry(row: HistoryRow, unit: WeightUnit): String {
+        val entry = row.entry
+        val delta = row.changeKg
         val change = when {
             delta == null -> "no earlier entry"
             Units.isNoChange(delta, unit) -> "no change"

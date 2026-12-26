@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -31,32 +32,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.HistoryRow
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.domain.historyByWeek
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.Tone
 import tech.idct.weighttracker.ui.components.BothEnds
 import tech.idct.weighttracker.ui.components.WtRowGroup
 import tech.idct.weighttracker.ui.components.centred
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
-
-private data class HistoryRow(
-    val entry: WeightEntry,
-    /** Day-over-day change against the previous entry, or null for the first one. */
-    val delta: Float?,
-)
-
-private data class WeekGroup(
-    val label: String,
-    val averageKg: Float,
-    val rows: List<HistoryRow>,
-)
+import tech.idct.weighttracker.ui.theme.of
 
 /**
  * Section 7 History: grouped by week, newest first. Each group header shows the
@@ -71,8 +61,9 @@ fun HistoryScreen(
 ) {
     val colors = WtTheme.colors
     val unit = state.settings.unit
-    val direction = state.stats?.direction ?: 1f
-    val groups = remember(state.entries) { groupByWeek(state.entries) }
+    // Null without a goal: then no way is the right one.
+    val direction = state.stats?.direction
+    val weeks = remember(state.entries, unit) { historyByWeek(state.entries, unit) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -95,7 +86,7 @@ fun HistoryScreen(
             }
         }
 
-        if (groups.isEmpty()) {
+        if (weeks.isEmpty()) {
             item {
                 Column(
                     modifier = Modifier
@@ -127,15 +118,19 @@ fun HistoryScreen(
             }
         }
 
-        items(groups, key = { it.label }) { group ->
+        items(weeks, key = { it.monday.toEpochDay() }) { week ->
             WtRowGroup(Modifier.centred()) {
                 BothEnds(
                     Modifier
+                        .semantics(mergeDescendants = true) {
+                            heading()
+                            contentDescription = Format.spokenWeek(week, unit)
+                        }
                         .background(colors.surfaceAlt)
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                 ) {
                     Text(
-                        group.label,
+                        Format.weekDays(week),
                         style = TextStyle(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -144,18 +139,13 @@ fun HistoryScreen(
                         color = colors.onSurface,
                     )
                     Text(
-                        "avg ${Units.formatWithUnit(group.averageKg, unit)}",
+                        "avg ${Units.formatWithUnit(week.averageKg, unit)}",
                         style = TextStyle(fontFamily = RobotoMono, fontSize = 11.5.sp),
                         color = colors.muted,
                     )
                 }
-                group.rows.forEach { row ->
-                    EntryRow(
-                        row = row,
-                        unit = unit,
-                        direction = direction,
-                        onClick = { onEdit(row.entry) },
-                    )
+                week.rows.forEach { row ->
+                    EntryRow(row, unit, Format.changeTone(row.changeKg, direction, unit), onClick = { onEdit(row.entry) })
                 }
             }
         }
@@ -163,13 +153,7 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun EntryRow(
-    row: HistoryRow,
-    unit: WeightUnit,
-    /** +1 for a loss plan, -1 for a gain plan (§13: "ahead" is the good side). */
-    direction: Float,
-    onClick: () -> Unit,
-) {
+private fun EntryRow(row: HistoryRow, unit: WeightUnit, tone: Tone, onClick: () -> Unit) {
     val colors = WtTheme.colors
     // What does not fit the line goes on to a second one, the badge first.
     FlowRow(
@@ -179,12 +163,12 @@ private fun EntryRow(
             .heightIn(min = WtDimens.touchTarget)
             .background(colors.surface)
             .clip(RoundedCornerShape(0.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClickLabel = "edit", onClick = onClick)
             // Four fragments placed in a line — a date with no year, a weight with no
             // unit, a signed delta, a source word — are read out one after another as
             // "09-08, 79.2, minus 0.2, Manual". Merged, the row is a sentence.
             .semantics(mergeDescendants = true) {
-                contentDescription = Format.spokenEntry(row.entry, row.delta, unit)
+                contentDescription = Format.spokenEntry(row, unit)
             }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -210,16 +194,10 @@ private fun EntryRow(
             modifier = Modifier.widthIn(min = 56.dp),
         )
         // Section 7: day-over-day delta, green towards the goal, amber away from it.
-        // Colouring by raw sign painted every good day of a gain plan amber.
         Text(
-            row.delta?.let { Units.formatSigned(it, unit) } ?: "—",
+            row.changeKg?.let { Units.formatSigned(it, unit) } ?: "—",
             style = TextStyle(fontFamily = RobotoMono, fontSize = 12.5.sp),
-            color = when {
-                row.delta == null -> colors.muted
-                Units.isNoChange(row.delta, unit) -> colors.muted
-                row.delta * direction < 0f -> colors.onTrack
-                else -> colors.behind
-            },
+            color = colors.of(tone),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(min = 52.dp),
@@ -241,23 +219,4 @@ private fun EntryRow(
             )
         }
     }
-}
-
-/** Weeks run Monday to Sunday, newest first. */
-private fun groupByWeek(entries: List<WeightEntry>): List<WeekGroup> {
-    if (entries.isEmpty()) return emptyList()
-    val rows = entries.mapIndexed { index, entry ->
-        HistoryRow(entry, if (index == 0) null else entry.kg - entries[index - 1].kg)
-    }
-    return rows
-        .groupBy { it.entry.date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
-        .toSortedMap(compareByDescending<LocalDate> { it })
-        .map { (weekStart, weekRows) ->
-            val ordered = weekRows.sortedByDescending { it.entry.date }
-            WeekGroup(
-                label = "${weekStart.format(Format.monthDay)} – ${weekStart.plusDays(6).format(Format.monthDay)}",
-                averageKg = weekRows.map { it.entry.kg }.average().toFloat(),
-                rows = ordered,
-            )
-        }
 }
