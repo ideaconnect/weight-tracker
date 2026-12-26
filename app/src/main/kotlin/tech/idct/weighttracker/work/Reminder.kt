@@ -456,12 +456,13 @@ object Reminder {
             return
         }
         val typed = raw?.let(Units::parseDisplayWeight)
-        if (typed == null || !Units.isPlausible(typed, settings.unit)) {
+        val typedIn = typed?.unit ?: settings.unit
+        if (typed == null || !Units.isPlausible(typed.value, typedIn)) {
             post(context, note = Format.rejectedWeight(settings.unit), rejectedInput = raw)
             return
         }
         val today = LocalDate.now()
-        val kg = Units.fromDisplay(typed, settings.unit)
+        val kg = Units.fromDisplay(typed.value, typedIn)
         repo.saveManualEntry(today, kg)
         postLogged(context, Units.asShown(kg, settings.unit), settings.unit, today)
         alarmLock.withLock { dropSnooze(context) }
