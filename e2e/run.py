@@ -645,7 +645,9 @@ def run_on(targets, chosen, report, full):
             if full:
                 # A full run starts from a clean home screen, or every past run's
                 # pinned widgets pile up in the launcher screenshots.
+                # Stopped once more after that, for the reason E2eTestBase.emptyLauncher gives.
                 device.shell("pm", "clear", "com.google.android.apps.nexuslauncher")
+                device.shell("sleep 1; am force-stop com.google.android.apps.nexuslauncher")
                 device.shell("input", "keyevent", "KEYCODE_HOME")
         return share_out(targets, chosen, lambda d, s: run_scenario(d, s, report), fits)
 

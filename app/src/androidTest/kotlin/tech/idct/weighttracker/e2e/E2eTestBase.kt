@@ -741,9 +741,17 @@ abstract class E2eTestBase {
 
     /** Nothing on the launcher, so whatever is placed next lands on its first page. */
     protected fun emptyLauncher() {
-        device.executeShellCommand("pm clear com.google.android.apps.nexuslauncher")
+        val launcher = "com.google.android.apps.nexuslauncher"
+        device.executeShellCommand("pm clear $launcher")
         device.pressHome()
-        SystemClock.sleep(1_500)
+        // Android starts it again by itself, now and then while it is still being cleared. That
+        // start fails, and every screen after it waits for a process that does not come.
+        repeat(5) {
+            if (device.wait(Until.hasObject(By.pkg(launcher)), 5_000) == true) return SystemClock.sleep(1_500)
+            device.executeShellCommand("am force-stop $launcher")
+            device.pressHome()
+        }
+        error("the launcher does not start again")
     }
 
     /**
