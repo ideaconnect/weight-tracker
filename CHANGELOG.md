@@ -1332,6 +1332,9 @@ Five things asked for after living with the app on a phone.
 - **The weights beside the chart no longer run into each other at large text.** How many
   are printed follows from the chart's height.
 
+- **The widget gallery can no longer end the app.** It drew its previews on a thread of
+  its own, and in rare cases that met an animation of the screen that was just changing.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

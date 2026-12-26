@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,6 +26,7 @@ import tech.idct.weighttracker.ui.screens.WidgetsScreen
 import tech.idct.weighttracker.widget.SamplePlan
 import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.widget.WidgetKind
+import java.util.concurrent.ConcurrentHashMap
 
 /** The gallery in the app: what it shows of each plan, and where it leads. */
 class WidgetGalleryTest : E2eTestBase() {
@@ -90,6 +92,28 @@ class WidgetGalleryTest : E2eTestBase() {
         val density = app.resources.displayMetrics.density
         val cell = (picture.width / density).toInt() to (picture.height / density).toInt()
         return WidgetViews.texts(WidgetViews.inflate(WidgetViews.Shot(kind, cell, data))).map { it.text.toString() }
+    }
+
+    /**
+     * Glance tells Compose of its changes on the thread it composes on, and there the screen's
+     * own animations are read as well. Off the main thread that met an animation that was just
+     * being changed, and ended the app. It is far too rare to wait for, so what is held here is
+     * the thread.
+     */
+    @Test
+    fun theWidgetsAreComposedOnTheMainThread() {
+        val glance = ConcurrentHashMap.newKeySet<String>()
+        val watching = Snapshot.registerApplyObserver { _, _ ->
+            val thread = Thread.currentThread()
+            if (thread.stackTrace.any { it.className.startsWith("androidx.glance.") }) glance += thread.name
+        }
+        try {
+            show { WidgetsScreen(stateOf(WidgetStates.kilograms.running), onTapWidget = {}, onUnlock = {}, onSetGoal = {}) }
+            galleryPictures()
+        } finally {
+            watching.dispose()
+        }
+        assertEquals(setOf("main"), glance.toSet())
     }
 
     /** On a narrow screen at twice the text size, and nothing of the gallery's own is cut. */

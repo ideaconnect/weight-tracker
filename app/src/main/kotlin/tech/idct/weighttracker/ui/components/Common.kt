@@ -267,10 +267,10 @@ fun Modifier.readAloud(text: String): Modifier =
 
 /**
  * For a small label with §12's 44 dp around it, on a line of text: it takes a line's height and
- * reaches 10 dp over it on both sides, where there has to be room for it.
+ * [reach]es over it on both sides, where there has to be room for it.
  */
-fun Modifier.onItsLine(): Modifier = layout { measurable, constraints ->
-    val reach = 10.dp.roundToPx()
+fun Modifier.onItsLine(reach: Dp = 10.dp): Modifier = layout { measurable, constraints ->
+    val reach = reach.roundToPx()
     val control = measurable.measure(constraints)
     layout(control.width, control.height - 2 * reach) { control.place(0, -reach) }
 }

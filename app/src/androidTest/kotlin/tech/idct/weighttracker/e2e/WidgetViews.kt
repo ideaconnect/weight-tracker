@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.compose
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -61,7 +62,7 @@ internal object WidgetViews {
     private suspend fun Shot.compose(): RemoteViews =
         kind.widget(data).compose(phone, size = DpSize(cell.first.dp, cell.second.dp))
 
-    fun compose(shot: Shot): RemoteViews = runBlocking { shot.compose() }
+    fun compose(shot: Shot): RemoteViews = runBlocking(Dispatchers.Main) { shot.compose() }
 
     fun inflate(shot: Shot): View = inflate(compose(shot), shot.cell, shot.phone)
 
@@ -71,7 +72,7 @@ internal object WidgetViews {
      * On one thread all the same, because on several a composition is now and then never done.
      */
     fun each(shots: List<Shot>, check: (Shot, View) -> Unit) = shots.chunked(16).forEach { some ->
-        val composed = runBlocking { some.map { async { it.compose() } }.awaitAll() }
+        val composed = runBlocking(Dispatchers.Main) { some.map { async { it.compose() } }.awaitAll() }
         some.zip(composed) { shot, views -> check(shot, inflate(views, shot.cell, shot.phone)) }
     }
 

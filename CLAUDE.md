@@ -534,10 +534,13 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   pictures from `Picture`, never from one palette. `PhoneLook.now` is what redraws a
   live widget for a new text size.
 - The gallery shows the real widgets (`WidgetPreview`), so there is no second drawing to
-  keep in step. It composes them on one thread: on several, Glance now and then never
-  answers. The pictures in the launcher's own list are painted by the widgets as well.
-  After a change to how a widget looks run `e2e/widget_previews.py`, or
-  `widget-previews` fails.
+  keep in step. It composes them on the main thread, where Glance composes the placed
+  ones too. On another one Glance tells Compose of its changes from there, and that can
+  meet an animation the main thread is just changing, which ends the app
+  ("IndexOutOfBounds" in `Transition`). It was seen once in all the runs there have
+  been, so `widget-gallery` holds the thread and not the crash. The pictures in the
+  launcher's own list are painted by the widgets as well. After a change to how a widget
+  looks run `e2e/widget_previews.py`, or `widget-previews` fails.
 - There is one overlay slot, so a dialog opened from a sheet *replaces* it, and
   dismissing that dialog therefore threw the sheet away too. Somebody who tapped the bin
   on the edit sheet, read what deleting would cost and decided against it lost the
