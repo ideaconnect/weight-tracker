@@ -154,9 +154,10 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
         return if (r.ok) Outcome.Ok else r.toError()
     }
 
+    /** This phone only. Without the scope the server ends the session on every other one too. */
     suspend fun signOut() {
         accessToken()?.let { token ->
-            client.call("/auth/v1/logout", buildJsonObject {}, token = token)
+            client.call("/auth/v1/logout?scope=local", buildJsonObject {}, token = token)
         }
         clearSession()
     }
