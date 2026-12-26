@@ -658,13 +658,13 @@ fun WeightChart(
                             color = colors.onSurface,
                         )
                         Text(
-                            (if (diff >= 0) "−" else "+") + Units.format(abs(diff), unit),
+                            Format.distance(entry.kg - planAt, unit),
                             style = TextStyle(
                                 fontFamily = RobotoMono,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            color = if (diff >= 0) colors.onTrack else colors.behind,
+                            color = if (diff < -PlanMath.BEHIND_THRESHOLD_KG) colors.behind else colors.onTrack,
                         )
                     }
                 }

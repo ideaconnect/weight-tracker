@@ -12,6 +12,7 @@ import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.ui.Tone
 import tech.idct.weighttracker.work.DayChange
 import java.time.LocalDate
 
@@ -157,6 +158,13 @@ class WidgetPalette(dark: Boolean, behind: Boolean) {
 
     /** Every widget sparkline turns amber when the user is behind the plan (section 6). */
     val accent = if (behind) behindColor else onTrack
+
+    /** The colour of a figure that is not about the plan, as the app has it. */
+    fun of(tone: Tone): Int = when (tone) {
+        Tone.NEUTRAL -> muted
+        Tone.GOOD -> onTrack
+        Tone.BAD -> behindColor
+    }
 
     /**
      * The projection's own colour, matching WtColors.trend. It is deliberately not a

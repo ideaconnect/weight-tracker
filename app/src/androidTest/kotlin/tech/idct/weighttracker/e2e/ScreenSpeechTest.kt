@@ -1,14 +1,30 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.data.ads.AdConsent
+import tech.idct.weighttracker.domain.AppSettings
+import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.ui.AppUiState
+import tech.idct.weighttracker.ui.HealthState
+import tech.idct.weighttracker.ui.screens.NotificationPreview
+import tech.idct.weighttracker.ui.screens.ReminderScreen
+import tech.idct.weighttracker.ui.screens.SettingsScreen
+import java.time.LocalDateTime
 
 /**
  * The one rule, in one place, for both speech tests.
@@ -150,6 +166,50 @@ class ScreenSpeechTest : E2eTestBase() {
         tapTab("Settings")
         waitFor("Ad privacy choices")
         check("Settings with the ad choices", spoken())
+
+        withTheReminderOn(check)
+    }
+
+    private val reminderOn =
+        AppUiState(loading = false, settings = AppSettings(onboardingComplete = true, reminderEnabled = true))
+
+    @Composable
+    private fun ReminderWithNotes() = ReminderScreen(
+        reminderOn, notificationsBlocked = true, exactAlarmsDenied = true,
+        onBack = {}, onToggle = {}, onTime = {}, onQuickLog = {}, onPreview = {},
+        onOpenNotificationSettings = {}, onAllowExactAlarms = {},
+    )
+
+    /**
+     * With the reminder on there is more to say, and more still where Android withholds
+     * something, which a test cannot take back from its own app.
+     */
+    private fun withTheReminderOn(check: (String, List<Spoken>) -> Unit) {
+        show { ReminderWithNotes() }
+        waitFor("Open settings")
+        waitFor("Allow exact alarms")
+        check("the reminder screen with both notes", spoken())
+        screenshot("reminder-with-both-notes")
+
+        show {
+            SettingsScreen(
+                reminderOn, HealthState(), reminderBlocked = true,
+                onUnit = {}, onTheme = {}, onHealthConnect = {}, onBackgroundSync = {}, onReminder = {},
+                onAccount = {}, onExportCsv = {}, onWidgets = {}, onDeleteAll = {},
+            )
+        }
+        waitFor("Daily reminder")
+        check("Settings with the reminder blocked", spoken())
+
+        show {
+            NotificationPreview(
+                at = LocalDateTime.of(2026, 8, 28, 8, 0), title = "Morning weigh-in",
+                body = "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
+                lastKnownKg = 79.2f, unit = WeightUnit.KG, quickLog = true, onDismiss = {},
+            )
+        }
+        waitFor("Morning weigh-in", substring = true)
+        check("the preview of the reminder", spoken())
     }
 
     /** Onboarding is the one screen a first-time user cannot avoid. */
@@ -220,6 +280,30 @@ class ScreenSpeechTest : E2eTestBase() {
         }
         eachScreen(rule)
         onboarding(rule)
+    }
+
+    /** The large time is three texts and a tap on them opens a clock, which none of them says. */
+    @Test
+    fun theReminderTimeSaysThatItCanBeChanged() {
+        show { ReminderWithNotes() }
+        val time = compose.onNode(hasContentDescription("Reminder time, 08:00")).fetchSemanticsNode().config
+        assertEquals("Change the time", time[SemanticsActions.OnClick].label)
+        assertEquals(Role.Button, time[SemanticsProperties.Role])
+        listOf("Open settings", "Allow exact alarms").forEach { link ->
+            val node = compose.onNode(hasText(link) and hasClickAction()).fetchSemanticsNode().config
+            assertEquals(link, Role.Button, node[SemanticsProperties.Role])
+        }
+    }
+
+    /** The words beside a switch wrap, and the switch keeps its width. */
+    @Test
+    fun theReminderSwitchIsThereAtTheLargestTextOnTheNarrowestPhone() {
+        show(width = 320.dp, fontScale = 2f) { ReminderWithNotes() }
+        listOf("reminderSwitch", "quickLogSwitch").forEach { tag ->
+            val width = compose.onNodeWithTag(tag).fetchSemanticsNode().size.width / density
+            assertTrue("$tag is $width dp wide", width >= TARGET_DP)
+        }
+        screenshot("reminder-320dp-text-200")
     }
 
     /**

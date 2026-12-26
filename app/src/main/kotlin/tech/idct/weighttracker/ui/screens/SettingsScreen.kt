@@ -187,6 +187,10 @@ fun SettingsScreen(
                         Format.reminderLine(settings, reminderBlocked),
                         style = TextStyle(fontFamily = RobotoMono, fontSize = 13.sp),
                         color = colors.muted,
+                        modifier = if (!reminderBlocked) Modifier else Modifier.semantics {
+                            contentDescription =
+                                "${settings.reminderTime.format(Format.clock)}, notifications blocked"
+                        },
                     )
                 }
                 WtRow(onClick = onAccount) {

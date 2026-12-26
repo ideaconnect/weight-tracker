@@ -36,7 +36,11 @@ class SyncService(
         false
     }
 
-    suspend fun syncNow(): Result {
+    /**
+     * [repaint] is what puts new weights on the launcher. A caller on a broadcast's clock
+     * passes [WidgetUpdater.requestRefresh].
+     */
+    suspend fun syncNow(repaint: suspend (Context) -> Unit = WidgetUpdater::updateAll): Result {
         val settings = repo.settings()
         if (!settings.healthConnectEnabled) return Result(false, 0, "Health Connect is off")
         if (!health.isAvailable) return Result(false, 0, "Health Connect is unavailable")
@@ -69,7 +73,7 @@ class SyncService(
             if (!repo.settings().healthConnectEnabled) {
                 return@runCatching Result(false, 0, "Health Connect is off")
             }
-            store(incoming)
+            store(incoming, repaint)
         }.getOrElse { error ->
             Log.w("SyncService", "Health Connect sync failed", error)
             Result(false, 0, error.message ?: "Sync failed")
@@ -77,10 +81,13 @@ class SyncService(
     }
 
     /** What was read goes into the history, and from there to the widgets and the backup. */
-    internal suspend fun store(incoming: List<WeightEntry>): Result {
+    internal suspend fun store(
+        incoming: List<WeightEntry>,
+        repaint: suspend (Context) -> Unit = WidgetUpdater::updateAll,
+    ): Result {
         val merged = repo.mergeHealthConnectEntries(incoming)
         repo.updateSettings { it.copy(lastSyncAt = System.currentTimeMillis()) }
-        WidgetUpdater.updateAll(context)
+        repaint(context)
         // Most syncs run with the app closed, and then nobody else notices a new weight.
         if (BackupWorker.due(merged.changed, repo.settings())) BackupWorker.enqueue(context)
         return Result(true, merged.newDays)

@@ -58,15 +58,20 @@ in the other: a weight that is a whole tenth of a kilogram is held against the g
 kilograms print it. A wider `SAME_KG` is not the way, because it would let somebody weighing
 in pounds arrive a step early. `UnitsTest` walks every weight the app accepts, both ways.
 
-Signs: a gain plan uses the same maths with the sign reversed (`direction`), and
-"ahead" always means the good side of the plan line.
+Signs: a gain plan uses the same maths with the sign reversed (`direction`), and "ahead"
+always means the good side of the plan line. What is printed is about the weight:
+`Format.distance` gives its sign, so on a plan to gain "+1.0 vs plan" is ahead, and
+"under" the goal is the wrong side.
 
-A plan is in exactly one `PlanState`, and `GLOSSARY.md` says what each means:
-RUNNING, STOPPED, REACHED or MISSED. `reached`, `missed` and `stopped` are readings of
-that one field, so no two can be true together. Reaching outranks everything. A plan
-already stopped when its date comes stays stopped, because one plan gets one ending.
-A plan with nothing logged against it just lapses. The trophy and "Time is up" are
-each shown once, marked off by `celebratedPlanKey` and `missedPlanKey`.
+A plan is in exactly one `PlanState`, and `GLOSSARY.md` says what each means: RUNNING,
+STOPPED, REACHED or MISSED. `reached`, `missed` and `stopped` are readings of that one
+field, so no two can be true together. Reaching outranks everything. A plan already
+stopped when its date comes stays stopped, because one plan gets one ending. A plan with
+nothing logged against it just lapses. The trophy and "Time is up" are each shown once,
+marked off by `celebratedPlanKey` and `missedPlanKey`. A changed weight that takes the
+ending back clears its mark in the same transaction
+(`AppSettings.withoutEndingsUndone`), and the view model reads `observeStored`, one
+snapshot of weights, plan and settings, or the trophy flashes up during the correction.
 
 Only a RUNNING plan has a rate, an energy figure or a projected finish. The other three
 are over, and a missed one used to say "On pace: tomorrow" every day.
@@ -84,7 +89,9 @@ drawing it squeezes the readings flat, so `StoppedPlanCard` stands in the chart'
 on Home and heads the Plan screen, and every widget shows `StoppedState`. All of them
 print the one plan `PlanMath.suggest` works out: the same goal, from today's weight, at
 the reader's own fitted pace, held between 0.25 kg a week and the slower of the old
-plan's pace and `STEEP_KCAL`. "Change it" opens the editor on those figures.
+plan's pace and `STEEP_KCAL`. "Change it" opens the editor on those figures. Without a
+weight from today or yesterday (`PlanStats.weighedLately`) the card names the last one
+and its date, and "Log today's weight" comes before the suggested plan.
 
 Reaching a goal is something that **happened**, and it is read off the plan's own
 history — the first reading since `startDate` that met the target — not off today's
@@ -93,38 +100,45 @@ weight it could be undone: logging 75.4 the morning after touching 75.0 took the
 plan back to "behind plan", and past the target date all the way to `missed`,
 turning "You did it" into "Time is up" over 400 grams.
 
-Two numbers are measured over many readings because one reading is mostly noise: a
-body moves about half a kilo from one morning to the next. The pace
-(`PlanMath.trend`) is a line fitted through the last six weeks since `startDate`,
-not first reading to last, and the projection starts from where that line stands;
-it waits for a week of readings, or a quarter of a plan shorter than four weeks.
-"Last 7 days" (`PlanMath.weekChange`) is this week's average against the week
-before. §5's two-reading example still lands on 2026-11-10; the seeded fixture,
-which is the same plan with noise in it, lands on 2026-11-07. The status — ahead,
-behind, needed per day — is still judged on the last reading alone, as §5 has it.
+Two numbers are measured over many readings because one reading is mostly noise: a body
+moves about half a kilo from one morning to the next. The pace (`PlanMath.trend`) is a
+line fitted through the last six weeks since `startDate`, not first reading to last, and
+the projection starts from where that line stands; it waits for a week of readings, or a
+quarter of a plan shorter than four weeks. The weekly change (`PlanMath.weekChange`) is
+this week's average against the week before, never scaled up, and is printed as "vs last
+week" everywhere (`Format.VS_LAST_WEEK`). §5's two-reading example still lands on
+2026-11-10; the seeded fixture, which is the same plan with noise in it, lands on
+2026-11-07. The status — ahead, behind, needed per day — is still judged on the last
+reading alone, as §5 has it. Until today has a weight, a reading from yesterday is held
+against yesterday's line; an older one against today's. The projected finish counts from
+the last reading, and there is none once that day has gone by; `PlanStats.outlook` says
+why there is none.
 
-What follows a reached plan is not nothing. It becomes a plan to *hold*, and the
-number that matters changes with it: `overGoalKg` — positive over the goal, negative
-under it — replaces `aheadKg`, which measured a journey that is over. §6's amber
-follows the same swap and at the same threshold, so a bounce back over the goal is
-amber for the reason "behind" is. `todaysLevelKg` is the goal rather than a point on
-a line drawn to somewhere already arrived at; `projectedFinish` is null, because it
-was naming the day the goal was reached as the finish, for ever; `progress` stays at
-1, because the journey was made and the drift since is a weight rather than a
-percentage. After `HOLD_BEFORE_NEW_GOAL_DAYS` (14, counted from the **first**
-crossing so a good morning in the middle does not restart it) `HeldGoalCard` offers a
-successor — an offer, not a nag: ignoring it changes nothing.
+What follows a reached plan is not nothing. It becomes a plan to *hold*, and the number
+that matters changes with it: `overGoalKg` — positive over the goal, negative under it —
+replaces `aheadKg`, which measured a journey that is over. §6's amber follows the same
+swap and at the same threshold, so a bounce back over the goal is amber for the reason
+"behind" is. Home's first card shows the goal rather than a point on a line drawn to
+somewhere already arrived at (`Format.targetCard` picks its label and figure for every
+state); `projectedFinish` is null, because it was naming the day the goal was reached as
+the finish, for ever; `progress` stays at 1, because the journey was made and the drift
+since is a weight rather than a percentage. After `HOLD_BEFORE_NEW_GOAL_DAYS` (14,
+counted from the **first** crossing so a good morning in the middle does not restart it)
+`HeldGoalCard` offers a successor — an offer, not a nag: ignoring it changes nothing. A
+goal is only called held (`PlanStats.held`) while the weight is inside the band and no
+more than a week old. Otherwise the card counts the weeks since it was reached.
 
 ## The energy figure
 
-`neededPerDay` is a catch-up rate, not the plan's pace: what is left divided by the
-days left. A plan somebody has fallen behind on therefore asks for a little more
-every morning, and in the last stretch it diverges — 1.0 kg with three days to go is
-0.33 kg a day, which is 2800 kcal. `PlanStats.kcalOutOfReach` is the one rule that
-says the figure has stopped being advice (over `PlanMath.MAX_ACTIONABLE_KCAL`, 2000),
-and every surface then prints `Format.OUT_OF_REACH` in amber instead. The weight
-figure is deliberately left alone: it is still on the plan card beside the sentence,
-so "Most likely impossible" never appears without the number that explains it.
+`neededPerDay` is a catch-up rate, not the plan's pace: what is left divided by the days
+left. A plan somebody has fallen behind on therefore asks for a little more every
+morning, and in the last stretch it diverges — 1.0 kg with three days to go is 0.33 kg a
+day, which is 2800 kcal. `PlanStats.kcalOutOfReach` is the one rule that says the figure
+has stopped being advice (over `PlanMath.MAX_ACTIONABLE_KCAL`, 2000), and every surface
+then prints `Format.OUT_OF_REACH` in amber instead. The weight figure is deliberately
+left alone: it is still on the plan card beside the sentence, so "Most likely
+impossible" never appears without the number that explains it. With 0.6 kg or less left
+nothing is said at all: that much comes and goes overnight (`hasKcal`).
 
 The amber here is `colors.behind` / `palette.behindColor` used as a warning, not
 `WtTheme.accent` — which would be green on the rare plan that is somehow still on
@@ -172,11 +186,11 @@ can never describe a window the widget is not showing. A chart whose window stop
 of the goal says so in both forms: "80.0 goal →" at its edge, "goal of 80.0 kg further
 on" aloud.
 
-Type on a launcher is read out as it is written and the headers are written
-tight, so each figure carries the fact beside it: `Format.spokenWeekChange` for
-"−0.4 / 7d", `spokenGoal` for "81.0 goal", `spokenProgress` for a bare "43%",
-`spokenKcal` for "−370 kcal / day". The chip is the sharpest case: "−0.4 vs plan"
-is 0.4 kg *ahead*, a sign belonging to the weight and not to the verdict.
+Type on a launcher is read out as it is written and the headers are written tight, so
+each figure carries the fact beside it: `Format.spokenWeekChange` for "−0.4 vs last
+week", `spokenGoal` for "81.0 goal", `spokenProgress` for a bare "43%", `spokenKcal` for
+"−370 kcal / day". The chip is the sharpest case: "−0.4 vs plan" is 0.4 kg *ahead*, a
+sign belonging to the weight and not to the verdict.
 
 The app's own screens are written the same way and were read the same way. A
 history row announced four fragments — a date with no year, a weight with no unit,
@@ -249,6 +263,9 @@ plan, which is the one thing the colour is for. Nothing else.
 that section 12 also assigns to *primary actions* — chips, switches, the log
 button, primary buttons. Reaching for `accent` on a control is almost always
 wrong.
+
+The weekly change is not on that list. Its colour is `Format.weekTone`, about the week
+and not about the plan, on Home, the 4x2 and the gallery.
 
 ## Things that bit once already
 
@@ -384,15 +401,19 @@ wrong.
   monotone over a stretch with no weigh-in in it, because a weigh-in is the one
   thing allowed to move them the other way. Scope a temporal invariant to a stretch
   with no reading in it, or it is asserting the wrong thing.
-- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` grants itself exact alarms.
-  Without them Android may hold the 08:00 alarm for an hour (`window=+1h` in `dumpsys
-  alarm`), which is what the app promises then, and the scenario waits 30 seconds. It was
-  written off here as a flake that failed one run in three, and it was the emulator: three
-  of three failed on one and none on the other, which happened to exempt the app from
-  battery optimisation. Before calling a scenario flaky, run it a few times on each device.
-  An overdue reminder also brings the overdue midnight refresh with it, and each rebuilds
-  the card a second or two later, so `awaitReminderOn` clears the shade until it stays
-  clear before it asserts that nothing arrives before 08:00.
+- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` grants itself exact
+  alarms. Without them Android may hold the 08:00 alarm for an hour (`window=+1h` in
+  `dumpsys alarm`), which is what the app promises then, and the scenario waits 30
+  seconds. It was written off here as a flake that failed one run in three, and it was
+  the emulator: three of three failed on one and none on the other, which happened to
+  exempt the app from battery optimisation. Before calling a scenario flaky, run it a
+  few times on each device. An overdue reminder also brings the overdue midnight refresh
+  with it, and each rebuilds the card a second or two later, so `awaitReminderOn` clears
+  the shade until it stays clear before it asserts that nothing arrives before 08:00.
+  `e2e/run.py` starts every scenario without the notification and exact-alarm grants
+  (`as_installed`), because a grant outlives the scenario that asked for it. Taking one
+  back ends the app, so a test cannot do it for itself, and `reminder-permission` only
+  runs through `run.py`.
 - `e2e/widget_sizing.py` is the harness for all of this — every running
   emulator, several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
   A bug that appears at 420 dpi and not at 480 is invisible to any number of
@@ -606,15 +627,23 @@ wrong.
   whole period can be pushed out for ever on a phone that is picked up often.
   Renaming a worker is not enough to retire it — unique work is addressed by name,
   so `HealthSyncWorker.enable` also cancels `daily-health-sync` by name.
-- "Already logged today" is a claim about the *user*, not about the database. Sync
-  fills gaps with whatever Health Connect holds — a scale reading from this
-  morning, or another app writing out a profile weight it has been carrying for
-  weeks — and the reminder syncs before it posts, so any entry for today used to
-  make the card say the weight had been provided on a morning when it had not.
-  `Format.loggedByHandToday` is the rule: only a MANUAL entry is the user's own
-  answer. A synced one is attributed ("Health Connect has 79.2 kg for today") and
-  keeps the inline Log field, so the real number can go in over it. The in-app
-  preview reads the same function, or the two drift.
+- Whether today is answered is a claim about the *user*, not about the database. Sync
+  fills gaps with whatever Health Connect holds, so `Format.loggedByHandToday` is the
+  rule: only a MANUAL entry is the user's own answer. With one, no card is posted,
+  neither the daily nor a snoozed one: `Reminder.post` is the one gate, and
+  `Reminder.answered` also cancels a waiting snooze. A synced weight is attributed
+  ("Health Connect has 79.2 kg for today") and keeps the inline Log field, so the real
+  number can go in over it. The in-app preview shows the next card that will really come
+  (`ReminderSchedule.nextCardDay`), not the card of this moment.
+- What the reminder's receiver records is the trigger that was delivered, not the day it
+  arrived. Android may hold a 23:30 alarm until 00:20, and by then the day is another
+  one: taken for the new day's, the alarm is armed again in the past and fires every few
+  seconds. A trigger already delivered is never armed again. The snooze is stored beside
+  it, because a restart takes every alarm with it.
+- The reminder's channel is silent, so Android shows the card closed, with one line.
+  That line is `Format.reminderLine`, at most `REMINDER_LINE_CHARS` (45), numbers first;
+  `reminderBody` is the opened card. `FormatReminderTest` holds the length in both
+  units.
 - The confirmation after an inline reply stands in the reminder's place, under the same
   id, and carries the day it confirms (`EXTRA_CONFIRMS`). `Reminder.refreshIfShowing`
   leaves it alone while that entry stands. Taken for a reminder, "Logged 79.2 kg" was back
@@ -748,13 +777,13 @@ for the `adb` invocations. It is debug-only and must stay that way.
 Verify UI changes on a real emulator rather than from previews; every bug in the
 list above was invisible in code and obvious in a screenshot.
 
-Anything that depends on the date is tested by moving the emulator's clock, not
-by injecting a fake one: `DeviceClock` in the E2E sources drives `cmd alarm
-set-time`, which is the path Settings itself takes, so alarms really fire and
-`TIME_SET` really reaches the app. `TemporalTest` seeds on 2026-08-27 — which
-makes the fixture the section 5 worked example to the day — and then only
-travels. The clock is always given back, in the test's `@After` and again in
-`run.py`.
+Anything that depends on the date is tested by moving the emulator's clock, not by
+injecting a fake one: `DeviceClock` in the E2E sources drives `cmd alarm set-time`,
+which is the path Settings itself takes, so alarms really fire and `TIME_SET` really
+reaches the app. `DeviceClock.flyTo` changes the time zone the same way. `TemporalTest`
+seeds on 2026-08-27 — which makes the fixture the section 5 worked example to the day —
+and then only travels. The clock is always given back, in the test's `@After` and again
+in `run.py`.
 
 ## Configuration
 

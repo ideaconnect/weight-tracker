@@ -1,13 +1,34 @@
 package tech.idct.weighttracker.e2e
 
-import android.app.Notification
+import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
-import android.os.Build
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.core.app.RemoteInput
+import androidx.core.os.bundleOf
+import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import androidx.health.connect.client.units.Mass
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,80 +36,65 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.MainActivity
+import tech.idct.weighttracker.data.db.AppDatabase
+import tech.idct.weighttracker.data.health.HealthConnectManager
+import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.work.BootReceiver
+import tech.idct.weighttracker.work.HealthSyncWorker
 import tech.idct.weighttracker.work.Reminder
 import tech.idct.weighttracker.work.ReminderReceiver
+import tech.idct.weighttracker.work.ReminderSchedule
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Section 9, end to end: the screen that switches the reminder on, the
  * notification itself with its real numbers, the inline reply both ways,
  * Snooze, and the tap that opens the log sheet.
  */
-class ReminderTest : E2eTestBase() {
+class ReminderTest : ReminderTestBase() {
 
-    private val notifications: NotificationManager
-        get() = app.getSystemService(NotificationManager::class.java)
+    private val today: LocalDate get() = LocalDate.now()
 
-    private fun reminder(): StatusBarNotification? =
-        notifications.activeNotifications.firstOrNull { it.id == Reminder.NOTIFICATION_ID }
-
-    private fun StatusBarNotification.title() =
-        notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-
-    private fun StatusBarNotification.text() =
-        notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-
-    private fun StatusBarNotification.actionTitles() =
-        notification.actions.orEmpty().map { it.title.toString() }
-
-    private fun grantNotifications() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            device.executeShellCommand("pm grant ${app.packageName} android.permission.POST_NOTIFICATIONS")
-        }
+    /** A plan, two months of weights and the reminder on, with nothing logged today. */
+    private fun unansweredMorning() {
+        grantReminders()
+        resetApp(seed = true, reminder = true)
+        runBlocking { repo.deleteEntry(today) }
     }
 
-    private fun waitForReminder(timeoutMs: Long = 15_000, condition: (StatusBarNotification) -> Boolean): StatusBarNotification {
-        var found: StatusBarNotification? = null
-        pollUntil(timeoutMs, 500) {
-            found = reminder()?.takeIf(condition)
-            found != null
-        }
-        return found!!
+    private fun post(): StatusBarNotification {
+        runBlocking { Reminder.post(app) }
+        return waitForReminder { it.actionTitles().isNotEmpty() }
     }
+
+    private fun todaysEntry() = runBlocking { repo.entry(today) }
+
+    private fun send(action: String) =
+        app.sendBroadcast(Intent(app, ReminderReceiver::class.java).setAction(action))
 
     private fun expectedBody(): String = runBlocking {
         Format.reminderBody(repo.entries(), repo.plan(), repo.settings().unit, LocalDate.now())
     }
 
     /**
-     * PLAN/09: deleting today's entry has to reach a card already in the shade.
-     *
-     * "Already logged today" is a claim about the user, and it stops being true the
-     * moment the entry is deleted — but the card is a posted notification, not a
-     * screen, so nothing redraws it unless somebody says so.
-     * `AppViewModel.deleteEntry` calls `Reminder.refreshIfShowing`, and this is the
-     * proof: the sentence goes, and the inline field comes back with it, because a
-     * card that asks for a weigh-in with no way to answer is the worse half of the
-     * bug.
+     * Deleting today's entry has to reach a card already in the shade. "Logged 79.2 kg" stops
+     * being true, but the card is a posted notification and not a screen, so nothing redraws
+     * it unless somebody says so: the question comes back, and the field to answer it with.
      */
     @Test
-    fun deletingTodaysEntryRebuildsAReminderAlreadyInTheShade() {
-        grantNotifications()
-        resetApp(seed = true)
-        val today = LocalDate.now()
-        runBlocking {
-            repo.updateSettings { it.copy(reminderEnabled = true) }
-            Reminder.post(app)
-        }
-        val logged = waitForReminder { it.text().startsWith("Already logged today: 79.2 kg") }
-        assertEquals("nothing to answer, so no field", listOf("Open app", "Snooze 1h"), logged.actionTitles())
-        device.openNotification()
-        SystemClock.sleep(1_200)
-        screenshot("reminder-before-the-delete")
-        device.pressBack()
+    fun deletingTodaysEntryBringsTheQuestionBack() {
+        unansweredMorning()
+        post()
+        replyInline("79.2")
+        waitForReminder { it.title() == "Logged 79.2 kg" }
+        shootTheShade("reminder-before-the-delete")
 
         launchApp()
         tapTab("History")
@@ -99,29 +105,28 @@ class ReminderTest : E2eTestBase() {
         waitFor("Delete $today?")
         tap("Delete this entry")
         waitUntilGone("Edit entry")
-        runBlocking { assertNull("today is empty", repo.entry(today)) }
+        assertNull("today is empty", todaysEntry())
 
-        // The card in the shade, rebuilt: no claim, and the field is back.
-        val asking = waitForReminder { !it.text().contains("Already logged") }
+        val asking = waitForReminder { it.actionTitles().isNotEmpty() }
         assertEquals(expectedBody(), asking.text())
-        assertEquals(
-            "the field comes back with the question",
-            listOf("Log", "Open app", "Snooze 1h"),
-            asking.actionTitles(),
-        )
-        device.openNotification()
-        SystemClock.sleep(1_200)
-        screenshot("reminder-after-the-delete")
-        device.pressBack()
+        assertEquals(listOf("Log", "Open app", "Snooze 1h"), asking.actionTitles())
+        shootTheShade("reminder-after-the-delete")
     }
 
-    /** Settings → Daily reminder: switch it on, pick 21:00, preview it. */
+    /** The row in Settings and what it says beside its name. */
+    private fun waitForRow(value: String) = compose.waitUntil(15_000) {
+        compose.onAllNodes(hasText("Daily reminder") and hasText(value) and hasClickAction())
+            .fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** Settings → Daily reminder: switch it on, pick 21:00, preview it, and switch it off again. */
     @Test
     fun reminderScreen() {
-        grantNotifications()
+        grantReminders()
         resetApp(seed = true)
         launchApp()
         tapTab("Settings")
+        waitForRow("Off")
         tap("Daily reminder")
         waitFor("Remind me to weigh in")
         screenshot("reminder-off")
@@ -129,72 +134,133 @@ class ReminderTest : E2eTestBase() {
         compose.onNodeWithTag("reminderSwitch").performClick()
         pollUntil { runBlocking { repo.settings().reminderEnabled } }
         tap("21:00")
-        pollUntil { runBlocking { repo.settings().reminderTime } == LocalTime.of(21, 0) }
+        val nine = LocalTime.of(21, 0)
+        pollUntil { runBlocking { repo.settings().reminderTime } == nine }
+        val next = ReminderSchedule.nextTrigger(LocalDateTime.now(), nine)
+        pollUntil { dailyAlarm()?.at == next }
+        assertTrue("to the minute, with the grant", dailyAlarm()!!.exact)
         screenshot("reminder-on-at-2100")
 
+        // Today is logged, so the next card is tomorrow's, and that one asks.
         tap("Preview the notification")
         waitFor("Evening weigh-in")
-        waitFor("ahead of plan", substring = true)
+        waitFor("Today's target is", substring = true)
+        waitFor("Yesterday you were 79.2 kg.", substring = true)
+        waitFor("Log")
+        waitFor("21:00")
         screenshot("preview")
         device.pressBack()
+        waitUntilGone("Evening weigh-in")
 
-        // The alarm is really armed, under the daily action.
-        pollUntil { pendingAlarm(Reminder.ACTION_SHOW) }
+        compose.onNodeWithTag("quickLogSwitch").performScrollTo().performClick()
+        pollUntil { runBlocking { !repo.settings().quickLogFromNotification } }
+        tapInScroll("Preview the notification")
+        waitFor("Evening weigh-in")
+        assertTrue("no field without the switch", compose.onAllNodes(hasText("Log")).fetchSemanticsNodes().isEmpty())
+        screenshot("preview-without-the-field")
+        device.pressBack()
+        waitUntilGone("Evening weigh-in")
 
         device.pressBack()
-        waitFor("21:00")
+        waitForRow("21:00")
         screenshot("settings-row")
+
+        tap("Daily reminder")
+        compose.onNodeWithTag("reminderSwitch").performClick()
+        pollUntil { dailyAlarm() == null }
+        device.pressBack()
+        waitForRow("Off")
+    }
+
+    /**
+     * The clock picker: cancelled it changes nothing, and what has been turned to survives the
+     * screen being built again, which a change to dark mode at sunset does.
+     */
+    @Test
+    fun theClockPickerKeepsWhatWasTurnedTo() {
+        grantReminders()
+        resetApp(seed = true, reminder = true)
+        launchApp()
+        tapTab("Settings")
+        tap("Daily reminder")
+        tapByDescription("Reminder time, 08:00")
+        waitFor("Set")
+        screenshot("clock-picker")
+        tap("Cancel")
+        waitUntilGone("Set")
+        assertEquals(LocalTime.of(8, 0), runBlocking { repo.settings().reminderTime })
+
+        tapByDescription("Reminder time, 08:00")
+        waitFor("Set")
+        turnTo("6 hours")
+        turnTo("45 minutes")
+        rebuildScreen()
+        waitFor("Set")
+        screenshot("clock-picker-after-the-rebuild")
+        tap("Set")
+
+        val picked = LocalTime.of(6, 45)
+        pollUntil { runBlocking { repo.settings().reminderTime } == picked }
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription("Reminder time, 06:45")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val next = ReminderSchedule.nextTrigger(LocalDateTime.now(), picked)
+        pollUntil { dailyAlarm()?.at == next }
+        screenshot("reminder-at-0645")
+    }
+
+    /** A figure on the face of Material's clock, which names it for a screen reader. */
+    private fun turnTo(figure: String) {
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription(figure)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasContentDescription(figure)).onFirst()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
     }
 
     /** The notification carries the real numbers; a bad reply is refused in words, a good one saves. */
     @Test
-    fun postInlineLogAndSnooze() {
-        grantNotifications()
-        resetApp(seed = true)
-        runBlocking {
-            // Today's fixture entry would (rightly) hide the inline field.
-            repo.deleteEntry(LocalDate.now())
-            repo.updateSettings { it.copy(reminderEnabled = true) }
-            Reminder.rescheduleNow(app)
-            Reminder.post(app)
-        }
-        pollUntil { pendingAlarm(Reminder.ACTION_SHOW) }
-        val posted = waitForReminder { it.actionTitles().isNotEmpty() }
+    fun postAndInlineLog() {
+        unansweredMorning()
+        val posted = post()
         assertTrue(posted.title(), posted.title().endsWith("weigh-in"))
         assertEquals(expectedBody(), posted.text())
-        // The card carries the plan and not only the prompt. This scenario deletes
-        // today's entry so the inline field shows, which makes it the *morning* card
-        // — off yesterday's reading, before the scale — and PLAN/02 is why that one
-        // names today's target rather than passing a verdict on it.
+        // The card carries the plan and not only the prompt. Nothing is logged today, so it is
+        // the *morning* card, off yesterday's reading, and names today's target rather than
+        // passing a verdict on it.
         assertTrue(posted.text(), posted.text().contains("Today's target is "))
+        // Closed, which is how a silent notification is shown, it has both numbers too.
+        assertEquals("both numbers: ${posted.line()}", 2, Regex("""\d+\.\d kg""").findAll(posted.line()).count())
         assertEquals(listOf("Log", "Open app", "Snooze 1h"), posted.actionTitles())
-        device.openNotification()
-        SystemClock.sleep(1_200)
-        screenshot("reminder-in-shade")
-        device.pressBack()
+        shootTheShade("reminder-in-shade")
+
+        // Section 9: low importance, and no sound.
+        val channel = notifications.getNotificationChannel(posted.notification.channelId)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        assertNull("a silent channel", channel.sound)
+        assertFalse(channel.shouldVibrate())
 
         // Not a weight: the card says so, keeps the field, and writes nothing.
         replyInline("abc")
         val refused = waitForReminder { it.text().startsWith("Not saved") }
+        assertTrue("and in the closed card", refused.line().startsWith("Not saved"))
         assertTrue(refused.actionTitles().contains("Log"))
-        assertEquals(null, runBlocking { repo.entry(LocalDate.now()) })
+        assertNull(todaysEntry())
 
         // A weight, with a comma: saved, confirmed, and the field is gone.
         replyInline("80,1")
-        pollUntil { runBlocking { repo.entry(LocalDate.now())?.kg } == 80.1f }
+        pollUntil { todaysEntry()?.kg == 80.1f }
         val confirmed = waitForReminder { it.title() == "Logged 80.1 kg" }
-        assertEquals("Saved to ${LocalDate.now()}.", confirmed.text())
+        assertEquals("Saved to $today.", confirmed.text())
         assertTrue(confirmed.actionTitles().isEmpty())
-        device.openNotification()
-        SystemClock.sleep(1_200)
-        screenshot("logged-confirmation")
-        device.pressBack()
+        shootTheShade("logged-confirmation")
 
         // The hourly refresh leaves it alone, on the day and after midnight, for as long as
         // the entry it confirms is there.
         runBlocking { Reminder.refreshIfShowing(app) }
         assertEquals("Logged 80.1 kg", waitForReminder { true }.title())
-        val yesterday = LocalDate.now().minusDays(1)
+        val yesterday = today.minusDays(1)
         runBlocking {
             repo.saveManualEntry(yesterday, 80.4f)
             Reminder.postLogged(app, 80.4f, WeightUnit.KG, yesterday)
@@ -202,26 +268,238 @@ class ReminderTest : E2eTestBase() {
         waitForReminder { it.title() == "Logged 80.4 kg" }
         runBlocking { Reminder.refreshIfShowing(app) }
         assertEquals("Logged 80.4 kg", waitForReminder { true }.title())
+
+        // Today has its answer, so an alarm that still comes asks nothing and leaves it alone.
+        send(Reminder.ACTION_SHOW)
+        SystemClock.sleep(4_000)
+        assertEquals("Logged 80.4 kg", waitForReminder { true }.title())
         runBlocking {
             repo.deleteEntry(yesterday)
             Reminder.refreshIfShowing(app)
         }
         pollUntil { reminder() == null }
+    }
 
-        // Posted again now that today is logged: informational, no inline field.
-        runBlocking { Reminder.post(app) }
-        val informational = waitForReminder { it.text().startsWith("Already logged today: 80.1 kg") }
-        assertEquals(listOf("Open app", "Snooze 1h"), informational.actionTitles())
+    /**
+     * An hour later it is back, even where the phone was restarted in between, which takes
+     * every alarm with it. Answered in the app meanwhile, it stays away.
+     */
+    @Test
+    fun aSnoozeComesBackUnlessTheDayIsAnswered() {
+        clock.travelTo(today, LocalTime.of(8, 5))
+        unansweredMorning()
+        val daily = dailyAlarm()
+        assertEquals(LocalDateTime.of(today.plusDays(1), LocalTime.of(8, 0)), daily?.at)
 
-        // Snooze: the card goes, its own alarm is armed, the daily one is untouched.
-        app.sendBroadcast(Intent(app, ReminderReceiver::class.java).setAction(Reminder.ACTION_SNOOZE))
-        pollUntil { reminder() == null }
-        pollUntil { pendingAlarm(Reminder.ACTION_SHOW_SNOOZED) && pendingAlarm(Reminder.ACTION_SHOW) }
+        fun snooze(): LocalDateTime {
+            val from = LocalDateTime.now()
+            send(Reminder.ACTION_SNOOZE)
+            pollUntil { reminder() == null && snoozeAlarm() != null }
+            val until = snoozeAlarm()!!.at
+            assertTrue("an hour from $from: $until", Duration.between(from, until).toMinutes() in 59..61)
+            assertEquals("the daily one is untouched", daily, dailyAlarm())
+            return until
+        }
 
-        // Off: nothing is left behind, not even the snooze.
-        runBlocking { repo.updateSettings { it.copy(reminderEnabled = false) }; Reminder.rescheduleNow(app) }
-        pollUntil { !pendingAlarm(Reminder.ACTION_SHOW_SNOOZED) && !pendingAlarm(Reminder.ACTION_SHOW) }
-        assertFalse(Reminder.isShowing(app))
+        post()
+        val until = snooze()
+
+        // A restart, as far as alarms are concerned, and the broadcast Android sends after it.
+        app.getSystemService(AlarmManager::class.java).let { alarms ->
+            listOf(Reminder.ACTION_SHOW to 0, Reminder.ACTION_SHOW_SNOOZED to 4).forEach { (action, code) ->
+                alarms.cancel(
+                    PendingIntent.getBroadcast(
+                        app, code, Intent(app, ReminderReceiver::class.java).setAction(action),
+                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                    )!!
+                )
+            }
+        }
+        assertNull(dailyAlarm())
+        assertNull(snoozeAlarm())
+        listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED).forEach { action ->
+            val told = app.packageManager.queryBroadcastReceivers(Intent(action).setPackage(app.packageName), 0)
+            assertTrue(action, told.any { it.activityInfo.name == BootReceiver::class.java.name })
+        }
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        pollUntil { dailyAlarm() == daily && snoozeAlarm()?.at == until }
+
+        clock.travelTo(today, LocalTime.of(9, 6))
+        assertEquals(expectedBody(), waitForReminder(40_000) { it.actionTitles().isNotEmpty() }.text())
+        shootTheShade("an-hour-later")
+        // It comes once: the next process start has nothing left to arm.
+        runBlocking { Reminder.rescheduleNow(app) }
+        assertNull(snoozeAlarm())
+
+        // Snoozed again, and logged in the app before the hour is over.
+        snooze()
+        launchApp()
+        tapByDescription("Log weight")
+        logWeightViaKeypad("79.2")
+        pollUntil { todaysEntry() != null }
+        pollUntil { snoozeAlarm() == null }
+        assertEquals(daily, dailyAlarm())
+        screenshot("logged-during-the-hour")
+        // And one that is on its way already says nothing either.
+        send(Reminder.ACTION_SHOW_SNOOZED)
+        assertNoReminderFor(5_000, "the day is answered")
+
+        // Off: nothing is left behind, not even a snooze.
+        runBlocking {
+            Reminder.snooze(app)
+            repo.updateSettings { it.copy(reminderEnabled = false) }
+            Reminder.rescheduleNow(app)
+        }
+        pollUntil { snoozeAlarm() == null && dailyAlarm() == null }
+    }
+
+    /** The notification has a full keyboard, so people write the unit after the number. */
+    @Test
+    fun aReplyIsReadInTheUnitItNames() {
+        unansweredMorning()
+        post()
+        replyInline("175 lb")
+        waitForReminder { it.title() == "Logged 79.4 kg" }
+        assertEquals("175 lb, as a phone in kilograms shows it", 79.4f, todaysEntry()?.kg)
+
+        runBlocking {
+            repo.updateSettings { it.copy(unit = WeightUnit.LB) }
+            repo.deleteEntry(today)
+        }
+        val inPounds = post()
+        assertEquals(expectedBody(), inPounds.text())
+        assertEquals("both numbers: ${inPounds.line()}", 2, Regex("""\d+\.\d lb""").findAll(inPounds.line()).count())
+        shootTheShade("reminder-in-pounds")
+        replyInline("80 kg")
+        waitForReminder { it.title() == "Logged 176.4 lb" }
+        assertEquals(80f, todaysEntry()!!.kg, 0.05f)
+
+        // No unit named: the one the app is set to.
+        runBlocking { repo.deleteEntry(today) }
+        post()
+        replyInline("174.6")
+        waitForReminder { it.title() == "Logged 174.6 lb" }
+        assertEquals(174.6f, Units.toDisplay(todaysEntry()!!.kg, WeightUnit.LB), 0.01f)
+        shootTheShade("logged-in-pounds")
+    }
+
+    /**
+     * A weight logged from the shade goes where one logged in the app goes, with the app
+     * closed: into Health Connect, to the widgets, and up to the cloud copy.
+     */
+    @Test
+    fun aReplyReachesHealthConnectTheWidgetsAndTheBackup() {
+        grantHealthPermissions()
+        val email = testEmail("reminder")
+        createConfirmedUser(email, "reminder-pass-1")
+        grantReminders()
+        resetApp(seed = true, reminder = true, signedIn = email to "reminder-pass-1")
+        val health = HealthConnectManager(app)
+        val before = repaints()
+        runBlocking {
+            repo.deleteEntry(today)
+            health.client!!.deleteRecords(WeightRecord::class, theDay(today))
+            repo.updateSettings { it.copy(healthConnectEnabled = true, backupEnabled = true) }
+        }
+        post()
+        replyInline("78.4")
+        waitForReminder { it.title() == "Logged 78.4 kg" }
+
+        pollUntil(timeoutMs = 40_000) {
+            runBlocking {
+                health.client!!.readRecords(ReadRecordsRequest(WeightRecord::class, theDay(today)))
+                    .records.map { it.weight.inKilograms }
+            }.singleOrNull()?.let { abs(it - 78.4) < 0.01 } == true
+        }
+        pollUntil { (repaints() - before).isNotEmpty() }
+        pollUntil(timeoutMs = 60_000) {
+            serverBackup(email)?.getJSONObject("payload")?.getJSONArray("entries")
+                ?.let { it.getJSONObject(it.length() - 1).getDouble("kg") } == 78.4
+        }
+    }
+
+    private fun theDay(day: LocalDate) = ZoneId.systemDefault().let { zone ->
+        TimeRangeFilter.between(
+            day.atStartOfDay(zone).toInstant(), day.plusDays(1).atStartOfDay(zone).toInstant(),
+        )
+    }
+
+    private fun repaints() = jobs("widget-refresh").map { it.id }.toSet()
+
+    /**
+     * Section 4 rule 6. The alarm asks Health Connect before the card is posted, and only
+     * *asks* for the widgets to be painted, because all of it runs on a broadcast's clock.
+     * The half-hourly job then keeps the card in step while it stands there.
+     */
+    @Test
+    fun theCardHasWhatHealthConnectHas() {
+        grantHealthPermissions()
+        grantBackgroundRead()
+        clock.travelTo(today, LocalTime.of(9, 0))
+        grantReminders()
+        resetApp(seed = true, reminder = true)
+        val health = HealthConnectManager(app)
+
+        // Unnamed, as another app writes it.
+        suspend fun weighed(kg: Double, hour: Int) {
+            val at = today.atTime(hour, 0).atZone(ZoneId.systemDefault())
+            health.client!!.insertRecords(
+                listOf(WeightRecord(at.toInstant(), at.offset, Mass.kilograms(kg), Metadata.manualEntry()))
+            )
+        }
+        runBlocking {
+            AppDatabase.get(app).entries().deleteByDate(today.toEpochDay())
+            health.client!!.deleteRecords(WeightRecord::class, theDay(today))
+            weighed(78.4, hour = 7)
+            repo.updateSettings { it.copy(healthConnectEnabled = true, backgroundSyncEnabled = true) }
+        }
+        val before = repaints()
+        send(Reminder.ACTION_SHOW)
+        waitForReminder(30_000) { it.text().startsWith("Health Connect has 78.4 kg for today.") }
+        assertEquals(EntrySource.HEALTH_CONNECT, todaysEntry()?.source)
+        assertTrue("the repaint is handed on", (repaints() - before).isNotEmpty())
+        shootTheShade("what-health-connect-has")
+
+        // An earlier reading arrives late, and the earliest of the day counts.
+        runBlocking { weighed(78.1, hour = 6) }
+        WorkManager.getInstance(app).enqueue(OneTimeWorkRequestBuilder<HealthSyncWorker>().build())
+        waitForReminder(40_000) { it.text().startsWith("Health Connect has 78.1 kg for today.") }
+
+        runBlocking { health.client!!.deleteRecords(WeightRecord::class, theDay(today)) }
+        HealthSyncWorker.cancel(app)
+    }
+
+    /** What is changed in the app reaches the card in the shade, and a card left over writes nothing. */
+    @Test
+    fun theCardFollowsTheSettings() {
+        unansweredMorning()
+        post()
+        launchApp()
+        tapTab("Settings")
+        tap("Pounds")
+        waitForReminder { it.text() == expectedBody() && it.text().contains(" lb") }
+        tap("Kilograms")
+        waitForReminder { it.text() == expectedBody() && it.text().contains(" kg") }
+
+        tapInScroll("Daily reminder")
+        compose.onNodeWithTag("quickLogSwitch").performScrollTo().performClick()
+        waitForReminder { it.actionTitles() == listOf("Open app", "Snooze 1h") }
+        screenshot("logging-from-the-notification-off")
+        shootTheShade("the-card-without-the-field")
+        // A reply already on its way when the field was taken away.
+        replyInline("78.0")
+        SystemClock.sleep(3_000)
+        assertNull("the field was gone", todaysEntry())
+        assertEquals(listOf("Open app", "Snooze 1h"), waitForReminder { true }.actionTitles())
+        compose.onNodeWithTag("quickLogSwitch").performClick()
+        waitForReminder { it.actionTitles().contains("Log") }
+
+        compose.onNodeWithTag("reminderSwitch").performScrollTo().performClick()
+        pollUntil { reminder() == null && dailyAlarm() == null }
+        replyInline("78.0")
+        SystemClock.sleep(3_000)
+        assertNull("the reminder was off", todaysEntry())
+        assertNull(reminder())
     }
 
     /**
@@ -235,7 +513,7 @@ class ReminderTest : E2eTestBase() {
      */
     @Test
     fun aSyncedWeightIsNotTheUsersOwnWeighIn() {
-        grantNotifications()
+        grantReminders()
         resetApp(seed = true, syncedToday = true)
         runBlocking {
             repo.updateSettings { it.copy(reminderEnabled = true) }
@@ -247,6 +525,7 @@ class ReminderTest : E2eTestBase() {
             posted.text(),
             posted.text().startsWith("Health Connect has 79.2 kg for today."),
         )
+        assertEquals("0.4 kg ahead of plan, Health Connect 79.2 kg", posted.line())
         assertFalse(
             "the app must not say the user logged what Health Connect supplied",
             posted.text().contains("Already logged"),
@@ -256,18 +535,12 @@ class ReminderTest : E2eTestBase() {
             listOf("Log", "Open app", "Snooze 1h"),
             posted.actionTitles(),
         )
-        device.openNotification()
-        SystemClock.sleep(1_200)
-        screenshot("synced-today-attributed")
-        device.pressBack()
+        shootTheShade("synced-today-attributed")
 
-        // Logging by hand over it makes the sentence true, and retires the field.
+        // Logging by hand over it is the answer.
         replyInline("79.0")
-        pollUntil { runBlocking { repo.entry(LocalDate.now())?.kg } == 79.0f }
-        runBlocking { Reminder.post(app) }
-        val own = waitForReminder { it.text().startsWith("Already logged today: 79.0 kg") }
-        assertEquals(listOf("Open app", "Snooze 1h"), own.actionTitles())
-        screenshot("logged-by-hand-afterwards")
+        pollUntil { todaysEntry() == todaysEntry()?.copy(kg = 79.0f, source = EntrySource.MANUAL) }
+        waitForReminder { it.title() == "Logged 79.0 kg" }
     }
 
     /**
@@ -283,47 +556,65 @@ class ReminderTest : E2eTestBase() {
             .toList()
     }
 
+    /** A real tap on the card in the shade. */
+    private fun tapTheCard(title: String) {
+        device.openNotification()
+        val card = checkNotNull(device.wait(Until.findObject(By.text(title)), 10_000)) { "no \"$title\" in the shade" }
+        card.click()
+    }
+
     /**
-     * The tap while the app is in the background: the log sheet opens on the one
-     * activity that was already there — the same record, delivered through
-     * onNewIntent — not a second instance on top of it.
+     * Where a tap leads: the card that asks opens the log sheet, on the one activity there is,
+     * and the confirmation opens Home. The sheet is opened once: the intent stays with the
+     * activity, and every rebuild of the screen used to follow it again.
      *
      * Launched by intent rather than through ActivityScenario: the scenario cannot
      * follow an activity that a later intent re-delivers into, and its teardown
      * used to fail after the test had passed.
      */
     @Test
-    fun notificationTapOpensTheLogSheetOnce() {
-        grantNotifications()
-        resetApp(seed = true)
-        app.startActivity(
-            Intent(app, MainActivity::class.java)
-                .setAction(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        )
-        waitFor("79.2", substring = true)
+    fun theTapOpensTheLogSheetOnce() {
+        unansweredMorning()
+        // Nothing of the app is on screen or behind it.
+        val card = post()
+        tapTheCard(card.title())
+        waitFor("Log weight")
+        assertEquals("one MainActivity from a cold tap", 1, activityRecords().size)
+        screenshot("tapped-with-the-app-closed")
+        pollUntil { reminder() == null }
+
+        device.pressBack()
+        waitUntilGone("Log weight")
+        instrumentation.runOnMainSync {
+            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).single().recreate()
+        }
+        waitForHome()
+        SystemClock.sleep(1_000)
+        assertTrue("the sheet came back", compose.onAllNodes(hasText("Log weight")).fetchSemanticsNodes().isEmpty())
+
+        // From another screen, with the app in the background.
+        tapTab("Plan")
         val before = activityRecords()
-        assertEquals("one MainActivity after launch", 1, before.size)
         device.pressHome()
         SystemClock.sleep(800)
-
-        // Exactly what the notification's content intent sends.
-        app.startActivity(
-            Intent(app, MainActivity::class.java)
-                .setAction(Reminder.ACTION_OPEN)
-                .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                )
-                .putExtra(MainActivity.EXTRA_ROUTE, MainActivity.ROUTE_LOG)
-        )
+        tapTheCard(post().title())
         waitFor("Log weight")
-        screenshot("deep-link-log-sheet")
+        screenshot("tapped-with-the-app-in-the-background")
+        assertEquals("the same instance, re-delivered and not recreated", before.single(), activityRecords().single())
 
-        val after = activityRecords()
-        assertEquals("one MainActivity, not a stack of them", 1, after.size)
-        assertEquals("the same instance, re-delivered — not recreated", before.single(), after.single())
+        // The confirmation has nothing to ask.
+        device.pressBack()
+        waitUntilGone("Log weight")
+        tapTab("Plan")
+        device.pressHome()
+        SystemClock.sleep(800)
+        post()
+        replyInline("79.2")
+        waitForReminder { it.title() == "Logged 79.2 kg" }
+        tapTheCard("Logged 79.2 kg")
+        waitForHome()
+        waitUntilGone("Log weight")
+        assertEquals(1, activityRecords().size)
+        screenshot("tapped-the-confirmation")
     }
 }

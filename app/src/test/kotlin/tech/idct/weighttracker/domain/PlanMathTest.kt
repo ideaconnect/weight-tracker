@@ -225,8 +225,8 @@ class PlanMathTest {
 
     @Test
     fun `a logging gap does not masquerade as a week`() {
-        // 26 days apart. Reporting this as "Last 7 days" would overstate the week
-        // by more than three times.
+        // 26 days apart. Reporting this as a week would overstate it by more than
+        // three times.
         val entries = listOf(
             WeightEntry(today.minusDays(26), 82.0f, EntrySource.MANUAL),
             WeightEntry(today, 79.2f, EntrySource.MANUAL),
@@ -914,5 +914,178 @@ class PlanMathTest {
         assertEquals(0.5f, short().endedShortKg, 0.001f)
         assertEquals(0.5f, short(19L to 76.4f).endedShortKg, 0.001f)
         assertEquals("what is left is today's", 1.4f, short(19L to 76.4f).leftKg, 0.001f)
+    }
+
+    // ---- the weekly change --------------------------------------------------
+
+    @Test
+    fun `the first weekly changes are not scaled up`() {
+        // One heavy morning, then a kilogram less on every one after it.
+        fun changeOn(day: Int) = PlanMath.stats(
+            samplePlan, mornings(day) { if (it == 0) 82.4f else 81.4f }, start.plusDays(day.toLong()),
+        ).weekChangeKg
+
+        assertNull("no week before this one yet", changeOn(6))
+        assertEquals("no more than was ever lost", 1.0f, changeOn(7)!!, 0.001f)
+        assertEquals(0.5f, changeOn(8)!!, 0.001f)
+    }
+
+    @Test
+    fun `weeks further apart than a week are scaled down to one`() {
+        val sparse = listOf(
+            WeightEntry(today.minusDays(10), 80.2f, EntrySource.MANUAL),
+            WeightEntry(today, 79.2f, EntrySource.MANUAL),
+        )
+        assertEquals(0.7f, PlanMath.stats(samplePlan, sparse, today).weekChangeKg!!, 0.001f)
+    }
+
+    /** Two averages turn about half a week after the weight does, which is why it is "vs last week". */
+    @Test
+    fun `a turn shows in the weekly change after a few days`() {
+        fun changeOn(day: Int) = PlanMath.stats(
+            samplePlan, mornings(day) { if (it <= 20) 82.4f - it * 0.1f else 80.4f + (it - 20) * 0.1f },
+            start.plusDays(day.toLong()),
+        ).weekChangeKg!!
+
+        assertEquals(0.7f, changeOn(20), 0.001f)
+        assertTrue("three days on, still a loss: ${changeOn(23)}", changeOn(23) > 0f)
+        assertTrue("a week on, a gain: ${changeOn(28)}", changeOn(28) < 0f)
+        assertEquals(-0.7f, changeOn(33), 0.001f)
+    }
+
+    // ---- what a plan needs, and where it lands ------------------------------
+
+    @Test
+    fun `a week needs seven times a day`() {
+        val stats = PlanMath.stats(samplePlan, sampleEntries, today)
+        assertEquals(4.2f / 95 * 7, stats.neededPerWeek, 0.0005f)
+        assertEquals(stats.neededPerDay * 7, stats.neededPerWeek, 1e-6f)
+        assertEquals("over", 0f, PlanMath.stats(samplePlan, sampleEntries, start.plusDays(120)).neededPerWeek, 0f)
+    }
+
+    /** 60.0 to 68.0 kg over the same days: the line is at 63.0 kg on day 57. */
+    private val gainPlan = samplePlan.copy(startKg = 60f, targetKg = 68f)
+
+    private fun gain(kg: Float) = listOf(
+        WeightEntry(start, 60f, EntrySource.MANUAL),
+        WeightEntry(today, kg, EntrySource.MANUAL),
+    )
+
+    @Test
+    fun `a gain plan is projected like one to lose`() {
+        // 4.0 kg in 57 days and 4.0 kg to go.
+        val stats = PlanMath.stats(gainPlan, gain(64f), today)
+        assertEquals(today.plusDays(57), stats.projectedFinish)
+        val losing = PlanMath.stats(gainPlan, mornings(8) { 60f - it * 0.02f }, start.plusDays(8))
+        assertEquals(Outlook.MOVING_AWAY, losing.outlook)
+    }
+
+    @Test
+    fun `a gain plan that stopped is offered a slower gain`() {
+        val behind = PlanMath.stats(gainPlan, mornings(57) { 60f + it * 0.038f }, today)
+        assertTrue(behind.stopped)
+        val suggested = behind.suggestion!!
+        assertEquals("the goal is theirs", 68f, suggested.plan.targetKg, 0f)
+        assertEquals("from today's weight", 62.166f, suggested.plan.startKg, 0.001f)
+        assertEquals(PaceBasis.OWN, suggested.basis)
+        assertEquals("5.83 kg at 0.27 a week", today.plusDays(152), PlanMath.targetDate(suggested.plan))
+    }
+
+    @Test
+    fun `an undated plan has a projected finish too`() {
+        val open = samplePlan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
+        assertEquals(LocalDate.of(2026, 11, 10), PlanMath.stats(open, sampleEntries, today).projectedFinish)
+    }
+
+    @Test
+    fun `a finish more than ten years away is not a date`() {
+        val open = samplePlan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
+        fun lost(kg: Float) = PlanMath.stats(
+            open, listOf(sampleEntries.first(), WeightEntry(today, 82.4f - kg, EntrySource.MANUAL)), today,
+        )
+        // 7.28 kg at 0.0021 a day is 3458 days, 7.32 kg at 0.0014 a day is 5216.
+        assertEquals(Outlook.LANDS, lost(0.12f).outlook)
+        assertEquals(Outlook.TOO_FAR, lost(0.08f).outlook)
+        assertNull(lost(0.08f).projectedFinish)
+    }
+
+    @Test
+    fun `why there is no projected finish`() {
+        fun outlook(day: Int, kg: (Int) -> Float) =
+            PlanMath.stats(samplePlan, mornings(day, kg), start.plusDays(day.toLong())).outlook
+
+        assertEquals("1.8 kg in four days", Outlook.TOO_FEW_READINGS, outlook(4) { 82.4f - it * 0.45f })
+        assertEquals(Outlook.STANDING_STILL, outlook(10) { 82.4f })
+        assertEquals("50 g a week is not a direction", Outlook.STANDING_STILL, outlook(10) { 82.4f + it * 0.005f })
+        assertEquals(Outlook.MOVING_AWAY, outlook(8) { 82.4f + it * 0.05f })
+        assertEquals(Outlook.LANDS, outlook(8) { 82.4f - it * 0.05f })
+        assertEquals("stopped", Outlook.OVER, outlook(30) { 82.4f })
+        assertEquals("reached", Outlook.OVER, outlook(8) { 82.4f - it })
+    }
+
+    /** All of it is on LocalDate, which has no hours to lose. This says so. */
+    @Test
+    fun `a leap day and the change of the clocks are days like any other`() {
+        fun plan(from: String, to: String) =
+            samplePlan.copy(startDate = LocalDate.parse(from), targetDate = LocalDate.parse(to))
+        assertEquals("2028 has a 29 February", 3, PlanMath.spanDays(plan("2028-02-27", "2028-03-01")))
+        assertEquals("2027 has not", 2, PlanMath.spanDays(plan("2027-02-27", "2027-03-01")))
+        val leap = plan("2028-02-27", "2028-03-02")
+        assertEquals("a quarter of the way", 80.55f, PlanMath.planKgAt(leap, 1), 0.001f)
+        assertEquals("half way on the leap day", 78.7f, PlanMath.stats(leap, emptyList(), LocalDate.of(2028, 2, 29)).planKgToday, 0.001f)
+        // Europe puts the clocks back on 2026-10-25 and forward on 2027-03-28.
+        assertEquals(2, PlanMath.spanDays(plan("2026-10-24", "2026-10-26")))
+        assertEquals(2, PlanMath.spanDays(plan("2027-03-27", "2027-03-29")))
+    }
+
+    // ---- what is left of an ending ------------------------------------------
+
+    @Test
+    fun `the days a goal took end on the day it was met`() {
+        val met = sampleEntries.take(1) + WeightEntry(today, 75f, EntrySource.MANUAL)
+        assertEquals(57, PlanMath.stats(samplePlan, met, today).daysToReach)
+        assertEquals("opened ten days later", 57, PlanMath.stats(samplePlan, met, today.plusDays(10)).daysToReach)
+        assertNull(PlanMath.stats(samplePlan, sampleEntries, today).daysToReach)
+        val atOnce = listOf(WeightEntry(start, 74.9f, EntrySource.MANUAL))
+        assertEquals("a day at least", 1, PlanMath.stats(samplePlan, atOnce, start).daysToReach)
+    }
+
+    @Test
+    fun `an ending that did not happen after all is forgotten`() {
+        val shown = AppSettings(celebratedPlanKey = samplePlan.key, missedPlanKey = samplePlan.key)
+        fun after(kg: Float, on: LocalDate) = shown.withoutEndingsUndone(
+            PlanMath.stats(samplePlan, sampleEntries.take(1) + WeightEntry(today, kg, EntrySource.MANUAL), on),
+        )
+        // 62.0 kg was somebody else's, and the day was corrected to 79.2.
+        assertNull(after(79.2f, today).celebratedPlanKey)
+        assertEquals("still reached", samplePlan.key, after(74.8f, today).celebratedPlanKey)
+        // "Time is up" on a phone whose clock had run ahead.
+        assertNull(after(79.2f, today).missedPlanKey)
+        assertEquals("told once is enough", samplePlan.key, after(79.2f, start.plusDays(160)).missedPlanKey)
+    }
+
+    @Test
+    fun `an ending of another plan is left alone`() {
+        val older = samplePlan.copy(startDate = start.minusYears(1)).key
+        val shown = AppSettings(celebratedPlanKey = older, missedPlanKey = older)
+        assertEquals(shown, shown.withoutEndingsUndone(PlanMath.stats(samplePlan, sampleEntries, today)))
+    }
+
+    @Test
+    fun `a goal the weight has left by more than the band is not being held`() {
+        fun now(kg: Float) = PlanMath.stats(
+            samplePlan,
+            listOf(
+                sampleEntries.first(),
+                WeightEntry(today, 75f, EntrySource.MANUAL),
+                WeightEntry(today.plusDays(1), kg, EntrySource.MANUAL),
+            ),
+            today.plusDays(1),
+        )
+        assertTrue(now(74f).held)
+        assertTrue(now(75.4f).held)
+        assertTrue("0.6 kg is still in the band", now(75.6f).held)
+        assertFalse(now(75.7f).held)
+        assertTrue("and it was reached all the same", now(81f).reached)
     }
 }

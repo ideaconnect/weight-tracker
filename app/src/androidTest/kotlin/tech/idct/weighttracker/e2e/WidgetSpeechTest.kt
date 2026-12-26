@@ -11,10 +11,12 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.compose
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.debug.SeedData
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.Tone
 import tech.idct.weighttracker.widget.BarWidget
 import tech.idct.weighttracker.widget.BigWidget
 import tech.idct.weighttracker.widget.ChartWidget
@@ -22,13 +24,14 @@ import tech.idct.weighttracker.widget.GlanceCompactWidget
 import tech.idct.weighttracker.widget.GlanceWidget
 import tech.idct.weighttracker.widget.RingWidget
 import tech.idct.weighttracker.widget.WidgetData
+import tech.idct.weighttracker.widget.WidgetPalette
 
 /**
  * What a widget says when it is read out rather than looked at.
  *
  * A launcher reads type as it is written, and §8's widgets are written tight:
- * "−0.4 / 7d" is a minus sign, a slash and a letter, "43%" on its own is a
- * percentage of nothing, and the chip's "−0.4 vs plan" means 0.4 kg *ahead* —
+ * "−0.4" is a minus sign and a number, "43%" on its own is a percentage of
+ * nothing, and the chip's "−0.4 vs plan" means 0.4 kg *ahead* —
  * a sign belonging to the weight and not to the verdict. Worse, three of the
  * pictures carry figures that appear nowhere else on their widget: the 2x2's
  * ring holds its own percentage, and both sparklines are the only place their
@@ -45,8 +48,8 @@ class WidgetSpeechTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val app: Context get() = instrumentation.targetContext.applicationContext
 
-    /** One node of the inflated tree: what it shows, and what it would say. */
-    private data class Node(val text: String?, val description: String?)
+    /** One node of the inflated tree: what it shows, in which colour, and what it would say. */
+    private data class Node(val text: String?, val description: String?, val colour: Int?)
 
     private data class Case(val label: String, val widget: GlanceAppWidget, val w: Int, val h: Int)
 
@@ -81,7 +84,9 @@ class WidgetSpeechTest {
     private fun walk(view: View, out: MutableList<Node>) {
         val text = (view as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() }
         val description = view.contentDescription?.toString()?.takeIf { it.isNotBlank() }
-        if (text != null || description != null) out += Node(text, description)
+        if (text != null || description != null) {
+            out += Node(text, description, (view as? TextView)?.currentTextColor)
+        }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) walk(view.getChildAt(i), out)
         }
@@ -165,6 +170,28 @@ class WidgetSpeechTest {
                 )
             }
         }
+    }
+
+    /**
+     * The week on the 4x2 is green after a good week, on a plan that is behind as well: it
+     * is the same figure as on Home and has the same colour. The rule is pinned by
+     * FormatPlanCopyTest.
+     */
+    @Test
+    fun aGoodWeekIsGreenOnAPlanThatIsBehind() {
+        seed(behind = true)
+        val data = runBlocking { WidgetData.load(app) }
+        val stats = data.stats!!
+        val palette = WidgetPalette(data.dark, stats.behind)
+        assertEquals("the fixture's week", Tone.GOOD, Format.weekTone(stats, data.unit))
+
+        val nodes = render(cases().first { it.label == "chart-4x2" })
+        val week = nodes.single { it.text == Format.weekLine(stats, data.unit) }
+        assertEquals(palette.onTrack, week.colour)
+        assertTrue("said in words: $week", week.description!!.endsWith("down on last week"))
+
+        val percent = render(cases().first { it.label == "bar-4x2" }).single { it.text == Format.percent(stats) }
+        assertEquals("the plan's own colour is amber", palette.behindColor, percent.colour)
     }
 
     /** A stopped plan has no picture on any widget, and every one of them says why. */

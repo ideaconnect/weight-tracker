@@ -32,6 +32,12 @@ data class Plan(
     val targetDate: LocalDate?,
     val ratePerWeek: Float?,
 ) {
+    /**
+     * What an ending is remembered under, so that each is shown once per plan. It survives
+     * an edit that keeps the goal.
+     */
+    val key: String get() = "$startDate|$targetKg|$mode"
+
     /** The same plan aimed elsewhere: the first day and its weight stay (section 3). */
     fun edited(targetKg: Float, mode: PlanMode, targetDate: LocalDate?, ratePerWeek: Float?): Plan = copy(
         targetKg = targetKg,
@@ -53,6 +59,17 @@ data class AppSettings(
     val onboardingComplete: Boolean = false,
     val signedInEmail: String? = null,
     val backupEnabled: Boolean = false,
+    /** The plan whose trophy was shown, by its [Plan.key], and the one whose "Time is up" was. */
     val celebratedPlanKey: String? = null,
     val missedPlanKey: String? = null,
-)
+) {
+    /**
+     * These settings without an ending that has not happened after all. A slip of the
+     * finger or somebody else on the scale can meet the goal, and once that weight is
+     * corrected the plan runs on. Its real end is still to come, and is to be shown then.
+     */
+    fun withoutEndingsUndone(stats: PlanStats): AppSettings = copy(
+        celebratedPlanKey = celebratedPlanKey.takeIf { it != stats.plan.key || stats.reached },
+        missedPlanKey = missedPlanKey.takeIf { it != stats.plan.key || stats.targetDatePassed },
+    )
+}

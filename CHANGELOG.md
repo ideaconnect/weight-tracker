@@ -991,6 +991,79 @@ Five things asked for after living with the app on a phone.
   choices" in Settings changes the answer. Once Google Play has confirmed the unlock, nobody
   is asked and Google's consent service is not contacted.
 
+### Every function reviewed (issues #72–#178)
+
+- **A plan to gain read the other way round.** It said "over" to somebody under the goal
+  and put a minus in front of a gain. Signs and words now follow the weight, on every
+  screen, widget and in the reminder; the colour says which is good.
+
+- **Somebody exactly on plan was behind every morning.** Yesterday's weight was held
+  against today's line, which had moved down overnight. Until today has a weight, it is
+  held against its own day's line.
+
+- **The projected finish stands still while nobody logs.** It moved a day later for
+  every day without a weigh-in. It now counts from the last weight, and once that day
+  has gone by the app asks for a new one.
+
+- **"Last 7 days" is "vs last week".** That is what it always compared. It is no longer
+  scaled up in the first days, and its colour is the same on Home and on the widget:
+  green for a good week, also on a plan that is behind.
+
+- **An old weight says when it is from.** Home adds "last logged 2026-08-27" to the
+  greeting. A plan that stopped because nobody weighed in asks for today's weight before
+  it offers a new plan.
+
+- **What is left, where there is no target for today.** Without a deadline, and once the
+  date has passed, Home called the final goal "Today's target". It now says "To the
+  goal" and how much that is.
+
+- **The Plan screen compares your pace with the one still needed.** It said "almost
+  exactly what the plan needs" above a finish date that missed the plan. Where there is
+  no finish date it says why.
+
+- **"Most likely impossible" is not said over the last 0.6 kg.** So little can come and
+  go overnight, so there is no energy line at all then.
+
+- **A goal is called held only while it is.** More than 0.6 kg over it, or without a
+  weight for a week, the card says how long ago it was reached. Somebody well under it
+  is told so in the reminder too.
+
+- **A finish that was taken back can still be celebrated.** A slip of the finger or
+  somebody else on the scale used up the trophy. Once that day is corrected, the real
+  finish gets its own.
+
+- **Smaller figures.** The trophy counts the days until the goal was met, 100% is kept
+  for a goal that was reached, a rate too small for a day is given by the week, and the
+  day in the greeting is in English on every phone.
+
+- **An evening reminder comes once.** One that Android delivered after midnight came
+  back every few seconds until half past one. A reminder moved to later on the same day
+  could also be skipped that evening.
+
+- **No reminder on a day that has its weight.** Once today's weight is typed in, neither
+  the daily card nor a snoozed one comes. A weight from Health Connect is not an answer,
+  so that card still comes. A snooze now survives a restart of the phone.
+
+- **A closed reminder shows both of its numbers.** Android shows a silent notification
+  as one line, and the second number was cut off. The line is now "Target 79.6 kg,
+  yesterday 79.2 kg", and the sentences are in the opened card.
+
+- **"175 lb" is 175 lb.** A reply to the reminder that named the other unit was saved in
+  the app's own, so 175 lb became 175 kg. The unit typed is the unit used.
+
+- **Allowing notifications in Android's settings switches the reminder on.** After a
+  refusal that is the only way to allow them, and the switch was still off on the way
+  back.
+
+- **The preview is the next reminder that will really come.** Somebody who had logged
+  today was shown a card without the field to type in. The clock picker also stays open,
+  with the time turned to, when the phone changes to dark mode.
+
+- **The reminder's switch keeps its width at large text.** On a narrow phone the words
+  beside it could push it off the screen. A screen reader now says that the time can be
+  changed and that notifications are blocked, and the two links on that screen are as
+  tall as every other control.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

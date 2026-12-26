@@ -116,18 +116,16 @@ data class AppUiState(
     val stats: PlanStats? = plan?.let { PlanMath.stats(it, entries, today) }
     val behind: Boolean get() = stats?.behind == true
     /** The last weight up to today: a row dated after it is not the current one. */
-    val currentKg: Float? get() = entries.lastOrNull { !it.date.isAfter(today) }?.kg
+    val lastEntry: WeightEntry? get() = entries.lastOrNull { !it.date.isAfter(today) }
+    val currentKg: Float? get() = lastEntry?.kg
     val hasEntries: Boolean get() = entries.isNotEmpty()
-
-    /** One celebration per plan; the key survives edits that keep the same goal. */
-    val planKey: String? = plan?.let { "${it.startDate}|${it.targetKg}|${it.mode}" }
 
     /**
      * Restoring a finished plan during onboarding used to raise the trophy over the
      * setup flow, whose "Set a new goal" button then abandoned the rest of it.
      */
     val showSuccess: Boolean = settings.onboardingComplete &&
-        stats?.reached == true && planKey != null && settings.celebratedPlanKey != planKey
+        stats?.reached == true && settings.celebratedPlanKey != plan?.key
 
     /**
      * The other ending: the target date went by with the goal not reached. Shown
@@ -135,7 +133,7 @@ data class AppUiState(
      * cannot be both reached and missed.
      */
     val showMissed: Boolean = settings.onboardingComplete && !showSuccess &&
-        stats?.missed == true && planKey != null && settings.missedPlanKey != planKey
+        stats?.missed == true && settings.missedPlanKey != plan?.key
 }
 
 /** Only used when a goal is set before any weight has ever been logged. */
@@ -191,17 +189,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val today: Flow<LocalDate> = DayChange.today
 
     val ui: StateFlow<AppUiState> = combine(
-        repo.observeEntries(),
-        repo.observePlan(),
-        repo.observeSettings(),
+        repo.observeStored(),
         repo.observeUnlock(),
         today,
-    ) { entries, plan, settings, unlock, today ->
+    ) { stored, unlock, today ->
         AppUiState(
             loading = false,
-            entries = entries,
-            plan = plan,
-            settings = settings,
+            entries = stored.entries,
+            plan = stored.plan,
+            settings = stored.settings,
             unlock = unlock,
             today = today,
         )
@@ -453,9 +449,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Section 4: the optional write-back, shared with the notification path.
             syncService.writeBack(date, kg)
             WidgetUpdater.updateAll(getApplication())
-            // A reminder still in the shade would go on asking for the weigh-in that
-            // just happened, with the numbers from before it.
-            if (date == LocalDate.now()) Reminder.dismiss(getApplication())
+            // A reminder still in the shade, or one snoozed for later, would go on asking
+            // for the weigh-in that just happened, with the numbers from before it.
+            if (date == LocalDate.now()) Reminder.answered(getApplication())
             showToast(
                 "Logged ${Units.format(kg, settings.unit)} ${settings.unit.label} · widgets updated"
             )
@@ -468,7 +464,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             dismissOverlay()
             syncService.writeBack(date, kg)
             WidgetUpdater.updateAll(getApplication())
-            if (date == LocalDate.now()) Reminder.dismiss(getApplication())
+            if (date == LocalDate.now()) Reminder.answered(getApplication())
             showToast("Entry saved")
         }
     }
@@ -495,8 +491,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             repo.deleteEntry(date)
             dismissOverlay()
             WidgetUpdater.updateAll(getApplication())
-            // A card saying "Already logged today" would be wrong now, and it has
-            // no Log field; rebuild it.
+            // A card saying "Logged 79.2 kg" would be wrong now, so it asks again.
             if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())
             // The tombstone is the part worth saying: the row is gone AND the day
             // is now held empty against the next sync.
@@ -609,7 +604,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Section 4: the optional write-back, as every other way of logging does.
             syncService.writeBack(today, kg)
             WidgetUpdater.updateAll(getApplication())
-            Reminder.dismiss(getApplication())
+            Reminder.answered(getApplication())
             showToast("Plan started from ${Units.formatWithUnit(kg, repo.settings().unit)} today")
         }
         return null
@@ -928,13 +923,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** §12: once. Dismissing writes the plan's key so it never replays. */
     fun dismissSuccess() {
-        val key = ui.value.planKey ?: return
+        val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(celebratedPlanKey = key) })
     }
 
     /** The same bookkeeping for the ending that is not a celebration. */
     fun dismissMissed() {
-        val key = ui.value.planKey ?: return
+        val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(missedPlanKey = key) })
     }
 

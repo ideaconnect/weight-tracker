@@ -234,12 +234,16 @@ fun HeldGoalCard(stats: PlanStats, unit: WeightUnit, onNewGoal: () -> Unit) {
  * The next plan is offered as numbers rather than as an errand — goal, date, pace
  * and what it asks for in energy — so taking it is one tap, and [onChange] opens the
  * editor on the same figures for somebody who wants others.
+ *
+ * Without a weight from today or yesterday the first thing to do is to step on the scale:
+ * it may well pick the old plan up again, and any other plan has to start from it.
  */
 @Composable
 fun StoppedPlanCard(
     stats: PlanStats,
     suggested: SuggestedPlan,
     unit: WeightUnit,
+    onLog: () -> Unit,
     onStart: (SuggestedPlan) -> Unit,
     onChange: () -> Unit,
 ) {
@@ -264,6 +268,10 @@ fun StoppedPlanCard(
                     color = colors.muted,
                 )
             }
+        }
+        if (!stats.weighedLately) {
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton("Log today's weight", onClick = onLog, icon = WtIcons.Add, height = 46.dp)
         }
         Spacer(Modifier.height(16.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
@@ -292,12 +300,12 @@ fun StoppedPlanCard(
             )
         }
         Spacer(Modifier.height(16.dp))
-        PrimaryButton(
-            "Start this plan",
-            onClick = { onStart(suggested) },
-            icon = WtIcons.Restart,
-            height = 46.dp,
-        )
+        val start = { onStart(suggested) }
+        if (stats.weighedLately) {
+            PrimaryButton("Start this plan", onClick = start, icon = WtIcons.Restart, height = 46.dp)
+        } else {
+            SecondaryButton("Start this plan", onClick = start, icon = WtIcons.Restart, height = 46.dp)
+        }
         Spacer(Modifier.height(10.dp))
         SecondaryButton("Change it", onClick = onChange, height = 46.dp)
     }
@@ -322,7 +330,7 @@ fun MissedPlanCard(stats: PlanStats, unit: WeightUnit, onNewPlan: () -> Unit) {
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Target date passed",
+                    Format.DATE_PASSED,
                     style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
                     color = colors.onSurface,
                 )

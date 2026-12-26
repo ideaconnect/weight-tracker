@@ -23,11 +23,25 @@ import tech.idct.weighttracker.domain.WeightUnit
 import java.time.LocalDate
 import java.time.LocalTime
 
+/** The weights, the plan and the settings as they stood together at one moment. */
+data class Stored(val entries: List<WeightEntry>, val plan: Plan?, val settings: AppSettings)
+
 /**
  * The only door to stored data. The source of truth is always local (§2), so
  * nothing here waits on a network.
  */
 class WeightRepository(private val db: AppDatabase) {
+
+    /**
+     * Everything the screens draw from, read in one transaction for every change. Watched
+     * one by one the tables answer one after another, and in between the weight that met a
+     * goal can still be there while the note that its trophy was shown is already gone:
+     * the trophy would flash up over the sheet that has just corrected that weight.
+     */
+    fun observeStored(): Flow<Stored> =
+        db.invalidationTracker.createFlow("entry", "plan", "settings")
+            .map { db.withTransaction { Stored(entries(), plan(), settings()) } }
+            .distinctUntilChanged()
 
     // ---- entries -----------------------------------------------------------
 
@@ -56,6 +70,21 @@ class WeightRepository(private val db: AppDatabase) {
             )
         )
         repinPlanStartIfToday(date, rounded)
+        forgetEndingsUndone()
+    }
+
+    /**
+     * After every change to the weights, and in its transaction. Weights dated after today
+     * count here: the clock of a phone that has just started can be behind them, and the
+     * ending they made has still been shown.
+     */
+    private suspend fun forgetEndingsUndone() {
+        val plan = plan() ?: return
+        val entries = entries()
+        val day = listOfNotNull(LocalDate.now(), entries.lastOrNull()?.date).max()
+        val before = settings()
+        val after = before.withoutEndingsUndone(PlanMath.stats(plan, entries, day))
+        if (after != before) db.settings().put(after.toRow())
     }
 
     /**
@@ -90,6 +119,7 @@ class WeightRepository(private val db: AppDatabase) {
     suspend fun deleteEntry(date: LocalDate) = db.withTransaction {
         db.entries().deleteByDate(date.toEpochDay())
         db.tombstones().put(TombstoneRow(date.toEpochDay()))
+        forgetEndingsUndone()
     }
 
     /**
@@ -110,6 +140,7 @@ class WeightRepository(private val db: AppDatabase) {
         )
         db.entries().upsertAll(toStore.map { it.toRow() })
         toStore.lastOrNull()?.let { repinPlanStartIfToday(it.date, it.kg) }
+        forgetEndingsUndone()
         Merged(newDays = toStore.count { it.date !in stored }, changed = toStore.isNotEmpty())
     }
 

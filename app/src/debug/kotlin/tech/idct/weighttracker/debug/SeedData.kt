@@ -36,8 +36,9 @@ object SeedData {
      * The worked example from section 5: 82.4 kg on 2026-07-01 → 75.0 by 2026-11-30.
      *
      * Seeding wipes settings (§13), which switches the reminder off; [reminder]
-     * turns it back on and arms the alarm, so the README's SHOW_REMINDER broadcast
-     * has something to post.
+     * turns it back on and arms the alarm. The card asks for a weight, and today has one
+     * typed by hand: with [syncedToday] it is Health Connect's, and the README's
+     * SHOW_REMINDER broadcast has something to post.
      */
     suspend fun seed(
         app: Context,
