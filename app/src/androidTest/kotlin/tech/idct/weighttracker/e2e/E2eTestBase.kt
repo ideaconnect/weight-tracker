@@ -53,9 +53,11 @@ import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.data.account.SupabaseAuth
 import tech.idct.weighttracker.data.account.SupabaseClient
 import tech.idct.weighttracker.data.ads.AdConsent
+import tech.idct.weighttracker.data.db.AppDatabase
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.debug.SeedData
 import tech.idct.weighttracker.domain.ThemeChoice
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.theme.DarkWtColors
 import tech.idct.weighttracker.ui.theme.LightWtColors
@@ -304,6 +306,8 @@ abstract class E2eTestBase {
             .firstOrNull { it.applicationPackage != app.packageName }
             ?.click()
         repo.deleteAllData()
+        // Kilograms, wherever the emulator says it lives: a new install follows its region.
+        repo.updateSettings { it.copy(unit = WeightUnit.KG) }
         // Section 13 keeps the entitlement through Delete-all-data, so a scenario
         // that unlocked the widgets left the next fifty unlocked as well: the
         // backup scenario's Settings photograph said "Widgets unlocked" off a seed
@@ -334,6 +338,12 @@ abstract class E2eTestBase {
             check(outcome is SupabaseAuth.Outcome.Ok) { "test sign-in failed: $outcome" }
             repo.updateSettings { it.copy(signedInEmail = signedIn.first) }
         }
+    }
+
+    /** The phone before the first start: no settings, so the welcome is due and the unit is the region's. */
+    protected fun newInstall() {
+        resetApp()
+        runBlocking { AppDatabase.get(app).settings().deleteAll() }
     }
 
     protected fun launchApp() {
@@ -688,6 +698,12 @@ abstract class E2eTestBase {
         ).forEach { permission ->
             device.executeShellCommand("pm grant ${app.packageName} $permission")
         }
+    }
+
+    protected fun grantBackgroundRead() {
+        device.executeShellCommand(
+            "pm grant ${app.packageName} android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+        )
     }
 
     // ---- the launcher, read off its own pixels ------------------------------

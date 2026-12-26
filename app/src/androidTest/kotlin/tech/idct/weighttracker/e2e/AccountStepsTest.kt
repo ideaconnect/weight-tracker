@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import tech.idct.weighttracker.ui.Format
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -305,7 +306,7 @@ class AccountStepsTest : E2eTestBase() {
         screenshot("restored-in-the-welcome")
         tapInScroll("Continue")
         // With Health Connect on the phone the welcome has one more step.
-        compose.waitUntil(25_000) { shows("Last 7 days") || shows("Not now, I'll log by hand") }
+        compose.waitUntil(25_000) { shows(Format.VS_LAST_WEEK) || shows("Not now, I'll log by hand") }
         if (shows("Not now, I'll log by hand")) tapInScroll("Not now, I'll log by hand")
         waitForHome()
         waitFor("80.5", substring = true)

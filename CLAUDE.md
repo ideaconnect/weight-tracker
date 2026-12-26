@@ -43,12 +43,14 @@ arrives. After a change of unit it is rounded again in the new one, except where
 take back a goal reached. The merge and a manual save are transactions, or one typed during a
 sync is lost.
 
-A phone without Health Connect is never asked about it: no step after the welcome, no
-line on Home, no rows in Settings. Android 13 and older have it only where somebody
-installed the app, and it pages differently there: its last page says "" where Android 14
-says null. `allPages` ends on both. No emulator image carries that app, so `AllPagesTest`
-is what holds it. A new connection reaches back 30 days and no further, because the app
-does not ask for `READ_HEALTH_DATA_HISTORY`.
+A phone without Health Connect is never asked or told about it: no step after the
+welcome, no line on Home, no rows in Settings, no word in the edit sheet, the delete
+dialogs or the empty History. `no-health-connect` holds that; it needs an Android 13
+emulator, and `run.py` skips it with a line where none is up. Android 13 and older have
+it only where somebody installed the app, and it pages differently there: its last page
+says "" where Android 14 says null. `allPages` ends on both. No emulator image carries
+that app, so `AllPagesTest` is what holds it. A new connection reaches back 30 days and
+no further, because the app does not ask for `READ_HEALTH_DATA_HISTORY`.
 
 A weight is stored in kilograms and rounded in the reader's unit (`Units.asShown`): what
 is kept is exactly the figure on screen. Rounded to 0.1 kg instead, more than half of the
@@ -499,11 +501,13 @@ and not about the plan, on Home, the 4x2 and the gallery.
   the screen they were on — a strange answer to "keep it". `AppViewModel.keepEntry`
   reopens the sheet rather than clearing the slot; anything else that stacks an
   overlay on an overlay needs the same, on the dialog's own buttons and on system back.
-- A screen that is finished with is not left under the next one. The plan editor hands over
-  to the Plan *tab*, and the Health Connect step is replaced by Background sync; pushed on
-  top instead, back returned to a form that was already saved. The welcome runs on a stack
-  without Home in it, and `pastWelcome` asks the stack: `onboardingComplete` is written
-  before the last permission dialog opens, so by the time it answers the setting lies.
+- A screen that is finished with is not left under the next one. The plan editor hands
+  over to the Plan *tab*, and the Health Connect step is replaced by Background sync;
+  pushed on top instead, back returned to a form that was already saved. The welcome
+  runs on a stack without Home in it, and `pastWelcome` asks the stack:
+  `onboardingComplete` is written before the last permission dialog opens, so by the
+  time it answers the setting lies. Neither ending shows before that either
+  (`hc-ending-waits`).
 - Android builds the screen again on a change of theme or font size. The view model and the
   back stack survive that and `remember` does not: a flag beside the stack that said "not
   started yet" sent the second step of the welcome back to the first. What somebody has
@@ -617,17 +621,33 @@ and not about the plan, on Home, the 4x2 and the gallery.
   from outside, so it goes through `navigateTab` like Home does: pushed instead, back
   went to whatever screen the app was last left on, and the same gallery was a
   different screen depending on how it was opened.
-- Background work is two jobs, and only one of them needs a grant.
-  `HealthSyncWorker` reads Health Connect every 30 minutes and is behind the
-  background-sync setting; `PlanRefreshWorker` redraws every hour, needs nothing,
-  and is enabled for everybody at process start, because what it refreshes is
-  `PlanMath` against today's date rather than anybody's data. It re-arms
-  `DayChange` as it goes, which is the only thing that repairs a missed midnight.
-  Both use `ExistingPeriodicWorkPolicy.UPDATE` with an initial delay well under
-  their period: the jobs are re-asserted on every process start, so a delay of a
-  whole period can be pushed out for ever on a phone that is picked up often.
-  Renaming a worker is not enough to retire it — unique work is addressed by name,
-  so `HealthSyncWorker.enable` also cancels `daily-health-sync` by name.
+- Background work is two jobs, and only one of them needs a grant. `HealthSyncWorker`
+  reads Health Connect every 30 minutes, and is queued only while both switches are on
+  and both permissions are there. `HealthSyncWorker.reconcile` is the way to queue or
+  cancel it. Nobody tells the app that a permission was taken back, so every run asks
+  and ends the job itself; `PlanRefreshWorker` redraws every hour, needs nothing, and is
+  enabled for everybody at process start, because what it refreshes is `PlanMath`
+  against today's date rather than anybody's data. It re-arms `DayChange` as it goes,
+  which is the only thing that repairs a missed midnight. Both use
+  `ExistingPeriodicWorkPolicy.UPDATE` with an initial delay well under their period: the
+  jobs are re-asserted on every process start, so a delay of a whole period can be
+  pushed out for ever on a phone that is picked up often. Renaming a worker is not
+  enough to retire it — unique work is addressed by name, so `HealthSyncWorker.enable`
+  also cancels `daily-health-sync` by name.
+- How the sync stands has one answer, `HealthState.syncOnOpen` and `syncInBackground`. A
+  switch says only what somebody wanted, and a permission only what is allowed. No
+  permission counts as missing before Health Connect has replied once (`answered`).
+- Android asks for a health permission twice and then answers "no" without showing
+  anything. The page therefore says what is missing and opens Health Connect, and a
+  grant given there counts as the answer (`rememberHealthRequest`). A refusal changes no
+  switch.
+- The first settings come from `WeightRepository.firstSettings()`, never from a bare
+  `SettingsRow()`, because the unit follows the phone's region (`FirstUnit`). `resetApp`
+  puts scenarios on kilograms; `newInstall()` is the real first start.
+- Deleting a day deletes this app's own Health Connect record (`weight-<date>`). It
+  needs the write permission and not the in-app switch, and where the entry came from
+  settles nothing: after a new installation the app's own record comes back as one from
+  Health Connect. "Delete all data" leaves Health Connect alone.
 - Whether today is answered is a claim about the *user*, not about the database. Sync
   fills gaps with whatever Health Connect holds, so `Format.loggedByHandToday` is the
   rule: only a MANUAL entry is the user's own answer. With one, no card is posted,
@@ -805,6 +825,12 @@ reaches the app. `DeviceClock.flyTo` changes the time zone the same way. `Tempor
 seeds on 2026-08-27 — which makes the fixture the section 5 worked example to the day —
 and then only travels. The clock is always given back, in the test's `@After` and again
 in `run.py`.
+
+Taking a permission back kills the app, and the test with it. `as_installed` in
+`e2e/device.py` therefore takes the health permissions back before each scenario, and
+"permission gone" is tested as one that is not there. The Compose rule drives the app's
+frame clock: while a test waits on UiAutomator alone no `LaunchedEffect` runs, so pump
+Compose in the wait.
 
 ## Configuration
 

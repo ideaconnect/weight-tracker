@@ -23,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -31,6 +34,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.ui.HealthState
+import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.components.IconTapTarget
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.SecondaryButton
@@ -40,6 +45,23 @@ import tech.idct.weighttracker.ui.components.WtRow
 import tech.idct.weighttracker.ui.components.WtRowGroup
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
+
+/** What the app promises before anybody has used it. Each of these has to stay true. */
+internal object WelcomeCopy {
+    const val WHAT_IT_DOES = "Log your weight, set a goal, and watch the line come down. Works fully offline."
+    const val PRIVACY = "Your weights stay on this phone unless you turn on cloud backup. " +
+        "They are never sold and never used for ads."
+    const val PRICE = "Free to use, with one small ad on the home screen. " +
+        "One small payment, once, removes it and unlocks the widgets."
+}
+
+/** What syncing does and what it asks for, in the welcome and later in Settings. */
+internal object SyncCopy {
+    const val WHAT_IS_WRITTEN = "Copies the weights you type into Health Connect, for your other apps"
+    const val BACKGROUND_LIMITS = "It reads weight and nothing else, without location or analytics. What it " +
+        "finds leaves this phone only if cloud backup is on. You can take the permission back in Health " +
+        "Connect at any time."
+}
 
 /**
  * Section 7 Onboarding: wordmark, one paragraph of what the app does, four points,
@@ -77,8 +99,7 @@ fun OnboardingScreen(
             )
             Box(Modifier.width(52.dp).height(2.dp).background(colors.onTrack))
             Text(
-                "Log your weight, set a goal, and watch the line come down. Works fully " +
-                    "offline — your weights stay on this phone.",
+                WelcomeCopy.WHAT_IT_DOES,
                 style = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
                 color = colors.muted,
                 modifier = Modifier.width(300.dp),
@@ -92,13 +113,12 @@ fun OnboardingScreen(
                 Bullet(
                     WtIcons.Lock,
                     "Privacy focused",
-                    "Your weights stay on this phone unless you turn on cloud backup. " +
-                        "Nothing is sold or shared, ever.",
+                    WelcomeCopy.PRIVACY,
                 )
                 Bullet(
                     WtIcons.Sell,
                     "No subscriptions",
-                    "Free to use. One small payment unlocks the widgets, once.",
+                    WelcomeCopy.PRICE,
                 )
                 Bullet(
                     WtIcons.Construction,
@@ -153,22 +173,28 @@ private fun Bullet(icon: ImageVector, title: String, body: String) {
 
 /**
  * Section 7 Health Connect: explains autosync-on-open and that manual entries take
- * priority. Declining goes straight to a manual-only home.
+ * priority. In the welcome it is a question, and declining goes straight to a manual-only
+ * home. From Settings it says how things stand.
  */
 @Composable
 fun HealthConnectScreen(
-    available: Boolean,
+    health: HealthState,
+    sync: SyncState,
+    /** Android was asked for the read permission just now, and it was not given. */
+    refused: Boolean,
     onConnect: () -> Unit,
-    onSkip: () -> Unit,
-    connected: Boolean = false,
-    /** Health Connect's own app, where a permission can be looked at or taken back. */
-    onReview: () -> Unit = onConnect,
+    /** Health Connect's own app, where a permission is given, looked at or taken back. */
+    onOpenHealthConnect: () -> Unit,
+    /** "Not now" in the welcome, and turning the connection off afterwards. */
+    onDecline: () -> Unit,
     /** Null during onboarding, where this is a step rather than a screen. */
     onBack: (() -> Unit)? = null,
-    skipLabel: String = "Not now, I'll log by hand",
     modifier: Modifier = Modifier,
 ) {
     val colors = WtTheme.colors
+    val inWelcome = onBack == null
+    val connected = sync == SyncState.ON && !inWelcome
+    val notAllowed = refused || sync == SyncState.NEEDS_PERMISSION
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -218,19 +244,29 @@ fun HealthConnectScreen(
                 WtRow {
                     Text("Read weight", style = TextStyle(fontSize = 14.sp), color = colors.onSurface)
                     Spacer(Modifier.weight(1f))
-                    Text(
-                        "Required",
-                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                        color = colors.onTrack,
-                    )
+                    if (inWelcome) PermissionBadge("Required", stands = true)
+                    else PermissionBadge(health.readGranted)
                 }
                 WtRow {
-                    Text("Write weight", style = TextStyle(fontSize = 14.sp), color = colors.onSurface)
-                    Spacer(Modifier.weight(1f))
-                    Text("Optional", style = TextStyle(fontSize = 12.sp), color = colors.muted)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Write weight", style = TextStyle(fontSize = 14.sp), color = colors.onSurface)
+                        Text(
+                            SyncCopy.WHAT_IS_WRITTEN,
+                            style = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
+                            color = colors.muted,
+                        )
+                    }
+                    if (inWelcome) PermissionBadge("Optional", stands = false)
+                    else PermissionBadge(health.writeGranted)
                 }
             }
-            if (!available) {
+            if (notAllowed) {
+                NotAllowedCard(
+                    "Weight Tracker is not allowed to read your weight",
+                    "Without that no weights come in from Health Connect.",
+                )
+            }
+            if (!health.available) {
                 WtCard(background = colors.surfaceAlt, radius = WtDimens.rowRadius, contentPadding = 15.dp) {
                     Text(
                         "Health Connect is not available on this device",
@@ -249,38 +285,89 @@ fun HealthConnectScreen(
 
         Spacer(Modifier.height(36.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (available && !connected) {
+            if (health.available && !connected) {
                 PrimaryButton("Connect Health Connect", onClick = onConnect, icon = WtIcons.Link)
             }
-            if (available && connected) {
+            if (health.available && connected) {
                 PrimaryButton(
                     "Review permissions",
-                    onClick = onReview,
+                    onClick = onOpenHealthConnect,
                     icon = WtIcons.Link,
                     background = colors.surface,
                     contentColor = colors.onSurface,
                 )
             }
-            SecondaryButton(skipLabel, onClick = onSkip)
+            if (notAllowed) SecondaryButton("Open Health Connect", onClick = onOpenHealthConnect)
+            if (inWelcome) {
+                SecondaryButton("Not now, I'll log by hand", onClick = onDecline)
+            } else if (sync == SyncState.ON || sync == SyncState.NEEDS_PERMISSION) {
+                SecondaryButton("Turn Health Connect off", onClick = onDecline)
+            }
         }
+    }
+}
+
+@Composable
+private fun PermissionBadge(granted: Boolean) =
+    PermissionBadge(if (granted) "Allowed" else "Not allowed", stands = granted)
+
+@Composable
+private fun PermissionBadge(label: String, stands: Boolean) = Text(
+    label,
+    style = TextStyle(fontSize = 12.sp, fontWeight = if (stands) FontWeight.Medium else FontWeight.Normal),
+    color = if (stands) WtTheme.colors.onTrack else WtTheme.colors.muted,
+)
+
+/**
+ * After two refusals Android answers for the reader without showing anything, so the page
+ * has to say what happened, and aloud, or the button seems to do nothing.
+ */
+@Composable
+private fun NotAllowedCard(title: String, meanwhile: String) {
+    val colors = WtTheme.colors
+    WtCard(
+        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        background = colors.surfaceAlt,
+        radius = WtDimens.rowRadius,
+        contentPadding = 15.dp,
+    ) {
+        Text(
+            title,
+            style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
+            color = colors.onSurface,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "$meanwhile If Android does not ask again, open Health Connect and allow it there, " +
+                "under App permissions.",
+            style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
+            color = colors.muted,
+        )
     }
 }
 
 /**
  * Section 7 Background sync: the third onboarding step. States the two things
  * Android needs, promises a half-hourly check and nothing else, and offers an
- * equal-weight decline that keeps sync-on-open.
+ * equal-weight decline that keeps sync-on-open. Once it is on there is no question left.
  */
 @Composable
 fun BackgroundSyncScreen(
-    supported: Boolean,
+    sync: SyncState,
+    /** Android was asked for the background permission just now, and it was not given. */
+    refused: Boolean,
     onAllow: () -> Unit,
+    onOpenHealthConnect: () -> Unit,
+    /** Keeps the sync to opening the app, whether it was on before or not. */
     onDecline: () -> Unit,
     /** Null during onboarding. From Settings, back leaves the switch as it was. */
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = WtTheme.colors
+    val on = sync == SyncState.ON
+    val supported = sync != SyncState.UNSUPPORTED
+    val notAllowed = refused || sync == SyncState.NEEDS_PERMISSION
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -296,22 +383,21 @@ fun BackgroundSyncScreen(
             Spacer(Modifier.height(40.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            // The dots count the steps of the welcome, and this is not one from Settings.
-            if (onBack == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Dot(colors.onTrack, 1f)
-                Dot(colors.onTrack, 0.5f)
-                Dot(colors.outline, 1f)
-            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Sync while the app is closed?",
+                    if (on) "Background sync is on" else "Sync while the app is closed?",
                     style = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.6).sp),
                     color = colors.onSurface,
                 )
                 Text(
-                    "Weight Tracker already syncs every time you open it. Background sync goes " +
-                        "further: your widgets and the daily reminder show this morning's weight " +
-                        "even if you never open the app.",
+                    if (on) {
+                        "Weight Tracker syncs about every half hour, so your widgets and the daily " +
+                            "reminder show this morning's weight even if you never open the app."
+                    } else {
+                        "Weight Tracker already syncs every time you open it. Background sync goes " +
+                            "further: your widgets and the daily reminder show this morning's weight " +
+                            "even if you never open the app."
+                    },
                     style = TextStyle(fontSize = 14.5.sp, lineHeight = 22.sp),
                     color = colors.muted,
                 )
@@ -362,10 +448,15 @@ fun BackgroundSyncScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "No location, no network calls, no analytics. Reading weight is all it can do, " +
-                        "and you can revoke it in Health Connect at any time.",
+                    SyncCopy.BACKGROUND_LIMITS,
                     style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
                     color = colors.muted,
+                )
+            }
+            if (notAllowed) {
+                NotAllowedCard(
+                    "Weight Tracker is not allowed to read in the background",
+                    "It still syncs when you open it.",
                 )
             }
             if (!supported) {
@@ -388,12 +479,16 @@ fun BackgroundSyncScreen(
 
         Spacer(Modifier.height(28.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (supported) {
+            if (supported && !on) {
                 PrimaryButton("Allow background sync", onClick = onAllow, icon = WtIcons.Sync)
             }
+            if (notAllowed) SecondaryButton("Open Health Connect", onClick = onOpenHealthConnect)
             // An equal-weight decline: same height, same shape, no dimming.
-            SecondaryButton("Only sync when I open the app", onClick = onDecline)
-            Text(
+            SecondaryButton(
+                if (on) "Turn background sync off" else "Only sync when I open the app",
+                onClick = onDecline,
+            )
+            if (onBack == null) Text(
                 "Either way the app works. You can change this later in Settings.",
                 style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp),
                 color = colors.muted,
@@ -415,14 +510,4 @@ private fun IconTile(content: @Composable () -> Unit) {
             .border(WtDimens.hairline, colors.outline, RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) { content() }
-}
-
-@Composable
-private fun Dot(color: androidx.compose.ui.graphics.Color, alpha: Float) {
-    Box(
-        Modifier
-            .size(8.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(color.copy(alpha = alpha))
-    )
 }

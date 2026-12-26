@@ -483,19 +483,83 @@ object Format {
         return "$sign${stats.neededKcalRounded} kcal / day"
     }
 
+    // ---- Health Connect --------------------------------------------------------
+
     /**
-     * Section 4: home shows the sync state as one line, with a manual "Sync now"
-     * beside it.
+     * Section 4: home shows the sync state as one line, with a manual "Sync now" beside it.
+     * A time alone is taken for today's, so an older sync is named by its day.
      */
-    fun syncLine(settings: AppSettings): String {
-        if (!settings.healthConnectEnabled) return "Manual entries only"
-        val at = settings.lastSyncAt ?: return "Health Connect · not synced yet"
-        val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalTime().format(clock)
-        return if (settings.backgroundSyncEnabled) {
-            "Health Connect · background sync $time"
-        } else {
-            "Health Connect · synced on open, $time"
+    fun syncLine(settings: AppSettings, health: HealthState, today: LocalDate): String {
+        when (health.syncOnOpen(settings)) {
+            SyncState.UNSUPPORTED, SyncState.OFF -> return "Manual entries only"
+            SyncState.NEEDS_PERMISSION -> return "Health Connect needs permission"
+            SyncState.ON -> Unit
         }
+        val at = settings.lastSyncAt ?: return "Health Connect · not synced yet"
+        val last = if (day(at) == today) time(at) else day(at).format(isoDate)
+        return if (health.syncInBackground(settings) == SyncState.ON) {
+            "Health Connect · background sync $last"
+        } else {
+            "Health Connect · synced on open, $last"
+        }
+    }
+
+    private const val NEEDS_PERMISSION = "Needs a permission in Health Connect"
+
+    /** What stands under "Health Connect" in Settings. */
+    fun healthRow(onOpen: SyncState): String =
+        if (onOpen == SyncState.NEEDS_PERMISSION) NEEDS_PERMISSION else "Autosync on app open"
+
+    /** And under "Background sync", which is nothing without the other. */
+    fun backgroundRow(onOpen: SyncState, inBackground: SyncState): String = when {
+        onOpen != SyncState.ON -> "Off while Health Connect is off"
+        inBackground == SyncState.UNSUPPORTED -> "Health Connect here can't read in the background"
+        inBackground == SyncState.NEEDS_PERMISSION -> NEEDS_PERMISSION
+        inBackground == SyncState.ON -> "Every 30 minutes, app closed"
+        else -> "Off — syncs on app open"
+    }
+
+    /** What a sync changed in the history, or null where that is nothing. */
+    fun syncChanges(added: Int, updated: Int): String? = when {
+        added == 0 && updated == 0 -> null
+        updated == 0 -> "$added new ${entries(added)}"
+        added == 0 -> "$updated ${entries(updated)} updated"
+        else -> "$added new ${entries(added)}, $updated updated"
+    }
+
+    private fun entries(count: Int) = if (count == 1) "entry" else "entries"
+
+    /** Where an entry came from, and what that means for it (section 4 rule 4). */
+    fun sourceNote(source: EntrySource, healthAvailable: Boolean): String = when {
+        source == EntrySource.HEALTH_CONNECT ->
+            "Came from Health Connect. Editing makes it a manual entry, which wins from now on."
+        healthAvailable -> "Entered by hand. Health Connect will not overwrite it."
+        else -> "Entered by hand."
+    }
+
+    /**
+     * What deleting a day costs. Health Connect is on this phone too, so what happens to the
+     * weight there is part of the answer: the record this app wrote goes along where the app
+     * may write, and one from a scale or another app is not this app's to delete.
+     *
+     * The day is held empty against the next sync, and logging it again is what ends that.
+     */
+    fun deleteDayNote(entry: WeightEntry, unit: WeightUnit, health: HealthState): String {
+        val weight = Units.formatWithUnit(entry.kg, unit)
+        if (!health.available) {
+            return "$weight is removed from this phone and cannot be recovered. " +
+                "The day stays empty until you log it by hand again."
+        }
+        // Where the entry came from settles nothing: a weight this app wrote comes back as one
+        // from Health Connect once the app has been set up again, and it is deleted all the same.
+        val removed = if (health.writeGranted) {
+            "$weight is removed from Weight Tracker, with any copy it wrote to Health Connect. " +
+                "A record from another app stays there."
+        } else {
+            "$weight is removed from Weight Tracker. Anything in Health Connect stays there."
+        }
+        return "$removed The day stays empty — Health Connect will not fill it back in — " +
+            "until you log it by hand again."
     }
 
     /** The reminder's row in Settings: its time, and whether Android lets it be seen. */
@@ -539,6 +603,8 @@ object Format {
 
     private fun day(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
 
+    private fun time(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(clock)
+
     /**
      * The two copies of a backup conflict, each by its size and its last weight. Neither is
      * called the newer one or somebody else's: nobody has checked that.
@@ -556,9 +622,9 @@ object Format {
         else -> "$count weights"
     } + lastDay?.let { if (count == 1) " from $it" else ", the last from $it" }.orEmpty()
 
-    /** What "Delete all data" takes, and what it leaves for somebody with an account. */
-    fun deleteAllNote(signedIn: Boolean): String =
-        if (signedIn) {
+    /** What "Delete all data" takes, and what it leaves, on the phone and in an account. */
+    fun deleteAllNote(signedIn: Boolean, healthAvailable: Boolean): String {
+        val here = if (signedIn) {
             "Entries, plan and settings are removed from this phone. Your widget unlock is kept. " +
                 "You are signed out here. A backup in your account stays; clear it under " +
                 "Account & backup first if you want it gone."
@@ -566,6 +632,9 @@ object Format {
             "Entries, plan and settings are removed from this phone and cannot be recovered. " +
                 "Your widget unlock is kept."
         }
+        if (!healthAvailable) return here
+        return "$here Weights in Health Connect stay there, and come back if you connect it again."
+    }
 
     /**
      * Whether the user themselves has weighed in today.

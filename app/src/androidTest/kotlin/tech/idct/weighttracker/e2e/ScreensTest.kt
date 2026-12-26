@@ -172,6 +172,7 @@ class ScreensTest : E2eTestBase() {
 
     @Test
     fun reminderAndHealth() {
+        grantHealthPermissions()
         resetApp(seed = true, reminder = true)
         launchApp()
         tapTab("Settings")
@@ -190,10 +191,13 @@ class ScreensTest : E2eTestBase() {
         tapInScroll("Health Connect")
         waitFor("Sync with Health Connect")
         page("health-connect")
-        back()
-        tapInScroll("Background sync")
+        tapInScroll("Connect Health Connect")
         waitFor("Sync while the app is closed?")
         page("background-sync")
+        back()
+        tapInScroll("Health Connect")
+        waitFor("Review permissions")
+        page("health-connect-connected")
     }
 
     @Test

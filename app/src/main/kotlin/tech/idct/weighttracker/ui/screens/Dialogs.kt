@@ -48,6 +48,7 @@ import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.DEFAULT_START_KG
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.HealthState
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.StepperButton
 import tech.idct.weighttracker.ui.components.WtChip
@@ -198,6 +199,7 @@ private fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text:
 fun ConfirmDeleteEntryDialog(
     entry: WeightEntry,
     unit: WeightUnit,
+    health: HealthState,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -218,16 +220,8 @@ fun ConfirmDeleteEntryDialog(
             style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
             color = colors.onSurface,
         )
-        // §4's tombstone, said out loud. Deleting a day does not merely remove a
-        // row: it marks the day as deliberately empty so that the next sync does
-        // not put it back, which is the whole reason the rule exists and is a
-        // thing the reader had no way of knowing. The way to undo it is in the
-        // sentence too, because it is not obvious that logging the day again is
-        // what lifts the mark.
         Text(
-            "${Units.formatWithUnit(entry.kg, unit)} is removed from this phone and cannot be " +
-                "recovered. The day stays empty — Health Connect will not fill it back in — " +
-                "until you log it by hand again.",
+            Format.deleteDayNote(entry, unit, health),
             style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
             color = colors.muted,
         )
@@ -254,7 +248,12 @@ fun ConfirmDeleteEntryDialog(
 }
 
 @Composable
-fun ConfirmDeleteDialog(signedIn: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmDeleteDialog(
+    signedIn: Boolean,
+    healthAvailable: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = WtTheme.colors
     Box(
         modifier = Modifier
@@ -273,7 +272,7 @@ fun ConfirmDeleteDialog(signedIn: Boolean, onConfirm: () -> Unit, onDismiss: () 
             color = colors.onSurface,
         )
         Text(
-            Format.deleteAllNote(signedIn),
+            Format.deleteAllNote(signedIn, healthAvailable),
             style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
             color = colors.muted,
         )

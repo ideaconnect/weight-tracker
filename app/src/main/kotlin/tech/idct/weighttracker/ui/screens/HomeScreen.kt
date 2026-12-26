@@ -36,6 +36,8 @@ import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.HealthState
+import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.chart.WeightChart
 import tech.idct.weighttracker.ui.components.IconTapTarget
 import tech.idct.weighttracker.ui.components.PrimaryButton
@@ -62,8 +64,8 @@ fun HomeScreen(
     onNewPlan: () -> Unit,
     /** Start the plan suggested in place of one that has stopped. */
     onStartSuggested: (SuggestedPlan) -> Unit,
-    /** Whether this phone has Health Connect. One that has not is never asked about it. */
-    healthAvailable: Boolean,
+    /** A phone without Health Connect is never asked about it. */
+    health: HealthState,
     onHealthConnect: () -> Unit,
     onLog: () -> Unit,
     onSyncNow: () -> Unit,
@@ -288,27 +290,29 @@ fun HomeScreen(
             NoPlanCard(onPlanEdit = onPlanEdit)
         }
 
-        // The sync line, with a manual "Sync now" beside it.
-        if (healthAvailable) {
+        // The sync line, with a manual "Sync now" beside it, or the way to what is missing.
+        val sync = health.syncOnOpen(state.settings)
+        if (sync != SyncState.UNSUPPORTED) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val line = Format.syncLine(state.settings, health, state.today)
                 Text(
-                    Format.syncLine(state.settings),
+                    line,
                     style = TextStyle(fontSize = 11.5.sp),
                     color = colors.muted,
-                    modifier = Modifier.weight(1f, fill = false),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .semantics { contentDescription = line.replace(" · ", ", ") },
                 )
                 Row(
                     modifier = Modifier
                         .height(WtDimens.touchTarget)
                         .clip(RoundedCornerShape(22.dp))
                         .clickable(enabled = !syncing) {
-                            if (state.settings.healthConnectEnabled) onSyncNow() else onHealthConnect()
+                            if (sync == SyncState.ON) onSyncNow() else onHealthConnect()
                         }
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -316,7 +320,7 @@ fun HomeScreen(
                 ) {
                     Icon(WtIcons.Sync, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onTrack)
                     Text(
-                        if (syncing) "Syncing…" else if (state.settings.healthConnectEnabled) "Sync now" else "Connect",
+                        if (syncing) "Syncing…" else if (sync == SyncState.ON) "Sync now" else "Connect",
                         style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
                         color = colors.onTrack,
                     )

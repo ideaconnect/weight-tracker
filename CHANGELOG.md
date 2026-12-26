@@ -1106,6 +1106,47 @@ Five things asked for after living with the app on a phone.
   production would have got. A new migration grants the rights a new Supabase project no
   longer gives by itself, and refuses a backup of 2 MB or more.
 
+- **The app says how the sync really stands.** With the Health Connect permission taken
+  back, Home and Settings went on claiming a sync that no longer happened. They say now
+  which permission is missing and lead to the page that asks for it.
+
+- **A refused permission is no longer a dead end.** Android stops asking after two
+  refusals, and the button then did nothing. The page says what is missing and opens
+  Health Connect, and allowing it there carries on where the reader was. A refusal
+  switches nothing off.
+
+- **The Background sync row tells its reasons apart.** Off, off because Health Connect
+  is off, not allowed, and not possible on this phone each have their own words. Without
+  a connection the row leads to the connection first.
+
+- **A new install starts in the unit of its phone's region.** It was kilograms for
+  everybody. Phones set to the United States start in pounds; the United Kingdom gets
+  kilograms, because the app has no stone.
+
+- **The welcome says what is written, not only what is read.** Weights typed by hand go
+  to Health Connect if that is allowed, and the pages say so now, as the privacy policy
+  does.
+
+- **A deleted day is deleted from Health Connect too.** The weight this app had written
+  there stayed behind. Only the app's own record goes; what a scale or another app wrote
+  stays. "Delete all data" leaves Health Connect alone and says so.
+
+- **"Sync now" mentions a changed weight.** It counted only new entries, so a corrected
+  reading arrived without a word. A day that shows the same figure as before is not
+  counted. The background job runs only while it is allowed to read, and ends itself
+  otherwise.
+
+- **A phone without Health Connect never hears of it.** The edit sheet, the delete
+  dialogs and the empty History still mentioned it.
+
+- **Health Connect is tested with every permission given, refused and gone.** The
+  scenario runner knows which emulators have Health Connect, and says which scenarios it
+  skipped because none fits.
+
+- **An ending waits for the welcome to be over.** For somebody who signed in on a new
+  phone with a goal already reached, the trophy could stand over the last step of the
+  welcome.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

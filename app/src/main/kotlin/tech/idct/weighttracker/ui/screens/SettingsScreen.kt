@@ -33,6 +33,7 @@ import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.HealthState
+import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.components.SectionLabel
 import tech.idct.weighttracker.ui.components.SegmentedControl
 import tech.idct.weighttracker.ui.components.WtBadge
@@ -72,10 +73,8 @@ fun SettingsScreen(
 ) {
     val colors = WtTheme.colors
     val settings = state.settings
-    val connected = settings.healthConnectEnabled && health.readGranted
-    // The switch is kept while Health Connect is off, so that connecting again brings the
-    // background sync back. Until then it does nothing, and the row says that.
-    val backgroundOn = settings.backgroundSyncEnabled && connected
+    val onOpen = health.syncOnOpen(settings)
+    val inBackground = health.syncInBackground(settings)
 
     Column(
         modifier = modifier
@@ -137,21 +136,14 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                             Text("Health Connect", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
                             Text(
-                                "Autosync on app open",
+                                Format.healthRow(onOpen),
                                 style = TextStyle(fontSize = 11.5.sp),
                                 color = colors.muted,
                             )
                         }
                         WtBadge(
-                            label = when {
-                                connected -> "Connected"
-                                else -> "Off"
-                            },
-                            contentColor = if (connected) {
-                                colors.onTrack
-                            } else {
-                                colors.muted
-                            },
+                            label = if (onOpen == SyncState.ON) "Connected" else "Off",
+                            contentColor = if (onOpen == SyncState.ON) colors.onTrack else colors.muted,
                         )
                     }
                     WtRow(onClick = onBackgroundSync) {
@@ -159,19 +151,14 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                             Text("Background sync", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
                             Text(
-                                when {
-                                    !health.backgroundSupported -> "Health Connect here can't read in the background"
-                                    !connected -> "Off while Health Connect is off"
-                                    backgroundOn -> "Every 30 minutes, app closed"
-                                    else -> "Off — syncs on app open"
-                                },
+                                Format.backgroundRow(onOpen, inBackground),
                                 style = TextStyle(fontSize = 11.5.sp),
                                 color = colors.muted,
                             )
                         }
                         WtBadge(
-                            label = if (backgroundOn) "On" else "Off",
-                            contentColor = if (backgroundOn) colors.onTrack else colors.muted,
+                            label = if (inBackground == SyncState.ON) "On" else "Off",
+                            contentColor = if (inBackground == SyncState.ON) colors.onTrack else colors.muted,
                         )
                     }
                 }

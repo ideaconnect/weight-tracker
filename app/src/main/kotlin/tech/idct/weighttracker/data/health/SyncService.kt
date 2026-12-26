@@ -3,6 +3,7 @@ package tech.idct.weighttracker.data.health
 import android.content.Context
 import android.util.Log
 import tech.idct.weighttracker.data.repo.WeightRepository
+import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.widget.WidgetUpdater
@@ -19,7 +20,10 @@ class SyncService(
     private val health: HealthConnectManager,
 ) {
 
-    data class Result(val ran: Boolean, val imported: Int, val reason: String? = null)
+    /** What a sync brought, or the [reason] it did not run, in words for the reader. */
+    data class Result(val merged: WeightRepository.Merged? = null, val reason: String? = null)
+
+    private fun notRun(reason: String) = Result(reason = reason)
 
     /**
      * Section 4: the optional write-back of a manual entry, on whenever the write
@@ -37,46 +41,41 @@ class SyncService(
     }
 
     /**
+     * The other way round: a day deleted here takes the record this app wrote for it along.
+     * Quietly too, because the day is gone from the history already. The switch is not asked,
+     * only the permission: what was written while it was on is no less wrong once it is off.
+     */
+    suspend fun deleteWritten(date: LocalDate) {
+        runCatching { health.deleteWritten(date) }
+            .onFailure { Log.w("SyncService", "Health Connect keeps its record of a deleted day", it) }
+    }
+
+    /**
      * [repaint] is what puts new weights on the launcher. A caller on a broadcast's clock
      * passes [WidgetUpdater.requestRefresh].
      */
     suspend fun syncNow(repaint: suspend (Context) -> Unit = WidgetUpdater::updateAll): Result {
         val settings = repo.settings()
-        if (!settings.healthConnectEnabled) return Result(false, 0, "Health Connect is off")
-        if (!health.isAvailable) return Result(false, 0, "Health Connect is unavailable")
-
-        // Every sync re-reads a whole year, and further back still if the plan is
-        // older than that: a diet runs for months, records arrive late, and edits
-        // made in other apps can touch any day of it. A fortnight used to be the
-        // window after the first sync, which silently dropped anything older — and
-        // the first sync with a plan never looked before the plan at all, so the
-        // history a scale already held was left behind. Reading is cheap: a year
-        // of weigh-ins is a few hundred rows, paged.
-        //
-        // What comes back is less than a year on a new connection. Health Connect gives
-        // an app nothing other apps wrote more than 30 days before its first grant,
-        // unless it holds READ_HEALTH_DATA_HISTORY, which this one does not ask for.
-        val plan = repo.plan()
-        val from = listOfNotNull(
-            LocalDate.now().minusYears(1),
-            plan?.startDate?.minusDays(1),
-        ).min()
+        if (!settings.healthConnectEnabled) return notRun("Health Connect is off")
+        if (!health.isAvailable) return notRun("Health Connect is unavailable")
+        val today = LocalDate.now()
+        val from = readFrom(today, repo.plan())
 
         // Asked for in here because the Health Connect app on Android 13 and older can fail
         // to answer, while Play updates it for one. Outside, that closed this app as it opened.
         return runCatching {
             if (!health.hasReadPermission()) {
-                return@runCatching Result(false, 0, "Read permission not granted")
+                return@runCatching notRun("Health Connect needs permission")
             }
-            val incoming = health.readWeights(from, LocalDate.now())
+            val incoming = health.readWeights(from, today)
             // Everything may have been deleted while that was being read.
             if (!repo.settings().healthConnectEnabled) {
-                return@runCatching Result(false, 0, "Health Connect is off")
+                return@runCatching notRun("Health Connect is off")
             }
             store(incoming, repaint)
         }.getOrElse { error ->
             Log.w("SyncService", "Health Connect sync failed", error)
-            Result(false, 0, error.message ?: "Sync failed")
+            notRun("Health Connect did not answer")
         }
     }
 
@@ -90,6 +89,20 @@ class SyncService(
         repaint(context)
         // Most syncs run with the app closed, and then nobody else notices a new weight.
         if (BackupWorker.due(merged.changed, repo.settings())) BackupWorker.enqueue(context)
-        return Result(true, merged.newDays)
+        return Result(merged)
+    }
+
+    companion object {
+        /**
+         * Every sync reads a whole year again, and further back still if the plan is older
+         * than that: records arrive late, and edits made in other apps can touch any day of a
+         * diet. Reading is cheap, because a year of weigh-ins is a few hundred rows, paged.
+         *
+         * What comes back is less than a year on a new connection. Health Connect gives an
+         * app nothing other apps wrote more than 30 days before its first grant, unless it
+         * holds READ_HEALTH_DATA_HISTORY, which this one does not ask for.
+         */
+        internal fun readFrom(today: LocalDate, plan: Plan?): LocalDate =
+            listOfNotNull(today.minusYears(1), plan?.startDate?.minusDays(1)).min()
     }
 }

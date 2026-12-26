@@ -22,8 +22,10 @@ class NavigationTest : E2eTestBase() {
 
     @Test
     fun backGoesWhereItCameFrom() {
+        grantHealthPermissions()
+        grantBackgroundRead()
         resetApp(seed = true, unlock = true)
-        runBlocking { repo.updateSettings { it.copy(backgroundSyncEnabled = true) } }
+        runBlocking { repo.updateSettings { it.copy(healthConnectEnabled = true, backgroundSyncEnabled = true) } }
         launchApp()
         waitForHome()
 
@@ -53,7 +55,7 @@ class NavigationTest : E2eTestBase() {
         // A look at Background sync changes nothing.
         tapTab("Settings")
         tapInScroll("Background sync")
-        waitFor("Sync while the app is closed?")
+        waitFor("Background sync is on")
         screenshot("background-sync-from-settings")
         tapByDescription("Back")
         waitFor("UNITS")

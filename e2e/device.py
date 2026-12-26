@@ -7,9 +7,9 @@ run clears the app's data, the launcher's layout and the clock. Name it on purpo
 """
 
 import contextlib
+import functools
 import os
 import pathlib
-import queue
 import re
 import subprocess
 import sys
@@ -47,6 +47,13 @@ class Device:
 
     def __init__(self, serial):
         self.serial = serial
+
+    @functools.cached_property
+    def has_health_connect(self):
+        """Part of Android since version 14, and before that an app somebody installed."""
+        app = "com.google.android.apps.healthdata"
+        return (int(self.shell("getprop", "ro.build.version.sdk").strip() or 0) >= 34
+                or app in self.shell("pm", "list", "packages", app))
 
     def adb(self, *args, timeout=900):
         # UTF-8, and never the locale's encoding: a test whose failure message
@@ -143,21 +150,28 @@ def build_and_install(targets, *options):
     print(f"installed on {', '.join(d.serial for d in targets)}")
 
 
-def share_out(targets, jobs, work):
-    """Runs `work(device, job)` for every job, each device taking the next one as it
-    becomes free. Results come back in the order the jobs were given."""
-    waiting = queue.Queue()
-    for item in enumerate(jobs):
-        waiting.put(item)
+def share_out(targets, jobs, work, fits=lambda device, job: True):
+    """Runs `work(device, job)` for every job, each device taking the next one that `fits`
+    it as it becomes free. Results come back in the order the jobs were given, without the
+    jobs that fit no device."""
+    waiting = list(enumerate(jobs))
+    taking = threading.Lock()
     results = {}
     errors = []
 
+    def take(device):
+        with taking:
+            item = next((i for i in waiting if fits(device, i[1])), None)
+            if item:
+                waiting.remove(item)
+            return item
+
     def serve(device):
         while not errors:
-            try:
-                index, job = waiting.get_nowait()
-            except queue.Empty:
+            item = take(device)
+            if not item:
                 return
+            index, job = item
             try:
                 results[index] = work(device, job)
             except Exception as e:  # noqa: BLE001 - re-raised on the main thread
@@ -185,15 +199,21 @@ def restore_clock(device):
         device.shell("settings", "put", "global", "auto_time_zone", "1", timeout=60)
 
 
+ASKED_FOR = tuple(f"android.permission.{name}" for name in (
+    "POST_NOTIFICATIONS", "health.READ_WEIGHT", "health.WRITE_WEIGHT",
+    "health.READ_HEALTH_DATA_IN_BACKGROUND"))
+
+
 def as_installed(device):
-    """Notifications and exact alarms as a new install has them. A grant outlives the
-    scenario that asked for it, and the next one must not depend on which that was. Android
-    ends the app when a grant is taken back, so a test cannot do this for itself."""
-    device.shell("am", "force-stop", PKG)
-    device.shell("pm", "revoke", PKG, "android.permission.POST_NOTIFICATIONS")
-    device.shell("pm", "clear-permission-flags", PKG, "android.permission.POST_NOTIFICATIONS",
-                 "user-set", "user-fixed")
-    device.shell("appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "default")
+    """Every permission as a new install has it. A grant outlives the scenario that asked for
+    it, and the next one must not depend on which that was. Android ends the app when a grant
+    is taken back, so a test cannot do this for itself."""
+    device.shell("; ".join((
+        f"am force-stop {PKG}",
+        *(f"pm revoke {PKG} {p}; pm clear-permission-flags {PKG} {p} user-set user-fixed"
+          for p in ASKED_FOR),
+        f"appops set {PKG} SCHEDULE_EXACT_ALARM default",
+    )))
 
 
 def display(device):

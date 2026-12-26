@@ -199,10 +199,45 @@ SCENARIOS = [
     ("hc-sync-in", "HealthConnectTest#syncFromHealthConnect",
      "Records written into Health Connect appear after app open; the earliest reading of a day wins."),
     ("hc-sync-out", "HealthConnectTest#syncToHealthConnect",
-     "A manually logged weight is written back into Health Connect."),
+     "A weight logged by hand is written into Health Connect, corrected there with it, and gone from there "
+     "once the day is deleted."),
     ("hc-permissions", "HealthConnectTest#permissionsAreReviewedWhereTheyCanBeTakenBack",
-     "\"Review permissions\" opens Health Connect, where a grant can be taken back, and turning the "
-     "connection off is said on the Background sync row too."),
+     "\"Review permissions\" opens Health Connect, where a grant can be taken back. Turning the connection off "
+     "stops the background sync, its row leads to the connection, and connecting again brings it back."),
+    ("hc-sync-now", "HealthConnectTest#syncNowSaysWhatItBrought",
+     "\"Sync now\" says whether a weight is new or was changed, coming back to the app syncs without a "
+     "word, and \"Connect\" opens the page that can."),
+    ("hc-import", "HealthConnectTest#theEmptyHomeIsFilledFromHealthConnect",
+     "The empty Home's import card leads through the connection to a Home with weights on it."),
+    ("hc-start-plan", "HealthConnectTest#aPlanStartsFromTodaysWeightInHealthConnect",
+     "The start of a plan takes today's weight from Health Connect, and writes back the confirmed one."),
+    ("hc-past-day", "HealthConnectTest#aPastDayIsStampedAndNothingIsWrittenWhileItIsOff",
+     "A corrected day is written at 08:00 of that day, and not at all while the connection is off."),
+    ("hc-why", "HealthConnectTest#healthConnectCanAskWhy",
+     "Health Connect's \"why does this app need this\" opens the app, asked the old way and the new one."),
+    ("hc-welcome", "HealthPermissionTest#theWelcomeConnectsHealthConnect",
+     "The whole welcome through Health Connect's own dialogs: weights come in, the background sync starts, "
+     "and the next start goes straight Home."),
+    ("hc-refused", "HealthPermissionTest#aRefusalIsSaidAndCanBeUndone",
+     "Refused twice, Android stops asking: the page says what is missing and opens Health Connect, and "
+     "allowing it there carries on where the welcome was."),
+    ("hc-ending-waits", "HealthPermissionTest#anEndingWaitsForTheWelcome",
+     "A goal reached before this phone: the trophy waits until the last step of the welcome is answered."),
+    ("hc-own-record", "HealthConnectTest#aRecordOfThisAppGoesWithItsDay",
+     "A weight written before a new installation comes back from Health Connect, and deleting its day deletes it there too."),
+    ("hc-write-only", "HealthPermissionTest#onlyWritingIsNotAConnection",
+     "Only writing is allowed: the page says that nothing can be read, and Settings says Off."),
+    ("hc-read-only", "HealthPermissionTest#readingAloneWritesNothing",
+     "Only reading is allowed: a weight logged and deleted leaves Health Connect as it was."),
+    ("hc-permission-gone", "HealthPermissionTest#aPermissionThatIsGoneIsSaidAndStopsTheJob",
+     "Switched on and no longer allowed: the job ends itself, Home and Settings say which permission is "
+     "missing, and all of it comes back once it is given."),
+    ("hc-readings", "HealthReadingsTest",
+     "Which records count and for which day, what a merge adds and changes, and a weight typed while one runs."),
+    ("no-health-connect", "NoHealthConnectTest",
+     "A phone without Health Connect goes from the welcome straight Home and never hears of it."),
+    ("first-unit", "FirstUnitTest",
+     "A new install on an American phone starts in pounds, and keeps what is chosen in Settings after that."),
     ("widgets", "WidgetsTest#multipleWidgets",
      "Place the ring, the bar and both lock-screen glances from the gallery; all four end up on the launcher."),
     ("widgets-behind", "WidgetsTest#widgetsBehindPlan",
@@ -288,7 +323,8 @@ SCENARIOS = [
      "A tap on the card opens the log sheet, once, with the app closed and with it in the background; "
      "a tap on the confirmation opens Home."),
     ("background-jobs", "BackgroundJobsTest",
-     "The background sync switch starts and stops its job, and the hourly job puts a missed midnight right."),
+     "The background sync switch starts and stops its job, asks about the battery once, and the job ends "
+     "itself with Health Connect off; the hourly job puts a missed midnight right."),
     ("seven-days-reached", "TemporalTest#sevenDaysThatReachTheGoal",
      "A week of real use on a plan that works out: 82.0 kg to 81.0 kg in seven days, the clock moved "
      "on a morning at a time, the weight typed in on the keypad, the reminder read each morning, and "
@@ -344,6 +380,21 @@ SCENARIOS = [
     ("temporal-midnight-open", "TemporalTest#theOpenAppNoticesMidnight",
      "The app is left open on screen across midnight, and the day on it moves on."),
 ]
+
+# Health Connect is part of Android since version 14. Older emulators have none, and that is
+# a phone worth testing too.
+NEEDS_HEALTH_CONNECT = {name for name, *_ in SCENARIOS if name.startswith("hc-")} | {
+    "back-navigation", "background-jobs", "history-delete-tombstone", "reminder-health-connect",
+    "reminder-reply-everywhere", "welcome-survives",
+}
+NEEDS_NO_HEALTH_CONNECT = {"no-health-connect"}
+
+
+def fits(device, scenario):
+    name = scenario[0]
+    if name in NEEDS_HEALTH_CONNECT:
+        return device.has_health_connect
+    return name not in NEEDS_NO_HEALTH_CONNECT or not device.has_health_connect
 
 
 def account_server():
@@ -468,6 +519,10 @@ below is the date the device believed in when the shot was taken.</p>
 
 
 def run_on(targets, chosen, report, full):
+    for scenario in chosen:
+        if not any(fits(device, scenario) for device in targets):
+            has = "without" if scenario[0] in NEEDS_NO_HEALTH_CONNECT else "with"
+            print(f"{scenario[0]:26s} SKIP  no emulator {has} Health Connect is up", flush=True)
     with contextlib.ExitStack() as settings:
         for device in targets:
             settings.enter_context(device.test_settings())
@@ -476,7 +531,7 @@ def run_on(targets, chosen, report, full):
                 # pinned widgets pile up in the launcher screenshots.
                 device.shell("pm", "clear", "com.google.android.apps.nexuslauncher")
                 device.shell("input", "keyevent", "KEYCODE_HOME")
-        return share_out(targets, chosen, lambda d, s: run_scenario(d, s, report))
+        return share_out(targets, chosen, lambda d, s: run_scenario(d, s, report), fits)
 
 
 def main():
@@ -502,7 +557,9 @@ def main():
     for r in results:
         if not r["ok"]:
             print(f"\n--- {r['name']}\n{r['log'][:2500]}")
-    print(f"\n{passed}/{len(results)} passed · report: {report / 'report.html'}")
+    skipped = len(chosen) - len(results)
+    print(f"\n{passed}/{len(results)} passed{f', {skipped} skipped' if skipped else ''}"
+          f" · report: {report / 'report.html'}")
     sys.exit(0 if passed == len(results) else 1)
 
 

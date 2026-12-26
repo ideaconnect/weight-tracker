@@ -64,6 +64,12 @@ data class AppSettings(
     val missedPlanKey: String? = null,
 ) {
     /**
+     * Whether anything is to be synced while the app is closed. The second switch is kept
+     * while Health Connect is off, so by itself it says nothing.
+     */
+    val wantsBackgroundSync: Boolean get() = healthConnectEnabled && backgroundSyncEnabled
+
+    /**
      * These settings without an ending that has not happened after all. A slip of the
      * finger or somebody else on the scale can meet the goal, and once that weight is
      * corrected the plan runs on. Its real end is still to come, and is to be shown then.

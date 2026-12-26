@@ -63,6 +63,8 @@ object SeedData {
     ) {
         val repo = WeightRepository.get(app)
         repo.deleteAllData()
+        // The worked example is in kilograms, and a weight is rounded in the reader's unit.
+        repo.updateSettings { it.copy(unit = WeightUnit.KG) }
         val (plan, entries) = fixture(LocalDate.now(), behind, missed, stopped, syncedToday)
         repo.savePlan(plan)
         entries.forEach { entry ->

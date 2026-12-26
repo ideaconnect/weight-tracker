@@ -87,15 +87,17 @@ class HealthConnectManager(private val context: Context) {
 
     fun permissionContract() = PermissionController.createRequestPermissionResultContract()
 
-    private suspend fun granted(): Set<String> =
+    /** Throws where Health Connect does not answer, which below Android 14 happens while Play updates it. */
+    suspend fun granted(): Set<String> =
         client?.permissionController?.getGrantedPermissions() ?: emptySet()
 
     suspend fun hasReadPermission(): Boolean = READ_PERMISSION in granted()
 
     suspend fun hasWritePermission(): Boolean = WRITE_PERMISSION in granted()
 
-    suspend fun hasBackgroundPermission(): Boolean =
-        backgroundReadSupported && PERMISSION_READ_BACKGROUND in granted()
+    /** With the app closed it takes both permissions: the background one alone reads nothing. */
+    suspend fun canReadInBackground(): Boolean =
+        backgroundReadSupported && granted().containsAll(BACKGROUND_PERMISSIONS + READ_PERMISSION)
 
     /**
      * Section 4 rule 3: several records on the same day means taking the earliest of
@@ -146,7 +148,7 @@ class HealthConnectManager(private val context: Context) {
      * Optional write-back of a manual entry. Fails quietly: the entry is already
      * saved locally, and the local database is the source of truth.
      *
-     * One record a day, named after the day it is for, so Health Connect replaces it when
+     * One record a day, under a [recordName] of its own, so Health Connect replaces it when
      * the day is corrected or logged again. Unnamed, every save left another copy there.
      */
     suspend fun writeWeight(date: LocalDate, kg: Float): Boolean {
@@ -165,7 +167,7 @@ class HealthConnectManager(private val context: Context) {
                         zoneOffset = zone.rules.getOffset(instant),
                         weight = Mass.kilograms(kg.toDouble()),
                         metadata = Metadata.manualEntry(
-                            clientRecordId = "weight-$date",
+                            clientRecordId = recordName(date),
                             clientRecordVersion = System.currentTimeMillis(),
                         ),
                     )
@@ -174,6 +176,23 @@ class HealthConnectManager(private val context: Context) {
             true
         }.getOrDefault(false)
     }
+
+    /**
+     * Takes back what [writeWeight] left for a day. It names the record, and Health Connect
+     * lets no app delete another one's, so a reading from a scale stays.
+     */
+    suspend fun deleteWritten(date: LocalDate): Boolean {
+        val hc = client ?: return false
+        if (!hasWritePermission()) return false
+        hc.deleteRecords(
+            WeightRecord::class,
+            recordIdsList = emptyList(),
+            clientRecordIdsList = listOf(recordName(date)),
+        )
+        return true
+    }
+
+    private fun recordName(date: LocalDate) = "weight-$date"
 }
 
 /**

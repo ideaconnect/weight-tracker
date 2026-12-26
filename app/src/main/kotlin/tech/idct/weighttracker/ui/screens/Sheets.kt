@@ -53,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
@@ -269,6 +268,8 @@ fun LogSheet(
 fun EditEntrySheet(
     entry: WeightEntry,
     unit: WeightUnit,
+    /** Whether this phone has Health Connect. One that has not does not hear of it. */
+    healthAvailable: Boolean,
     onSave: (Float) -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -316,11 +317,7 @@ fun EditEntrySheet(
     Spacer(Modifier.height(12.dp))
     // Section 4 rule 4: the edit sheet says the source consequence in plain words.
     Text(
-        if (entry.source == EntrySource.MANUAL) {
-            "Entered by hand. Health Connect will not overwrite it."
-        } else {
-            "Came from Health Connect. Editing makes it a manual entry, which wins from now on."
-        },
+        Format.sourceNote(entry.source, healthAvailable),
         style = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
         color = colors.muted,
         textAlign = TextAlign.Center,

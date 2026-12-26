@@ -337,7 +337,7 @@ object Reminder {
     suspend fun syncBeforePosting(context: Context) {
         val repo = WeightRepository.get(context)
         val settings = repo.settings()
-        if (!settings.healthConnectEnabled || !settings.backgroundSyncEnabled) return
+        if (!settings.wantsBackgroundSync) return
         withTimeoutOrNull(SYNC_BUDGET_MS) {
             runCatching {
                 SyncService(context, repo, HealthConnectManager(context))

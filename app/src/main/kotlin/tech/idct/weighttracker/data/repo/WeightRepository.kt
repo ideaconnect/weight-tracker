@@ -124,28 +124,42 @@ class WeightRepository(private val db: AppDatabase) {
 
     /**
      * Stores what [SyncMerge] takes from [incoming], which holds at most one reading per
-     * day, and says what that changed.
+     * day, and says what that changed. A day is updated where its figure is another one: the
+     * same weight from a record with a new id, or rounded again after a change of unit, is
+     * stored and is no news.
      *
      * In one transaction with the read it is judged on: a weight typed while a sync was
      * running used to be written over by the reading it had just replaced.
      */
     suspend fun mergeHealthConnectEntries(incoming: List<WeightEntry>): Merged = db.withTransaction {
         val stored = entries().associateBy { it.date }
+        val unit = settings().unit
         val toStore = SyncMerge.toStore(
             incoming = incoming,
             stored = stored,
             deleted = db.tombstones().allDates().map(LocalDate::ofEpochDay).toSet(),
-            unit = settings().unit,
+            unit = unit,
             plan = plan(),
         )
         db.entries().upsertAll(toStore.map { it.toRow() })
         toStore.lastOrNull()?.let { repinPlanStartIfToday(it.date, it.kg) }
         forgetEndingsUndone()
-        Merged(newDays = toStore.count { it.date !in stored }, changed = toStore.isNotEmpty())
+        Merged(
+            added = toStore.count { it.date !in stored },
+            updated = toStore.count { new ->
+                stored[new.date]?.let { Units.asShown(it.kg, unit) != Units.asShown(new.kg, unit) } == true
+            },
+            changed = toStore.isNotEmpty(),
+        )
     }
 
-    /** [changed] is true as well where a day that was here before has another weight now. */
-    data class Merged(val newDays: Int, val changed: Boolean)
+    /** Days that had no weight before, and days that show another one now. */
+    data class Merged(
+        val added: Int,
+        val updated: Int,
+        /** Whether anything was stored at all, which is what a backup asks. */
+        val changed: Boolean = added + updated > 0,
+    )
 
     // ---- plan --------------------------------------------------------------
 
@@ -157,10 +171,13 @@ class WeightRepository(private val db: AppDatabase) {
 
     // ---- settings ----------------------------------------------------------
 
-    fun observeSettings(): Flow<AppSettings> =
-        db.settings().observe().map { (it ?: SettingsRow()).toDomain() }
+    /** What a phone without settings starts with, before and after "Delete all data" alike. */
+    private fun firstSettings() = SettingsRow(unit = FirstUnit.ofPhone())
 
-    suspend fun settings(): AppSettings = (db.settings().get() ?: SettingsRow()).toDomain()
+    fun observeSettings(): Flow<AppSettings> =
+        db.settings().observe().map { (it ?: firstSettings()).toDomain() }
+
+    suspend fun settings(): AppSettings = (db.settings().get() ?: firstSettings()).toDomain()
 
     /**
      * Read-modify-write in one transaction. Two writers used to interleave — the
@@ -169,8 +186,7 @@ class WeightRepository(private val db: AppDatabase) {
      */
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
         db.withTransaction {
-            val current = (db.settings().get() ?: SettingsRow()).toDomain()
-            db.settings().put(transform(current).toRow())
+            db.settings().put(transform(settings()).toRow())
         }
     }
 
@@ -231,7 +247,7 @@ class WeightRepository(private val db: AppDatabase) {
             if (entries.isNotEmpty()) db.entries().upsertAll(entries.map { it.toRow() })
             tombstoneEpochDays.forEach { db.tombstones().put(TombstoneRow(it)) }
             plan?.let { db.plans().put(it.toRow()) }
-            val settings = db.settings().get() ?: SettingsRow()
+            val settings = db.settings().get() ?: firstSettings()
             // The restored plan's ending has not been seen on this phone, whichever
             // way it ended; only the celebration travels, so the trophy cannot replay.
             db.settings().put(
@@ -259,7 +275,7 @@ class WeightRepository(private val db: AppDatabase) {
         db.plans().deleteAll()
         db.settings().deleteAll()
         db.tombstones().deleteAll()
-        if (seenOnboarding) db.settings().put(SettingsRow(onboardingComplete = true))
+        if (seenOnboarding) db.settings().put(firstSettings().copy(onboardingComplete = true))
     }
 
     companion object {
