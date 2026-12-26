@@ -102,6 +102,7 @@ class ScreensTest : E2eTestBase() {
         tapTab("Settings")
         tapInScroll("Widgets unlocked")
         waitFor("Unlocked", substring = true)
+        galleryPictures()
         page("widget-gallery")
         compose.onNodeWithTag("widget-CHART").performScrollTo().performClick()
         waitFor("Add to home screen")
@@ -135,6 +136,7 @@ class ScreensTest : E2eTestBase() {
 
         tapInScroll("Widgets & no ads")
         waitFor("Preview · unlock to place them")
+        galleryPictures()
         page("widget-gallery-locked")
         tapInScroll("Unlock")
         waitFor("Keep using the free version")
@@ -295,6 +297,11 @@ class ScreensTest : E2eTestBase() {
         page("home-no-plan")
         tapTab("Plan")
         page("plan-none")
+        tapTab("Settings")
+        tapInScroll("Widgets & no ads")
+        waitFor("Set a goal first")
+        galleryPictures()
+        page("widget-gallery-no-plan")
     }
 
     @Test

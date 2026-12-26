@@ -613,6 +613,7 @@ fun WeightTrackerApp(
                                 state = state,
                                 onTapWidget = { viewModel.openOverlay(Overlay.WidgetInfo(it)) },
                                 onUnlock = { viewModel.openOverlay(Overlay.Paywall) },
+                                onSetGoal = { navController.navigateSingle(Routes.PLAN_EDIT) },
                             )
                         }
                     }

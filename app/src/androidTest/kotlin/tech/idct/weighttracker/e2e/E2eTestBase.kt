@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,8 @@ import androidx.core.app.RemoteInput
 import androidx.core.os.bundleOf
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -59,6 +62,7 @@ import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.theme.DarkWtColors
 import tech.idct.weighttracker.ui.theme.LightWtColors
+import tech.idct.weighttracker.ui.screens.WidgetPicture
 import tech.idct.weighttracker.ui.theme.WeightTrackerTheme
 import tech.idct.weighttracker.ui.theme.WtColors
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -626,6 +630,20 @@ abstract class E2eTestBase {
         tapTab("Settings")
         tap("Widgets unlocked")
         waitFor("Unlocked · ads off")
+        galleryPictures()
+    }
+
+    /** The gallery's six pictures, once each has its widget in it. They arrive a moment later. */
+    protected fun galleryPictures(): List<ViewGroup> {
+        var pictures = emptyList<ViewGroup>()
+        pollUntil(timeoutMs = 15_000, intervalMs = 100) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                pictures = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .flatMap { WidgetViews.all(it.window.decorView) }.filterIsInstance<WidgetPicture>()
+            }
+            pictures.isNotEmpty() && pictures.all { it.childCount > 0 }
+        }
+        return pictures
     }
 
     /** Nothing on the launcher, so whatever is placed next lands on its first page. */
