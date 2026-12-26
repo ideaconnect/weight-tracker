@@ -401,15 +401,19 @@ and not about the plan, on Home, the 4x2 and the gallery.
   monotone over a stretch with no weigh-in in it, because a weigh-in is the one
   thing allowed to move them the other way. Scope a temporal invariant to a stretch
   with no reading in it, or it is asserting the wrong thing.
-- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` grants itself exact alarms.
-  Without them Android may hold the 08:00 alarm for an hour (`window=+1h` in `dumpsys
-  alarm`), which is what the app promises then, and the scenario waits 30 seconds. It was
-  written off here as a flake that failed one run in three, and it was the emulator: three
-  of three failed on one and none on the other, which happened to exempt the app from
-  battery optimisation. Before calling a scenario flaky, run it a few times on each device.
-  An overdue reminder also brings the overdue midnight refresh with it, and each rebuilds
-  the card a second or two later, so `awaitReminderOn` clears the shade until it stays
-  clear before it asserts that nothing arrives before 08:00.
+- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` grants itself exact
+  alarms. Without them Android may hold the 08:00 alarm for an hour (`window=+1h` in
+  `dumpsys alarm`), which is what the app promises then, and the scenario waits 30
+  seconds. It was written off here as a flake that failed one run in three, and it was
+  the emulator: three of three failed on one and none on the other, which happened to
+  exempt the app from battery optimisation. Before calling a scenario flaky, run it a
+  few times on each device. An overdue reminder also brings the overdue midnight refresh
+  with it, and each rebuilds the card a second or two later, so `awaitReminderOn` clears
+  the shade until it stays clear before it asserts that nothing arrives before 08:00.
+  `e2e/run.py` starts every scenario without the notification and exact-alarm grants
+  (`as_installed`), because a grant outlives the scenario that asked for it. Taking one
+  back ends the app, so a test cannot do it for itself, and `reminder-permission` only
+  runs through `run.py`.
 - `e2e/widget_sizing.py` is the harness for all of this — every running
   emulator, several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
   A bug that appears at 420 dpi and not at 480 is invisible to any number of
@@ -623,15 +627,23 @@ and not about the plan, on Home, the 4x2 and the gallery.
   whole period can be pushed out for ever on a phone that is picked up often.
   Renaming a worker is not enough to retire it — unique work is addressed by name,
   so `HealthSyncWorker.enable` also cancels `daily-health-sync` by name.
-- "Already logged today" is a claim about the *user*, not about the database. Sync
-  fills gaps with whatever Health Connect holds — a scale reading from this
-  morning, or another app writing out a profile weight it has been carrying for
-  weeks — and the reminder syncs before it posts, so any entry for today used to
-  make the card say the weight had been provided on a morning when it had not.
-  `Format.loggedByHandToday` is the rule: only a MANUAL entry is the user's own
-  answer. A synced one is attributed ("Health Connect has 79.2 kg for today") and
-  keeps the inline Log field, so the real number can go in over it. The in-app
-  preview reads the same function, or the two drift.
+- Whether today is answered is a claim about the *user*, not about the database. Sync
+  fills gaps with whatever Health Connect holds, so `Format.loggedByHandToday` is the
+  rule: only a MANUAL entry is the user's own answer. With one, no card is posted,
+  neither the daily nor a snoozed one: `Reminder.post` is the one gate, and
+  `Reminder.answered` also cancels a waiting snooze. A synced weight is attributed
+  ("Health Connect has 79.2 kg for today") and keeps the inline Log field, so the real
+  number can go in over it. The in-app preview shows the next card that will really come
+  (`ReminderSchedule.nextCardDay`), not the card of this moment.
+- What the reminder's receiver records is the trigger that was delivered, not the day it
+  arrived. Android may hold a 23:30 alarm until 00:20, and by then the day is another
+  one: taken for the new day's, the alarm is armed again in the past and fires every few
+  seconds. A trigger already delivered is never armed again. The snooze is stored beside
+  it, because a restart takes every alarm with it.
+- The reminder's channel is silent, so Android shows the card closed, with one line.
+  That line is `Format.reminderLine`, at most `REMINDER_LINE_CHARS` (45), numbers first;
+  `reminderBody` is the opened card. `FormatReminderTest` holds the length in both
+  units.
 - The confirmation after an inline reply stands in the reminder's place, under the same
   id, and carries the day it confirms (`EXTRA_CONFIRMS`). `Reminder.refreshIfShowing`
   leaves it alone while that entry stands. Taken for a reminder, "Logged 79.2 kg" was back
@@ -765,13 +777,13 @@ for the `adb` invocations. It is debug-only and must stay that way.
 Verify UI changes on a real emulator rather than from previews; every bug in the
 list above was invisible in code and obvious in a screenshot.
 
-Anything that depends on the date is tested by moving the emulator's clock, not
-by injecting a fake one: `DeviceClock` in the E2E sources drives `cmd alarm
-set-time`, which is the path Settings itself takes, so alarms really fire and
-`TIME_SET` really reaches the app. `TemporalTest` seeds on 2026-08-27 — which
-makes the fixture the section 5 worked example to the day — and then only
-travels. The clock is always given back, in the test's `@After` and again in
-`run.py`.
+Anything that depends on the date is tested by moving the emulator's clock, not by
+injecting a fake one: `DeviceClock` in the E2E sources drives `cmd alarm set-time`,
+which is the path Settings itself takes, so alarms really fire and `TIME_SET` really
+reaches the app. `DeviceClock.flyTo` changes the time zone the same way. `TemporalTest`
+seeds on 2026-08-27 — which makes the fixture the section 5 worked example to the day —
+and then only travels. The clock is always given back, in the test's `@After` and again
+in `run.py`.
 
 ## Configuration
 

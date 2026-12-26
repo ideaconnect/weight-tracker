@@ -426,9 +426,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Section 4: the optional write-back, shared with the notification path.
             syncService.writeBack(date, kg)
             WidgetUpdater.updateAll(getApplication())
-            // A reminder still in the shade would go on asking for the weigh-in that
-            // just happened, with the numbers from before it.
-            if (date == LocalDate.now()) Reminder.dismiss(getApplication())
+            // A reminder still in the shade, or one snoozed for later, would go on asking
+            // for the weigh-in that just happened, with the numbers from before it.
+            if (date == LocalDate.now()) Reminder.answered(getApplication())
             showToast(
                 "Logged ${Units.format(kg, settings.unit)} ${settings.unit.label} · widgets updated"
             )
@@ -441,7 +441,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             dismissOverlay()
             syncService.writeBack(date, kg)
             WidgetUpdater.updateAll(getApplication())
-            if (date == LocalDate.now()) Reminder.dismiss(getApplication())
+            if (date == LocalDate.now()) Reminder.answered(getApplication())
             showToast("Entry saved")
         }
     }
@@ -468,8 +468,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             repo.deleteEntry(date)
             dismissOverlay()
             WidgetUpdater.updateAll(getApplication())
-            // A card saying "Already logged today" would be wrong now, and it has
-            // no Log field; rebuild it.
+            // A card saying "Logged 79.2 kg" would be wrong now, so it asks again.
             if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())
             // The tombstone is the part worth saying: the row is gone AND the day
             // is now held empty against the next sync.
@@ -582,7 +581,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Section 4: the optional write-back, as every other way of logging does.
             syncService.writeBack(today, kg)
             WidgetUpdater.updateAll(getApplication())
-            Reminder.dismiss(getApplication())
+            Reminder.answered(getApplication())
             showToast("Plan started from ${Units.formatWithUnit(kg, repo.settings().unit)} today")
         }
         return null

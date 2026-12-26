@@ -518,11 +518,9 @@ object Format {
      * for a number that measured nothing), "Yesterday" only when it was
      * yesterday, and today's own entry when there already is one.
      *
-     * Today's entry is named by where it came from. "Already logged today" over a
-     * figure the user never entered is the false reminder this was reported as:
-     * a synced record is Health Connect's word, not theirs, so it is attributed —
-     * and the notification keeps its inline Log field, so the real number can
-     * still go in over it.
+     * An entry for today can only be Health Connect's, because no card comes on a day the
+     * user has answered (`Reminder.post`). It is attributed, and the notification keeps its
+     * inline Log field, so the real number can still go in over it.
      */
     fun reminderBody(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
         if (entries.isEmpty()) return "Log today's weight to start the chart."
@@ -533,12 +531,7 @@ object Format {
         val pendingWeighIn = loggedToday == null &&
             entries.lastOrNull { it.date < today }?.date == today.minusDays(1)
         if (loggedToday != null) {
-            val weight = Units.formatWithUnit(loggedToday.kg, unit)
-            parts += if (loggedToday.source == EntrySource.MANUAL) {
-                "Already logged today: $weight."
-            } else {
-                "Health Connect has $weight for today."
-            }
+            parts += "Health Connect has ${Units.formatWithUnit(loggedToday.kg, unit)} for today."
         }
         if (plan != null) {
             val stats = PlanMath.stats(plan, entries, today)
@@ -576,6 +569,38 @@ object Format {
         }
         if (loggedToday == null) lastWeighIn(entries, today, unit)?.let { parts += "$it." }
         return parts.joinToString(" ")
+    }
+
+    /** What the one line of a collapsed notification holds at the default text size. */
+    const val REMINDER_LINE_CHARS = 45
+
+    /**
+     * [reminderBody] in one line, for a card that is not opened: the plan's number, then the
+     * weight to hold against it. Where the two do not fit, the first one stands alone. The
+     * sentences are a tap away, and cut in the middle they lost the second number.
+     */
+    fun reminderLine(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
+        val last = entries.lastOrNull { !it.date.isAfter(today) }
+            ?: return reminderBody(entries, plan, unit, today)
+        val weight = Units.formatWithUnit(last.kg, unit)
+        val weighed = when {
+            last.date == today.minusDays(1) -> "yesterday $weight"
+            last.date < today -> "$weight on ${last.date.format(isoDate)}"
+            else -> "Health Connect $weight"
+        }
+        val aim = plan?.let { PlanMath.stats(it, entries, today) }?.let { stats ->
+            when {
+                stats.reached -> spokenGoal(stats, unit)
+                stats.stopped -> STOPPED
+                // Before the scale, off yesterday's weight, there is no verdict: see reminderBody.
+                stats.hasRate && stats.scheduleStarted && last.date == today.minusDays(1) ->
+                    "target ${Units.formatWithUnit(stats.planKgToday, unit)}"
+                else -> planVerdict(stats, unit)
+            }
+        }
+        val both = listOfNotNull(aim, weighed).joinToString(", ")
+        return (if (both.length <= REMINDER_LINE_CHARS) both else aim ?: weighed)
+            .replaceFirstChar { it.uppercaseChar() }
     }
 
     /**

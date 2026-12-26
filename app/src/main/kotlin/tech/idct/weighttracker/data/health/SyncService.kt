@@ -34,7 +34,11 @@ class SyncService(
         false
     }
 
-    suspend fun syncNow(): Result {
+    /**
+     * [repaint] is what puts new weights on the launcher. A caller on a broadcast's clock
+     * passes [WidgetUpdater.requestRefresh].
+     */
+    suspend fun syncNow(repaint: suspend (Context) -> Unit = WidgetUpdater::updateAll): Result {
         val settings = repo.settings()
         if (!settings.healthConnectEnabled) return Result(false, 0, "Health Connect is off")
         if (!health.isAvailable) return Result(false, 0, "Health Connect is unavailable")
@@ -69,7 +73,7 @@ class SyncService(
             }
             val written = repo.mergeHealthConnectEntries(incoming)
             repo.updateSettings { it.copy(lastSyncAt = System.currentTimeMillis()) }
-            WidgetUpdater.updateAll(context)
+            repaint(context)
             Result(true, written)
         }.getOrElse { error ->
             Log.w("SyncService", "Health Connect sync failed", error)

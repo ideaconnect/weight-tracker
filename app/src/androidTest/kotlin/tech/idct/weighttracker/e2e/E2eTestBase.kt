@@ -5,8 +5,20 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
@@ -21,21 +33,19 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
-import android.graphics.Bitmap
-import androidx.test.uiautomator.Until
-import tech.idct.weighttracker.widget.WidgetData
-import tech.idct.weighttracker.widget.WidgetKind
-import tech.idct.weighttracker.widget.WidgetPalette
-import kotlin.math.abs
 import org.junit.After
-import org.junit.Before
 import org.junit.Assert.assertNotEquals
+import org.junit.Before
 import org.junit.Rule
 import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.data.account.SupabaseAuth
@@ -43,10 +53,16 @@ import tech.idct.weighttracker.data.account.SupabaseClient
 import tech.idct.weighttracker.data.ads.AdConsent
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.debug.SeedData
+import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.theme.DarkWtColors
 import tech.idct.weighttracker.ui.theme.LightWtColors
+import tech.idct.weighttracker.ui.theme.WeightTrackerTheme
 import tech.idct.weighttracker.ui.theme.WtColors
+import tech.idct.weighttracker.ui.theme.WtTheme
+import tech.idct.weighttracker.widget.WidgetData
+import tech.idct.weighttracker.widget.WidgetKind
+import tech.idct.weighttracker.widget.WidgetPalette
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -285,6 +301,31 @@ abstract class E2eTestBase {
     /** What a change of theme or font size does: the same screen, built again. */
     protected fun rebuildScreen() {
         checkNotNull(scenario) { "launchApp first" }.recreate()
+        compose.waitForIdle()
+    }
+
+    /**
+     * [content] in place of the app, for a state that the phone cannot be put into from here,
+     * in the space and at the text size it is to be looked at.
+     */
+    protected fun show(width: Dp? = null, fontScale: Float = 1f, content: @Composable () -> Unit) {
+        launchApp()
+        checkNotNull(scenario).onActivity { activity ->
+            activity.setContent {
+                WeightTrackerTheme(themeChoice = ThemeChoice.LIGHT, behindPlan = false) {
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                    ) {
+                        Box(
+                            Modifier.fillMaxHeight()
+                                .then(if (width == null) Modifier.fillMaxWidth() else Modifier.width(width))
+                                .background(WtTheme.colors.background)
+                                .safeDrawingPadding(),
+                        ) { content() }
+                    }
+                }
+            }
+        }
         compose.waitForIdle()
     }
 

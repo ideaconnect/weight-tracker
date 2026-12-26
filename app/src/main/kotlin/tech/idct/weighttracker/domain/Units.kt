@@ -6,6 +6,9 @@ import kotlin.math.roundToInt
 
 private const val LB_PER_KG = 2.20462f
 
+/** A number somebody typed, and the unit they wrote after it, if they wrote one. */
+data class TypedWeight(val value: Float, val unit: WeightUnit?)
+
 /**
  * §13: unit switching is display-only and must round consistently — one decimal
  * in both kg and lb. Switching writes nothing back to storage.
@@ -74,16 +77,13 @@ object Units {
      * old digits-only filter turned "7٫9" into 79 and "8 0.5" into 80.5. Digits of
      * any script are accepted (Character.digit normalises them), exactly one
      * decimal separator — '.', ',' or the Arabic '٫' — and an optional trailing
-     * unit word. Anything else is null.
+     * unit word, which comes back with the number: "175 lb" is not 175 kg because the
+     * app is set to kilograms. Anything else is null.
      */
-    fun parseDisplayWeight(raw: String): Float? {
+    fun parseDisplayWeight(raw: String): TypedWeight? {
         var text = raw.trim()
-        for (suffix in listOf("kgs", "kg", "lbs", "lb")) {
-            if (text.endsWith(suffix, ignoreCase = true)) {
-                text = text.dropLast(suffix.length).trim()
-                break
-            }
-        }
+        val word = unitWords.keys.firstOrNull { text.endsWith(it, ignoreCase = true) }
+        if (word != null) text = text.dropLast(word.length).trim()
         if (text.isEmpty()) return null
         val normalised = StringBuilder()
         var separators = 0
@@ -99,6 +99,10 @@ object Units {
             }
         }
         if (separators > 1 || normalised.none { it.isDigit() }) return null
-        return normalised.toString().toFloatOrNull()
+        return normalised.toString().toFloatOrNull()?.let { TypedWeight(it, unitWords[word]) }
     }
+
+    private val unitWords = mapOf(
+        "kgs" to WeightUnit.KG, "kg" to WeightUnit.KG, "lbs" to WeightUnit.LB, "lb" to WeightUnit.LB,
+    )
 }

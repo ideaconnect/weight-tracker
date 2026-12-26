@@ -41,6 +41,7 @@ class DeviceClock(private val device: UiDevice) {
     private var baseWall = 0L
     private var baseElapsed = 0L
     private var held = false
+    private var baseZone: ZoneId? = null
 
     /** Whether this scenario has taken the clock over. */
     val travelling: Boolean get() = held
@@ -62,6 +63,21 @@ class DeviceClock(private val device: UiDevice) {
         // is what the time really is now, however many weeks the scenario travelled.
         setMillis(baseWall + (SystemClock.elapsedRealtime() - baseElapsed))
         device.executeShellCommand("settings put global auto_time 1")
+        baseZone?.let { home ->
+            baseZone = null
+            setZone(home)
+            device.executeShellCommand("settings put global auto_time_zone 1")
+        }
+    }
+
+    /** Land in [zone]: the moment stays what it is, and the local time and maybe the day do not. */
+    fun flyTo(zone: ZoneId) {
+        hold()
+        if (baseZone == null) {
+            baseZone = ZoneId.systemDefault()
+            device.executeShellCommand("settings put global auto_time_zone 0")
+        }
+        setZone(zone)
     }
 
     /** Move to [time] on [date], local time. Returns the date, to read as a statement. */
@@ -91,6 +107,16 @@ class DeviceClock(private val device: UiDevice) {
             SystemClock.sleep(200)
         }
         error("the device clock never moved to $millis (it says ${System.currentTimeMillis()})")
+    }
+
+    /** Android tells every running process, this one too, and it takes a moment to hear. */
+    private fun setZone(to: ZoneId) {
+        device.executeShellCommand("cmd alarm set-timezone $to")
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (ZoneId.systemDefault() != to) {
+            check(SystemClock.elapsedRealtime() < deadline) { "still in $zone, asked for $to" }
+            SystemClock.sleep(200)
+        }
     }
 
     private companion object {

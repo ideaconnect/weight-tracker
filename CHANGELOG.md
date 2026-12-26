@@ -1036,6 +1036,34 @@ Five things asked for after living with the app on a phone.
   for a goal that was reached, a rate too small for a day is given by the week, and the
   day in the greeting is in English on every phone.
 
+- **An evening reminder comes once.** One that Android delivered after midnight came
+  back every few seconds until half past one. A reminder moved to later on the same day
+  could also be skipped that evening.
+
+- **No reminder on a day that has its weight.** Once today's weight is typed in, neither
+  the daily card nor a snoozed one comes. A weight from Health Connect is not an answer,
+  so that card still comes. A snooze now survives a restart of the phone.
+
+- **A closed reminder shows both of its numbers.** Android shows a silent notification
+  as one line, and the second number was cut off. The line is now "Target 79.6 kg,
+  yesterday 79.2 kg", and the sentences are in the opened card.
+
+- **"175 lb" is 175 lb.** A reply to the reminder that named the other unit was saved in
+  the app's own, so 175 lb became 175 kg. The unit typed is the unit used.
+
+- **Allowing notifications in Android's settings switches the reminder on.** After a
+  refusal that is the only way to allow them, and the switch was still off on the way
+  back.
+
+- **The preview is the next reminder that will really come.** Somebody who had logged
+  today was shown a card without the field to type in. The clock picker also stays open,
+  with the time turned to, when the phone changes to dark mode.
+
+- **The reminder's switch keeps its width at large text.** On a narrow phone the words
+  beside it could push it off the screen. A screen reader now says that the time can be
+  changed and that notifications are blocked, and the two links on that screen are as
+  tall as every other control.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

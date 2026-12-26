@@ -1,8 +1,5 @@
 package tech.idct.weighttracker.e2e
 
-import android.app.Notification
-import android.app.NotificationManager
-import android.os.Build
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,17 +15,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.work.DayChange
 import tech.idct.weighttracker.work.Reminder
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * What the calendar does to this app, proved by moving the emulator's own clock.
@@ -51,7 +52,7 @@ import java.time.LocalTime
  * 2026-07-01 at 82.4 kg and aim at 75.0 kg by 2026-11-30, and every number below
  * is the one section 5 works through, to the decimal.
  */
-class TemporalTest : E2eTestBase() {
+class TemporalTest : ReminderTestBase() {
 
     private companion object {
         /** §5's worked example: the plan starts here. */
@@ -221,6 +222,7 @@ class TemporalTest : E2eTestBase() {
             "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
             first.text(),
         )
+        assertEquals("and both of them in the line of a closed card", "Target 79.6 kg, yesterday 79.2 kg", first.line())
         assertEquals(listOf("Log", "Open app", "Snooze 1h"), first.actionTitles())
         shootTheShade("day-58-2026-08-28-reminder-todays-target")
 
@@ -245,9 +247,9 @@ class TemporalTest : E2eTestBase() {
 
         assertEquals(LocalDateTime.of(day(72), REMINDER_AT), armedDailyAlarm())
         assertEquals(
-            "the alarm-side mirror records the day it was really delivered",
-            day(71),
-            deliveredDay(),
+            "the alarm-side mirror records the trigger that was delivered",
+            LocalDateTime.of(day(71), REMINDER_AT),
+            delivered(),
         )
     }
 
@@ -627,42 +629,126 @@ class TemporalTest : E2eTestBase() {
     }
 
     /**
-     * §9's card is about today, and midnight ends today.
+     * §9's card asks for today's weight, so a day that has one typed by hand gets none. The
+     * alarm comes all the same, says nothing, and the next day asks again.
      *
-     * The reminder that says the weight has already been logged is the one this
-     * was reported wrong on, so it is worth watching over a date boundary: the
-     * sentence is true while the entry is today's and has to stop being said the
-     * moment it is yesterday's, without anybody opening the app.
+     * A weight that Health Connect supplied is no answer. The card says whose it is, for as
+     * long as that is today's: at midnight it moves on by itself, with the app closed.
      */
     @Test
-    fun theReminderStopsSayingAlreadyLoggedWhenTodayEnds() {
+    fun aDayThatIsAnsweredGetsNoReminder() {
+        grantReminders()
+        clock.travelTo(day(57), BEFORE_REMINDER)
+        resetApp(seed = true, reminder = true, reminderMinute = REMINDER_MINUTE)
+        assertEquals(LocalDateTime.of(day(57), REMINDER_AT), armedDailyAlarm())
+
+        clock.travelTo(day(57), AFTER_REMINDER)
+        pollUntil { delivered() == LocalDateTime.of(day(57), REMINDER_AT) }
+        assertNoReminderFor(6_000, "79.2 kg is logged by hand today")
+        assertEquals(LocalDateTime.of(day(58), REMINDER_AT), armedDailyAlarm())
+
+        val asking = awaitReminderOn(day(58))
+        assertEquals("Today's target is 79.6 kg. Yesterday you were 79.2 kg.", asking.text())
+
+        // The half-hourly sync brings a weight for today, and the card in the shade says so.
+        runBlocking {
+            repo.mergeHealthConnectEntries(listOf(WeightEntry(day(58), 79.0f, EntrySource.HEALTH_CONNECT)))
+            Reminder.refreshIfShowing(app)
+        }
+        val synced = waitForReminder { it.text().startsWith("Health Connect has 79.0 kg for today.") }
+        assertTrue("still a question", synced.actionTitles().contains("Log"))
+        shootTheShade("day-58-2026-08-28-health-connect-has-one")
+
+        // Midnight, with the app closed and nothing posted by hand.
+        clock.travelTo(day(59), BEFORE_REMINDER)
+        val tomorrow = waitForReminder { !it.text().startsWith("Health Connect") }
+        assertEquals("Today's target is 79.5 kg. Yesterday you were 79.0 kg.", tomorrow.text())
+        shootTheShade("day-59-2026-08-29-the-day-is-unanswered-again")
+    }
+
+    /**
+     * An evening reminder that Android holds until after midnight, which it may do for an hour
+     * without the exact-alarm grant. It is the evening's, so it comes once: taken for the new
+     * day's it was armed again in the past, and every few seconds it was back.
+     *
+     * The time was moved there in the morning, after that morning's card had come: one card
+     * for each time that was set, and not one for the day.
+     */
+    @Test
+    fun anEveningReminderAfterMidnightComesOnce() {
+        val evening = LocalTime.of(23, 30)
         grantReminders()
         clock.travelTo(day(57))
         resetApp(seed = true, reminder = true, reminderMinute = REMINDER_MINUTE)
-        runBlocking { Reminder.post(app) }
+        awaitReminderOn(day(58))
+        runBlocking {
+            repo.updateSettings { it.copy(reminderTime = evening) }
+            Reminder.rescheduleNow(app)
+        }
+        assertEquals("still today", LocalDateTime.of(day(58), evening), armedDailyAlarm())
+        emptyTheShade()
 
-        val logged = waitForReminder { it.text().startsWith("Already logged today") }
-        assertEquals("Already logged today: 79.2 kg. You're 0.4 kg ahead of plan.", logged.text())
-        assertEquals(
-            "the field is retired while the day is answered",
-            listOf("Open app", "Snooze 1h"),
-            logged.actionTitles(),
-        )
-        shootTheShade("day-57-2026-08-27-already-logged")
+        clock.travelTo(day(59), LocalTime.of(0, 20))
+        assertEquals("Evening weigh-in", waitForReminder(40_000) { true }.title())
+        pollUntil { armedDailyAlarm() == LocalDateTime.of(day(59), evening) }
+        assertEquals("what came is the evening's", LocalDateTime.of(day(58), evening), delivered())
+        shootTheShade("day-59-2026-08-29-0020-the-evening-reminder")
 
-        // Midnight, with the app closed and nothing posted by hand: the day-change
-        // refresh rebuilds the card that is still in the shade.
-        clock.travelTo(day(58), BEFORE_REMINDER)
-        val tomorrow = waitForReminder { !it.text().startsWith("Already logged today") }
-        assertEquals(
-            "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
-            tomorrow.text(),
-        )
-        assertTrue(
-            "and the field comes back, because the day is unanswered again",
-            tomorrow.actionTitles().contains("Log"),
-        )
-        shootTheShade("day-58-2026-08-28-the-day-is-unanswered-again")
+        emptyTheShade()
+        assertNoReminderFor(20_000, "it was swiped away")
+        assertEquals(LocalDateTime.of(day(59), evening), armedDailyAlarm())
+
+        // The next evening is answered before its reminder, which is held over midnight again.
+        runBlocking { repo.saveManualEntry(day(59), 79.0f) }
+        clock.travelTo(day(60), LocalTime.of(0, 20))
+        pollUntil(40_000) { delivered() == LocalDateTime.of(day(59), evening) }
+        assertNoReminderFor(20_000, "the evening it was for had its weight")
+    }
+
+    /**
+     * A flight: the moment is the same and the local time is not. 20:00 in Warsaw is 06:00 the
+     * next morning in Auckland, so the day moves on and the reminder is due there in two hours,
+     * at 08:00 on the phone's own clock.
+     */
+    @Test
+    fun aFlightMovesTheReminderAndTheDay() {
+        clock.flyTo(ZoneId.of("Europe/Warsaw"))
+        clock.travelTo(day(57), LocalTime.of(20, 0))
+        resetApp(seed = true, reminder = true, reminderMinute = REMINDER_MINUTE)
+        assertEquals(LocalDateTime.of(day(58), REMINDER_AT), armedDailyAlarm())
+        startAppByIntent()
+        waitFor("79.2", substring = true)
+        assertEquals(day(57), chartFrame().today)
+
+        clock.flyTo(ZoneId.of("Pacific/Auckland"))
+        assertEquals("the same moment, ten hours on", LocalDateTime.of(day(58), LocalTime.of(6, 0)),
+            LocalDateTime.now().withMinute(0).withSecond(0).withNano(0))
+        pollUntil { armedDailyAlarm() == LocalDateTime.of(day(58), REMINDER_AT) }
+        pollUntil { DayChange.today.value == day(58) }
+        compose.waitUntil(10_000) { chartFrame().today == day(58) }
+        screenshot("day-58-2026-08-28-in-auckland")
+
+        // And back, which is yesterday evening again.
+        clock.flyTo(ZoneId.of("Europe/Warsaw"))
+        pollUntil { DayChange.today.value == day(57) }
+        pollUntil { armedDailyAlarm() == LocalDateTime.of(day(58), REMINDER_AT) }
+    }
+
+    /**
+     * The app left open over midnight, and nobody touching the clock. No alarm is due before
+     * 00:01, so it is the screen itself that has to notice.
+     */
+    @Test
+    fun theOpenAppNoticesMidnight() {
+        clock.travelTo(day(57), LocalTime.of(23, 58, 30))
+        resetApp(seed = true)
+        startAppByIntent()
+        waitFor("79.2", substring = true)
+        assertEquals("before midnight", day(57), chartFrame().today)
+
+        pollUntil(timeoutMs = 120_000, intervalMs = 500) { chartFrame().today == day(58) }
+        assertTrue("before the midnight alarm", LocalTime.now() < LocalTime.of(0, 1))
+        screenshot("day-58-2026-08-28-a-minute-after-midnight")
     }
 
     // ------------------------------------------------- fifteen days, lived out
@@ -1104,36 +1190,7 @@ class TemporalTest : E2eTestBase() {
         tapTab("Home")
     }
 
-    // ---- notifications ----
-
-    private val notifications: NotificationManager
-        get() = app.getSystemService(NotificationManager::class.java)
-
-    private fun reminder(): StatusBarNotification? =
-        notifications.activeNotifications.firstOrNull { it.id == Reminder.NOTIFICATION_ID }
-
-    private fun StatusBarNotification.title() =
-        notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-
-    private fun StatusBarNotification.text() =
-        notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-
-    private fun StatusBarNotification.actionTitles() =
-        notification.actions.orEmpty().map { it.title.toString() }
-
-    /**
-     * The notification permission, and exact alarms with it. Without those Android may hold
-     * the 08:00 alarm for an hour, which is what the app promises then and longer than any
-     * scenario waits: the reminder came or not depending on the emulator.
-     */
-    private fun grantReminders() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            device.executeShellCommand("pm grant ${app.packageName} android.permission.POST_NOTIFICATIONS")
-        }
-        if (Build.VERSION.SDK_INT >= 31) {
-            device.executeShellCommand("appops set ${app.packageName} SCHEDULE_EXACT_ALARM allow")
-        }
-    }
+    // ---- the reminder ----
 
     /**
      * Wake up on [date] and wait for that morning's reminder to arrive by itself.
@@ -1168,13 +1225,7 @@ class TemporalTest : E2eTestBase() {
         clock.travelTo(date, BEFORE_REMINDER)
         pollUntil { armedDailyAlarm() == LocalDateTime.of(date, REMINDER_AT) }
         if (overdue) pollUntil(timeoutMs = 15_000, intervalMs = 250) { reminder() != null }
-        val settleBy = SystemClock.uptimeMillis() + 20_000
-        var quiet = false
-        while (!quiet && SystemClock.uptimeMillis() < settleBy) {
-            Reminder.dismiss(app)
-            SystemClock.sleep(2_000)
-            quiet = reminder() == null
-        }
+        emptyTheShade()
         assertNull("nothing may be posted before ${date}T$REMINDER_AT", reminder())
 
         clock.travelTo(date, AFTER_REMINDER)
@@ -1186,53 +1237,23 @@ class TemporalTest : E2eTestBase() {
         return posted!!
     }
 
-
-    /** Waits for a card in the shade that satisfies [condition]. */
-    private fun waitForReminder(
-        timeoutMs: Long = 20_000,
-        condition: (StatusBarNotification) -> Boolean,
-    ): StatusBarNotification {
-        var found: StatusBarNotification? = null
-        pollUntil(timeoutMs, 500) {
-            found = reminder()?.takeIf(condition)
-            found != null
-        }
-        return found!!
+    /** Clears the card until it stays away: a rebuild may still be on its way. */
+    private fun emptyTheShade() {
+        val settleBy = SystemClock.uptimeMillis() + 20_000
+        do {
+            Reminder.dismiss(app)
+            SystemClock.sleep(2_000)
+        } while (reminder() != null && SystemClock.uptimeMillis() < settleBy)
     }
 
-    /** The shade itself, since a report reader cannot see a StatusBarNotification. */
-    private fun shootTheShade(name: String) {
-        device.openNotification()
-        SystemClock.sleep(1_200)
-        screenshot(name)
-        device.pressBack()
-        SystemClock.sleep(400)
-    }
+    private fun armedDailyAlarm(): LocalDateTime? = dailyAlarm()?.at
 
-    /**
-     * When the daily alarm is next due, read out of AlarmManager rather than
-     * inferred. Only a pending entry has its `tag=` line followed by the
-     * `type=… origWhen=` line; the removal history repeats the tag the other way
-     * round, so this cannot read a cancelled alarm as a live one.
-     */
-    private fun armedDailyAlarm(): LocalDateTime? {
-        val dump = device.executeShellCommand("dumpsys alarm")
-        val match = Regex(
-            """tag=\*walarm\*:${Regex.escape(Reminder.ACTION_SHOW)}\s*\n\s*""" +
-                """type=RTC_WAKEUP origWhen=(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})"""
-        ).find(dump) ?: return null
-        return LocalDateTime.of(
-            LocalDate.parse(match.groupValues[1]),
-            LocalTime.parse(match.groupValues[2]),
-        )
-    }
-
-    /** The alarm-side mirror's record of the last day a reminder really landed. */
-    private fun deliveredDay(): LocalDate? =
+    /** The alarm-side mirror's record of the last trigger that really landed. */
+    private fun delivered(): LocalDateTime? =
         app.getSharedPreferences("reminder", android.content.Context.MODE_PRIVATE)
-            .getLong("delivered_day", Long.MIN_VALUE)
-            .takeIf { it != Long.MIN_VALUE }
-            ?.let(LocalDate::ofEpochDay)
+            .getLong("delivered_at", -1L)
+            .takeIf { it > 0 }
+            ?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime() }
 
     // ---- the launcher's own pixels ----
 
