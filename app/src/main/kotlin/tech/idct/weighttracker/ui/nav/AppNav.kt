@@ -395,6 +395,7 @@ fun WeightTrackerApp(
                         composable(Routes.HISTORY) {
                             HistoryScreen(
                                 state = state,
+                                healthAvailable = healthState.available,
                                 onEdit = { viewModel.openOverlay(Overlay.EditEntry(it)) },
                             )
                         }
@@ -578,6 +579,7 @@ fun WeightTrackerApp(
                         EditEntrySheet(
                             entry = current.entry,
                             unit = state.settings.unit,
+                            healthAvailable = healthState.available,
                             onSave = { viewModel.updateEntry(current.entry.date, it) },
                             onDelete = { viewModel.askToDeleteEntry(current.entry) },
                         )
@@ -627,6 +629,7 @@ fun WeightTrackerApp(
                 ) {
                     ConfirmDeleteDialog(
                         signedIn = state.settings.signedInEmail != null,
+                        healthAvailable = healthState.available,
                         onConfirm = { viewModel.deleteAllData() },
                         onDismiss = viewModel::dismissOverlay,
                     )
@@ -642,6 +645,7 @@ fun WeightTrackerApp(
                         ConfirmDeleteEntryDialog(
                             entry = pending.entry,
                             unit = state.settings.unit,
+                            health = healthState,
                             onConfirm = { viewModel.deleteEntry(pending.entry.date) },
                             onDismiss = { viewModel.keepEntry(pending.entry) },
                         )

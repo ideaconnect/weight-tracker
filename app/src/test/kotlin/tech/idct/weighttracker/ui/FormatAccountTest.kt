@@ -79,10 +79,11 @@ class FormatAccountTest {
 
     @Test
     fun `deleting everything says what becomes of the copy in the account`() {
-        assertTrue("signed out here" in Format.deleteAllNote(signedIn = true))
-        assertTrue("A backup in your account stays" in Format.deleteAllNote(signedIn = true))
-        assertFalse("a backup can bring it back", "cannot be recovered" in Format.deleteAllNote(signedIn = true))
-        assertTrue("cannot be recovered" in Format.deleteAllNote(signedIn = false))
-        assertFalse("account" in Format.deleteAllNote(signedIn = false))
+        fun note(signedIn: Boolean) = Format.deleteAllNote(signedIn, healthAvailable = false)
+        assertTrue("signed out here" in note(signedIn = true))
+        assertTrue("A backup in your account stays" in note(signedIn = true))
+        assertFalse("a backup can bring it back", "cannot be recovered" in note(signedIn = true))
+        assertTrue("cannot be recovered" in note(signedIn = false))
+        assertFalse("account" in note(signedIn = false))
     }
 }

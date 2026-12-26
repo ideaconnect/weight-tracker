@@ -5,6 +5,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.domain.AppSettings
+import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.screens.SyncCopy
 import tech.idct.weighttracker.ui.screens.WelcomeCopy
 import java.time.LocalDate
@@ -83,6 +86,57 @@ class FormatHealthTest {
         assertEquals("1 entry updated", Format.syncChanges(added = 0, updated = 1))
         assertEquals("2 entries updated", Format.syncChanges(added = 0, updated = 2))
         assertEquals("3 new entries, 1 updated", Format.syncChanges(added = 3, updated = 1))
+    }
+
+    private val typed = WeightEntry(today, 97.2f, EntrySource.MANUAL)
+    private val fromTheScale = WeightEntry(today, 97.2f, EntrySource.HEALTH_CONNECT)
+
+    private fun deleting(entry: WeightEntry, health: HealthState) = Format.deleteDayNote(entry, WeightUnit.KG, health)
+
+    @Test
+    fun `deleting a day says what becomes of it in Health Connect`() {
+        assertTrue("with any copy it wrote to Health Connect" in deleting(typed, allowed))
+        assertTrue("The record in Health Connect stays there" in deleting(fromTheScale, allowed))
+        assertFalse(
+            "without the permission nothing is deleted there",
+            "copy" in deleting(typed, allowed.copy(writeGranted = false)),
+        )
+        listOf(typed, fromTheScale).forEach {
+            assertTrue("Health Connect will not fill it back in" in deleting(it, allowed))
+            assertTrue(deleting(it, allowed).startsWith("97.2 kg is removed from Weight Tracker"))
+        }
+    }
+
+    @Test
+    fun `deleting everything says that Health Connect is left alone`() {
+        listOf(true, false).forEach { signedIn ->
+            assertTrue("Weights in Health Connect stay there" in Format.deleteAllNote(signedIn, healthAvailable = true))
+        }
+    }
+
+    @Test
+    fun `a phone without Health Connect never hears of it`() {
+        val without = HealthState(available = false, answered = true)
+        val said = listOf(
+            deleting(typed, without),
+            Format.deleteAllNote(signedIn = true, healthAvailable = false),
+            Format.deleteAllNote(signedIn = false, healthAvailable = false),
+            Format.sourceNote(EntrySource.MANUAL, healthAvailable = false),
+            line(AppSettings(), without),
+        )
+        said.forEach { assertFalse(it, "Health Connect" in it) }
+    }
+
+    @Test
+    fun `an entry says where it came from`() {
+        assertEquals(
+            "Came from Health Connect. Editing makes it a manual entry, which wins from now on.",
+            Format.sourceNote(EntrySource.HEALTH_CONNECT, healthAvailable = true),
+        )
+        assertEquals(
+            "Entered by hand. Health Connect will not overwrite it.",
+            Format.sourceNote(EntrySource.MANUAL, healthAvailable = true),
+        )
     }
 
     /** The free app shows an ad, and the banner sends Google an address and an advertising ID. */

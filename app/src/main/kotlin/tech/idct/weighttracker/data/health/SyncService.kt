@@ -41,6 +41,16 @@ class SyncService(
     }
 
     /**
+     * The other way round: a day deleted here takes the record this app wrote for it along.
+     * Quietly too, because the day is gone from the history already. The switch is not asked,
+     * only the permission: what was written while it was on is no less wrong once it is off.
+     */
+    suspend fun deleteWritten(date: LocalDate) {
+        runCatching { health.deleteWritten(date) }
+            .onFailure { Log.w("SyncService", "Health Connect keeps its record of a deleted day", it) }
+    }
+
+    /**
      * [repaint] is what puts new weights on the launcher. A caller on a broadcast's clock
      * passes [WidgetUpdater.requestRefresh].
      */

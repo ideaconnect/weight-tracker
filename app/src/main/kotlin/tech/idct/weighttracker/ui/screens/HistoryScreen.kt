@@ -63,6 +63,7 @@ private data class WeekGroup(
 @Composable
 fun HistoryScreen(
     state: AppUiState,
+    healthAvailable: Boolean,
     onEdit: (WeightEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -114,7 +115,11 @@ fun HistoryScreen(
                 ) {
                     Text("Nothing logged yet", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                     Text(
-                        "Weights you log, and any Health Connect fills in, appear here week by week.",
+                        if (healthAvailable) {
+                            "Weights you log, and any Health Connect fills in, appear here week by week."
+                        } else {
+                            "Weights you log appear here week by week."
+                        },
                         style = TextStyle(fontSize = 13.sp, lineHeight = 19.sp),
                         color = colors.muted,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,

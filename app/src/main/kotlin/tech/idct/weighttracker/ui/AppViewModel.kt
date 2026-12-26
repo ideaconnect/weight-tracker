@@ -491,6 +491,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             repo.deleteEntry(date)
             dismissOverlay()
+            syncService.deleteWritten(date)
             WidgetUpdater.updateAll(getApplication())
             // A card saying "Logged 79.2 kg" would be wrong now, so it asks again.
             if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())

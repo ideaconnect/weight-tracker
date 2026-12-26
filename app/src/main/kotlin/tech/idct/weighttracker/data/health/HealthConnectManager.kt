@@ -177,6 +177,21 @@ class HealthConnectManager(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    /**
+     * Takes back what [writeWeight] left for a day. It names the record, and Health Connect
+     * lets no app delete another one's, so a reading from a scale stays.
+     */
+    suspend fun deleteWritten(date: LocalDate): Boolean {
+        val hc = client ?: return false
+        if (!hasWritePermission()) return false
+        hc.deleteRecords(
+            WeightRecord::class,
+            recordIdsList = emptyList(),
+            clientRecordIdsList = listOf(recordName(date)),
+        )
+        return true
+    }
+
     private fun recordName(date: LocalDate) = "weight-$date"
 }
 

@@ -529,6 +529,39 @@ object Format {
 
     private fun entries(count: Int) = if (count == 1) "entry" else "entries"
 
+    /** Where an entry came from, and what that means for it (section 4 rule 4). */
+    fun sourceNote(source: EntrySource, healthAvailable: Boolean): String = when {
+        source == EntrySource.HEALTH_CONNECT ->
+            "Came from Health Connect. Editing makes it a manual entry, which wins from now on."
+        healthAvailable -> "Entered by hand. Health Connect will not overwrite it."
+        else -> "Entered by hand."
+    }
+
+    /**
+     * What deleting a day costs. Health Connect is on this phone too, so what happens to the
+     * weight there is part of the answer: the record this app wrote goes along, and one from
+     * a scale or another app is not this app's to delete.
+     *
+     * The day is held empty against the next sync, and logging it again is what ends that.
+     */
+    fun deleteDayNote(entry: WeightEntry, unit: WeightUnit, health: HealthState): String {
+        val weight = Units.formatWithUnit(entry.kg, unit)
+        if (!health.available) {
+            return "$weight is removed from this phone and cannot be recovered. " +
+                "The day stays empty until you log it by hand again."
+        }
+        val removed = when {
+            entry.source == EntrySource.HEALTH_CONNECT ->
+                "$weight is removed from Weight Tracker. The record in Health Connect stays there."
+            health.writeGranted ->
+                "$weight is removed from Weight Tracker, with any copy it wrote to Health Connect, " +
+                    "and cannot be recovered."
+            else -> "$weight is removed from Weight Tracker and cannot be recovered."
+        }
+        return "$removed The day stays empty — Health Connect will not fill it back in — " +
+            "until you log it by hand again."
+    }
+
     /** The reminder's row in Settings: its time, and whether Android lets it be seen. */
     fun reminderLine(settings: AppSettings, blocked: Boolean): String {
         if (!settings.reminderEnabled) return "Off"
@@ -589,9 +622,9 @@ object Format {
         else -> "$count weights"
     } + lastDay?.let { if (count == 1) " from $it" else ", the last from $it" }.orEmpty()
 
-    /** What "Delete all data" takes, and what it leaves for somebody with an account. */
-    fun deleteAllNote(signedIn: Boolean): String =
-        if (signedIn) {
+    /** What "Delete all data" takes, and what it leaves, on the phone and in an account. */
+    fun deleteAllNote(signedIn: Boolean, healthAvailable: Boolean): String {
+        val here = if (signedIn) {
             "Entries, plan and settings are removed from this phone. Your widget unlock is kept. " +
                 "You are signed out here. A backup in your account stays; clear it under " +
                 "Account & backup first if you want it gone."
@@ -599,6 +632,9 @@ object Format {
             "Entries, plan and settings are removed from this phone and cannot be recovered. " +
                 "Your widget unlock is kept."
         }
+        if (!healthAvailable) return here
+        return "$here Weights in Health Connect stay there, and come back if you connect it again."
+    }
 
     /**
      * Whether the user themselves has weighed in today.
