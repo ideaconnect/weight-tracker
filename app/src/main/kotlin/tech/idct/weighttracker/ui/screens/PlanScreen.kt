@@ -38,6 +38,7 @@ import tech.idct.weighttracker.ui.components.WtProgressBar
 import tech.idct.weighttracker.ui.components.WtRow
 import tech.idct.weighttracker.ui.components.WtRowGroup
 import tech.idct.weighttracker.ui.components.lineWidth
+import tech.idct.weighttracker.ui.components.onItsLine
 import tech.idct.weighttracker.ui.components.page
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
@@ -67,11 +68,12 @@ fun PlanScreen(
         modifier = modifier
             .page(rememberScrollState())
             .padding(horizontal = WtDimens.screenPadding)
-            .padding(top = 10.dp, bottom = 20.dp),
+            .padding(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            // The button beside the title reaches into the space above it, so that is the row's own.
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 12.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -82,6 +84,7 @@ fun PlanScreen(
             val finished = stats != null && stats.state != PlanState.RUNNING
             Box(
                 modifier = Modifier
+                    .onItsLine()
                     .height(WtDimens.touchTarget)
                     // §12's 44 dp in both directions: the height was set and the width
                     // left to the word, and "Edit" is 29 dp of it.

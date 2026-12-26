@@ -179,6 +179,7 @@ class LayoutTest : E2eTestBase() {
         tapByDescription("Log weight")
         waitFor("Save")
         assertPanel("the log sheet $at", "Save")
+        assertInReach("the log sheet $at", compose.onNodeWithTag("log-day").fetchSemanticsNode())
         compose.onNodeWithTag("key-7").performScrollTo().performClick()
         assertPanel("the log sheet $at with a digit", "Save")
         back()
@@ -313,7 +314,7 @@ class LayoutTest : E2eTestBase() {
         screenshot("remove-goal-$scale")
 
         drawn {
-            BottomSheetScaffold(visible = true, onDismiss = {}) {
+            BottomSheetScaffold(open = Unit, onDismiss = {}) {
                 PaywallSheet(
                     price = "PLN 1,249.99", unreachable = false, takenBack = true,
                     message = "The purchase did not go through. Nothing was charged.", onBuy = {}, onDismiss = {},
@@ -323,7 +324,8 @@ class LayoutTest : E2eTestBase() {
         assertPanel("the paywall $at", "Unlock for PLN 1,249.99", "Keep using the free version")
         screenshot("paywall-$scale")
 
-        drawn { CalendarPanel(LocalDate.of(2026, 10, 31), LocalDate.of(2026, 9, 30), onPick = {}, onDismiss = {}) }
+        val october = LocalDate.of(2026, 10, 1)..LocalDate.of(2026, 10, 31)
+        drawn { CalendarPanel(october.endInclusive, october, onPick = {}, onDismiss = {}) }
         assertPanel("the calendar $at", "Cancel", "Choose")
         // From the first day of its week to the last.
         val month = nodes(hasClickAction()).filter { Regex("""October \d+, 2026""") in it.name() }
@@ -446,6 +448,20 @@ class LayoutTest : E2eTestBase() {
         screenshot("log-half-screen")
         logWeightViaKeypad("79.4")
         waitUntilGone("Save")
+    }
+
+    /** Text at the top of a tab, which must not jump on the way from one to the next. */
+    @Test
+    fun theTitlesOfTheTabsStandAtOneHeight() {
+        resetApp(seed = true)
+        launchApp()
+        val heights = listOf("History", "Plan", "Settings").associateWith { tab ->
+            tapTab(tab)
+            // The bar has the word as well, further down.
+            nodes(hasText(tab), merged = false).minOf { it.boundsInRoot.top }
+        }
+        // To the pixel that rounding can make.
+        assertTrue("$heights", heights.values.max() - heights.values.min() < 1.5f)
     }
 
     private fun assertNarrow(where: String, limit: Dp = 600.dp) {

@@ -105,9 +105,10 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(
                             state.currentKg?.let { Units.format(it, unit) } ?: "—",
+                            modifier = Modifier.alignByBaseline(),
                             style = TextStyle(
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Medium,
@@ -115,7 +116,7 @@ fun HomeScreen(
                             ),
                             color = colors.onSurface,
                         )
-                        Text(unit.label, style = TextStyle(fontSize = 13.sp), color = colors.muted)
+                        Text(unit.label, Modifier.alignByBaseline(), colors.muted, style = TextStyle(fontSize = 13.sp))
                     }
                     if (stats != null && stats.scheduleStarted) {
                         Box(
@@ -201,13 +202,14 @@ fun HomeScreen(
                     val (label, figure) = Format.targetCard(stats, unit)
                     Text(label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             figure,
+                            modifier = Modifier.alignByBaseline(),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = colors.onSurface,
                         )
-                        Text(unit.label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                        Text(unit.label, Modifier.alignByBaseline(), colors.muted, style = TextStyle(fontSize = 11.5.sp))
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
@@ -219,18 +221,18 @@ fun HomeScreen(
                 WtCard(contentPadding = 13.dp) {
                     Text(Format.VS_LAST_WEEK, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             Format.weekChange(stats, unit),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = colors.of(Format.weekTone(stats, unit)),
                             // The figure and its unit are two nodes, and the figure
                             // carries a true minus sign.
-                            modifier = Modifier.semantics {
+                            modifier = Modifier.alignByBaseline().semantics {
                                 contentDescription = Format.spokenWeekChange(stats, unit)
                             },
                         )
-                        Text(unit.label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                        Text(unit.label, Modifier.alignByBaseline(), colors.muted, style = TextStyle(fontSize = 11.5.sp))
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
@@ -392,13 +394,7 @@ fun EmptyHomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(132.dp)
-                    .height(62.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.surfaceAlt)
-            )
+            IconTile(WtIcons.Scale, colors.onTrack)
             Text("No weight yet", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
             Text(
                 "Log today's weight and the chart starts drawing itself. One number is enough to begin.",

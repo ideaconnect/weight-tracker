@@ -153,6 +153,25 @@ class AccountStepsTest : E2eTestBase() {
         waitFor("Verified")
     }
 
+    /** A password can be looked at, and a code comes out of the mail with whatever was copied around it. */
+    @Test
+    fun aPasswordCanBeSeenAndACodePasted() {
+        openedSignedOut()
+        tap("Create an account")
+        typeInto("EMAIL", EMAIL)
+        val field = compose.onNodeWithTag("PASSWORD · AT LEAST 6 CHARACTERS")
+        typeInto("PASSWORD · AT LEAST 6 CHARACTERS", PASSWORD)
+        field.assertTextContains("•".repeat(PASSWORD.length))
+        tapByDescription("Show password")
+        field.assertTextContains(PASSWORD)
+        tapByDescription("Hide password")
+        field.assertTextContains("•".repeat(PASSWORD.length))
+        tap("Create account")
+        waitFor("Check your email")
+        typeInto("CODE", " 123 456 7\n")
+        compose.onNodeWithTag("CODE").assertTextContains("123456")
+    }
+
     /** The same with the app really left, which takes a start that can be left. */
     @Test
     fun theCodePanelWaitsWhileTheMailIsRead() {

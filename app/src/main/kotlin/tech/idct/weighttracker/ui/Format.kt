@@ -1,7 +1,11 @@
 package tech.idct.weighttracker.ui
 
 import tech.idct.weighttracker.domain.AppSettings
+import tech.idct.weighttracker.domain.DayLog
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.HistoryRow
+import tech.idct.weighttracker.domain.HistoryWeek
+import tech.idct.weighttracker.domain.KeypadEntry
 import tech.idct.weighttracker.domain.Outlook
 import tech.idct.weighttracker.domain.PaceBasis
 import tech.idct.weighttracker.domain.Plan
@@ -312,12 +316,37 @@ object Format {
     }
 
     /**
+     * The days of a week in the history: "2026-12-21 – 12-27". Its rows have no year, so it
+     * stands here, and on both ends of the week that has two of them.
+     */
+    fun weekDays(week: HistoryWeek): String {
+        val sunday = week.monday.plusDays(6)
+        val end = if (sunday.year == week.monday.year) monthDay else isoDate
+        return "${week.monday.format(isoDate)} – ${sunday.format(end)}"
+    }
+
+    fun spokenWeek(week: HistoryWeek, unit: WeightUnit): String =
+        "Week of ${week.monday.format(isoDate)}, average ${Units.formatWithUnit(week.averageKg, unit)}"
+
+    /**
+     * The colour of a change in the history: towards the goal or away from it. Without a plan
+     * there is no [direction], and nobody has said which way is the good one.
+     */
+    fun changeTone(changeKg: Float?, direction: Float?, unit: WeightUnit): Tone = when {
+        changeKg == null || direction == null || Units.isNoChange(changeKg, unit) -> Tone.NEUTRAL
+        changeKg * direction < 0f -> Tone.GOOD
+        else -> Tone.BAD
+    }
+
+    /**
      * A row of the history, which is four fragments placed in a line: a date with
      * no year, a weight with no unit, a signed delta and a source word. Read out
      * one after another they are "09-08, 79.2, minus 0.2, Manual"; read as a
      * sentence they are what the row means.
      */
-    fun spokenEntry(entry: WeightEntry, delta: Float?, unit: WeightUnit): String {
+    fun spokenEntry(row: HistoryRow, unit: WeightUnit): String {
+        val entry = row.entry
+        val delta = row.changeKg
         val change = when {
             delta == null -> "no earlier entry"
             Units.isNoChange(delta, unit) -> "no change"
@@ -836,8 +865,10 @@ object Format {
      * its ISO date. The reminder and the log sheet both say this, from here, so
      * neither can call a week-old entry yesterday's again.
      */
-    fun lastWeighIn(entries: List<WeightEntry>, today: LocalDate, unit: WeightUnit): String? {
-        val last = entries.lastOrNull { it.date < today } ?: return null
+    fun lastWeighIn(entries: List<WeightEntry>, today: LocalDate, unit: WeightUnit): String? =
+        entries.lastOrNull { it.date < today }?.let { lastWeighIn(it, today, unit) }
+
+    private fun lastWeighIn(last: WeightEntry, today: LocalDate, unit: WeightUnit): String {
         val weight = Units.formatWithUnit(last.kg, unit)
         return if (last.date == today.minusDays(1)) {
             "Yesterday you were $weight"
@@ -845,6 +876,65 @@ object Format {
             "Last logged $weight on ${last.date.format(isoDate)}"
         }
     }
+
+    // ---- logging a weight ------------------------------------------------------
+
+    /**
+     * The sentence under the figure on the log sheet: what is wrong with it, how far off it
+     * looks, what it replaces, or which day it goes to. Before the first key it explains the
+     * weight that stands there muted.
+     */
+    fun logHint(typed: KeypadEntry, log: DayLog): String {
+        val unit = typed.unit
+        val kg = typed.kg
+        val farFrom = log.farFrom(typed)
+        return when {
+            typed.isDeadEnd -> weightRange(unit)
+            kg != null && farFrom != null -> farOff(kg, farFrom, log, unit)
+            log.entry != null -> replaces(log.entry, log, unit)
+            typed.text.isNotEmpty() -> "Saves to ${if (log.isToday) "today, " else ""}${iso(log.day)}"
+            log.example == null -> "Enter ${if (log.isToday) "today's" else "a"} weight in ${unit.label}"
+            log.isToday -> lastWeighIn(log.example, log.today, unit)
+            else -> "No weight yet. ${iso(log.example.date)} was ${Units.formatWithUnit(log.example.kg, unit)}."
+        }
+    }
+
+    /** "18.0 kg less than yesterday". Said and not refused: only the reader knows. */
+    private fun farOff(kg: Float, from: WeightEntry, log: DayLog, unit: WeightUnit): String {
+        val change = Units.changeShown(from.kg, kg, unit)
+        val than = when {
+            from == log.entry -> "the ${Units.formatWithUnit(from.kg, unit)} it replaces"
+            log.isToday && from.date == log.today.minusDays(1) -> "yesterday"
+            else -> "on ${iso(from.date)}"
+        }
+        return "${Units.formatWithUnit(abs(change), unit)} ${if (change < 0f) "less" else "more"} than $than"
+    }
+
+    private fun replaces(entry: WeightEntry, log: DayLog, unit: WeightUnit): String {
+        val weight = Units.formatWithUnit(entry.kg, unit)
+        val has = when {
+            entry.source == EntrySource.HEALTH_CONNECT ->
+                "Health Connect has $weight for ${if (log.isToday) "today" else iso(entry.date)}"
+            log.isToday -> "Today is $weight"
+            else -> "${iso(entry.date)} has $weight"
+        }
+        return "$has. Saving replaces it."
+    }
+
+    /**
+     * What is said once a weight is saved. The day is named where it is not today, and the
+     * [widgets] only where there are some to look at.
+     */
+    fun logged(kg: Float, unit: WeightUnit, day: LocalDate, today: LocalDate, widgets: Boolean): String =
+        "Logged ${Units.formatWithUnit(kg, unit)}" +
+            (if (day == today) "" else " for ${iso(day)}") +
+            if (widgets) " · widgets updated" else ""
+
+    /** The same for a plan that was edited. */
+    fun planSaved(widgets: Boolean): String =
+        if (widgets) "Plan saved · chart and widgets updated" else "Plan saved · chart updated"
+
+    private fun iso(day: LocalDate): String = day.format(isoDate)
 
     /** Prepended to the reminder when an inline reply could not be saved. */
     fun rejectedWeight(unit: WeightUnit): String =

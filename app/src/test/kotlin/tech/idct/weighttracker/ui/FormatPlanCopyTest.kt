@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.HistoryRow
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
@@ -344,10 +345,10 @@ class FormatPlanCopyTest {
     fun `a history row reads the change it prints`() {
         fun lb(shown: Float) = Units.asShown(Units.fromDisplay(shown, WeightUnit.LB), WeightUnit.LB)
         val today = entry(day57, lb(174.5f))
-        val delta = today.kg - lb(174.4f)
+        val delta = Units.changeShown(lb(174.4f), today.kg, WeightUnit.LB)
         assertEquals("+0.1", Units.formatSigned(delta, WeightUnit.LB))
-        assertTrue("0.1 lb up" in Format.spokenEntry(today, delta, WeightUnit.LB))
-        assertTrue("no change" in Format.spokenEntry(today, 0f, WeightUnit.LB))
+        assertTrue("0.1 lb up" in Format.spokenEntry(HistoryRow(today, delta), WeightUnit.LB))
+        assertTrue("no change" in Format.spokenEntry(HistoryRow(today, 0f), WeightUnit.LB))
     }
 
     /** "0.6 kg left" stood beside a full 100%. */

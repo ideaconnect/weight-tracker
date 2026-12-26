@@ -416,7 +416,7 @@ class PlanSetupTest : E2eTestBase() {
         // Any other day is a weight on the way, and a goal below the first weight is not the start.
         weigh(0L to 78f)
         assertEquals(79.2f, plan().startKg, 0f)
-        runBlocking { repo.updateEntry(first, 74f) }
+        runBlocking { repo.saveManualEntry(first, 74f) }
         assertEquals("not a plan to gain", 79.2f, plan().startKg, 0f)
     }
 

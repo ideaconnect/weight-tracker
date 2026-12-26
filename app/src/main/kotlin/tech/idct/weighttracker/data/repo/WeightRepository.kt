@@ -54,6 +54,7 @@ class WeightRepository(private val db: AppDatabase) {
 
     /**
      * §13: one entry per day — logging twice on the same day replaces the value.
+     * §4 rule 4: a synced entry that is edited becomes MANUAL, so later syncs leave it alone.
      * Saving by hand also lifts any tombstone, since the user has clearly changed
      * their mind about that day.
      */
@@ -97,12 +98,6 @@ class WeightRepository(private val db: AppDatabase) {
         val first = stored.find { it.date == plan.startDate && it.kg != plan.startKg } ?: return
         PlanMath.startedFrom(plan, first.kg)?.let { savePlan(it) }
     }
-
-    /**
-     * §4 rule 4: editing a synced entry converts it to MANUAL, so later syncs stop
-     * touching it.
-     */
-    suspend fun updateEntry(date: LocalDate, kg: Float) = saveManualEntry(date, kg)
 
     /**
      * §4 rule 5: deleting removes the entry locally and it must not be re-imported,

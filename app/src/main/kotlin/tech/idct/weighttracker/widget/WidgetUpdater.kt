@@ -70,6 +70,12 @@ object WidgetUpdater {
         if (took >= SLOW_REFRESH_MS) Log.w(TAG, "Widget refresh took $took ms")
     }
 
+    /** Whether a launcher holds one of the widgets, of any kind. */
+    fun anyPlaced(context: Context): Boolean {
+        val manager = AppWidgetManager.getInstance(context) ?: return false
+        return WidgetKind.entries.any { manager.getAppWidgetIds(ComponentName(context, it.receiver)).isNotEmpty() }
+    }
+
     /**
      * Ask for a repaint without waiting for one.
      *

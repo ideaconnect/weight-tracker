@@ -54,6 +54,13 @@ object Units {
     fun asShown(kg: Float, unit: WeightUnit): Float =
         fromDisplay((toDisplay(kg, unit) * 10f).roundToInt() / 10f, unit)
 
+    /**
+     * What lies between two weights as they are printed. Entries from before a change of unit
+     * keep their old rounding, so 79.0 and 78.8 kg are 0.4 lb apart and read 174.2 and 173.7.
+     */
+    fun changeShown(fromKg: Float, toKg: Float, unit: WeightUnit): Float =
+        asShown(toKg, unit) - asShown(fromKg, unit)
+
     /** [kg] with the figure on screen moved by [steps], for every stepper in the app. */
     fun stepped(kg: Float, steps: Float, unit: WeightUnit): Float =
         asShown(fromDisplay(toDisplay(kg, unit) + steps, unit), unit).coerceIn(MIN_KG, MAX_KG)

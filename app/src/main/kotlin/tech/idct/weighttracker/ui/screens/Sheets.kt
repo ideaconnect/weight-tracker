@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.DayLog
 import tech.idct.weighttracker.domain.KeypadEntry
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
@@ -63,6 +64,7 @@ import tech.idct.weighttracker.ui.components.ScrollOverButtons
 import tech.idct.weighttracker.ui.components.SteppedWeight
 import tech.idct.weighttracker.ui.components.WeightKeypad
 import tech.idct.weighttracker.ui.components.WtIcons
+import tech.idct.weighttracker.ui.components.onItsLine
 import tech.idct.weighttracker.ui.components.pane
 import tech.idct.weighttracker.ui.components.rememberWeightInput
 import tech.idct.weighttracker.ui.components.shortOfHeight
@@ -72,23 +74,19 @@ import tech.idct.weighttracker.ui.theme.WtTheme
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** A flat sheet at the bottom of the window, as the design draws it. What it holds is a [SheetPanel]. */
+/** A flat sheet at the bottom of the window, as the design draws it. What it holds is a [SheetPanel]; see [OverScreen]. */
 @Composable
-fun BottomSheetScaffold(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    OverScreen(visible, onDismiss) {
+fun <T : Any> BottomSheetScaffold(open: T?, onDismiss: () -> Unit, content: @Composable (T) -> Unit) {
+    OverScreen(open, onDismiss) { drawn ->
         AnimatedVisibility(
-            visible = visible,
+            visible = open != null,
             enter = slideInVertically { it },
             exit = slideOutVertically { it },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .widthIn(max = WtDimens.contentWidth),
-        ) { content() }
+        ) { content(drawn) }
     }
 }
 
@@ -122,69 +120,51 @@ fun SheetPanel(
                 .clip(RoundedCornerShape(2.dp))
                 .background(colors.outline)
         )
-        Spacer(Modifier.height(if (tight) 6.dp else 14.dp))
+        if (!tight) Spacer(Modifier.height(14.dp))
         ScrollOverButtons(gap = gap - WtDimens.hairline, buttons = buttons, content = content)
     }
 }
 
 /**
- * The placeholder shows yesterday's weight. The hint says where the figure goes, or why it is
- * none.
+ * One weight for one day: today, until another day is chosen from the calendar behind the date.
+ * The muted figure and the sentence under it are about that day, see [DayLog] and [Format.logHint].
  */
 @Composable
 fun LogSheet(
     unit: WeightUnit,
-    lastKnownKg: Float?,
-    /** [Format.lastWeighIn]: "Yesterday you were …", or the ISO date when older. */
-    lastWeighIn: String?,
+    entries: List<WeightEntry>,
     today: LocalDate,
     /** In kilograms, as it is stored. */
-    onSave: (kg: Float) -> Unit,
+    onSave: (kg: Float, day: LocalDate) -> Unit,
 ) {
     val colors = WtTheme.colors
     var typed by rememberSaveable { mutableStateOf("") }
+    // Null for today, so that a sheet left open over midnight goes on to the new day.
+    var pastDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    val day = pastDay ?: today
+    val log = remember(entries, day, today) { DayLog(entries, day, today) }
     val entry = KeypadEntry(typed, unit)
     val kg = entry.kg
-    val now = remember { LocalTime.now() }
     val short = shortOfHeight()
-
-    val display = if (typed.isEmpty()) {
-        lastKnownKg?.let { Units.format(it, unit) } ?: "0.0"
-    } else {
-        typed
-    }
-    val hint = when {
-        typed.isEmpty() -> lastWeighIn ?: "Enter today's weight in ${unit.label}"
-        entry.isDeadEnd -> Format.weightRange(unit)
-        else -> "Saves to today, ${today.format(Format.isoDate)}"
-    }
 
     SheetPanel(
         title = LOG_WEIGHT,
         tight = short,
         buttons = {
-            PrimaryButton(label = "Save", enabled = kg != null, onClick = { kg?.let(onSave) })
+            PrimaryButton(label = "Save", enabled = kg != null, onClick = { kg?.let { onSave(it, day) } })
         },
     ) {
-        BothEnds {
+        BothEnds(Modifier.padding(top = 10.dp, bottom = if (short) 0.dp else 10.dp)) {
             Text(
                 LOG_WEIGHT,
                 style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
                 color = colors.onSurface,
             )
-            Text(
-                "${today.format(Format.isoDate)} · ${now.format(Format.clock)}",
-                style = TextStyle(fontFamily = RobotoMono, fontSize = 12.5.sp),
-                color = colors.muted,
-                modifier = Modifier.semantics {
-                    contentDescription =
-                        "${today.format(Format.isoDate)} at ${now.format(Format.clock)}"
-                },
-            )
+            LogDay(day, today, onPick = { picked -> pastDay = picked.takeIf { it != today } })
         }
 
         BigFigure(
-            display,
+            typed.ifEmpty { log.example?.let { Units.format(it.kg, unit) } ?: "0.0" },
             unit.label,
             TextStyle(
                 fontSize = if (short) 36.sp else 54.sp,
@@ -194,18 +174,22 @@ fun LogSheet(
             unitSize = 17.sp,
             gap = 8.dp,
             color = if (typed.isEmpty()) colors.muted else colors.onSurface,
-            // Muted, the last known weight is an example of what to type and not what was typed.
+            // Muted, a known weight is an example of what to type and not what was typed.
             spoken = if (typed.isEmpty()) "No weight typed yet" else null,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = if (short) 4.dp else 10.dp, bottom = 6.dp)
+                .padding(bottom = if (short) 2.dp else 6.dp)
                 .testTag("typed-weight"),
         )
 
         Text(
-            hint,
+            Format.logHint(entry, log),
             style = TextStyle(fontSize = 12.sp),
-            color = if (entry.isDeadEnd) colors.behind else colors.muted,
+            color = when {
+                entry.isDeadEnd -> colors.behind
+                log.farFrom(entry) != null -> colors.onSurface
+                else -> colors.muted
+            },
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
@@ -217,7 +201,49 @@ fun LogSheet(
     }
 }
 
+/** The day the weight goes to, and a tap on it is the way to another one. Today has a time as well. */
+@Composable
+private fun LogDay(day: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit) {
+    val colors = WtTheme.colors
+    val now = remember(today) { LocalTime.now() }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val moment = day.format(Format.isoDate) + if (day == today) " · ${now.format(Format.clock)}" else ""
+    Row(
+        modifier = Modifier
+            .onItsLine()
+            .testTag("log-day")
+            .heightIn(min = WtDimens.touchTarget)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = "choose another day") { choosing = true }
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(WtIcons.Calendar, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.onTrack)
+        Text(
+            moment,
+            style = TextStyle(fontFamily = RobotoMono, fontSize = 12.5.sp),
+            color = if (day == today) colors.muted else colors.onSurface,
+            modifier = Modifier.semantics { contentDescription = moment.replace(" · ", " at ") },
+        )
+    }
+    if (choosing) {
+        Calendar(
+            shown = day,
+            days = today.minusYears(YEARS_BACK)..today,
+            onPick = {
+                onPick(it)
+                choosing = false
+            },
+            onDismiss = { choosing = false },
+        )
+    }
+}
+
 private const val LOG_WEIGHT = "Log weight"
+
+/** How far back a day that was missed can be. */
+private const val YEARS_BACK = 10L
 
 /**
  * Section 7 Edit entry sheet: steppers of 0.1, the keypad after a tap on the figure, the
@@ -226,14 +252,17 @@ private const val LOG_WEIGHT = "Log weight"
 @Composable
 fun EditEntrySheet(
     entry: WeightEntry,
+    /** The figure it opens on: the entry's own, or what it was set to before the bin was tapped. */
+    openingKg: Float,
     unit: WeightUnit,
     /** Whether this phone has Health Connect. One that has not does not hear of it. */
     healthAvailable: Boolean,
     onSave: (Float) -> Unit,
-    onDelete: () -> Unit,
+    /** With the figure as it stands, for the reader who decides to keep the entry. */
+    onDelete: (Float) -> Unit,
 ) {
     val colors = WtTheme.colors
-    val weight = rememberWeightInput(entry.date, kg = entry.kg, unit = unit)
+    val weight = rememberWeightInput(entry.date, kg = openingKg, unit = unit)
 
     SheetPanel(
         title = "Edit entry",
@@ -248,7 +277,7 @@ fun EditEntrySheet(
                         .size(52.dp, 50.dp)
                         .clip(RoundedCornerShape(25.dp))
                         .border(WtDimens.hairline, colors.outline, RoundedCornerShape(25.dp))
-                        .clickable(role = Role.Button, onClick = onDelete),
+                        .clickable(role = Role.Button) { onDelete(weight.settled) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(WtIcons.Delete, contentDescription = "Delete entry", Modifier.size(21.dp), tint = colors.behind)

@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -90,6 +91,10 @@ import tech.idct.weighttracker.work.ReminderReceiver
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * The scenarios run on the real emulator UI, and against the real Supabase project when
@@ -636,6 +641,27 @@ abstract class E2eTestBase {
         compose.waitForIdle()
     }
 
+    /** Another day for the log sheet that is open, from the calendar behind its date. */
+    protected fun chooseDay(day: LocalDate) {
+        compose.onNodeWithTag("log-day").performClick()
+        waitFor("Choose")
+        inTheCalendar(day).performClick()
+        tap("Choose")
+        waitUntilGone("Choose")
+        compose.onNodeWithTag("log-day").assertTextContains(day.toString(), substring = true)
+    }
+
+    /** [day] in the open calendar, which is turned to its month first. */
+    protected fun inTheCalendar(day: LocalDate): SemanticsNodeInteraction {
+        val name = day.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH))
+        val cells = compose.onAllNodes(hasText(name, substring = true) and hasClickAction())
+        val arrow = if (day > LocalDate.now()) "Change to next month" else "Change to previous month"
+        // The months beside the one in sight are there too, outside the window.
+        fun inSight() = cells.fetchSemanticsNodes().any { it.boundsInRoot.width > it.size.width / 2f }
+        repeat(30) { if (!inSight()) tapByDescription(arrow) }
+        return cells.onFirst()
+    }
+
     protected fun pollUntil(
         timeoutMs: Long = 30_000,
         intervalMs: Long = 1_000,
@@ -715,9 +741,17 @@ abstract class E2eTestBase {
 
     /** Nothing on the launcher, so whatever is placed next lands on its first page. */
     protected fun emptyLauncher() {
-        device.executeShellCommand("pm clear com.google.android.apps.nexuslauncher")
+        val launcher = "com.google.android.apps.nexuslauncher"
+        device.executeShellCommand("pm clear $launcher")
         device.pressHome()
-        SystemClock.sleep(1_500)
+        // Android starts it again by itself, now and then while it is still being cleared. That
+        // start fails, and every screen after it waits for a process that does not come.
+        repeat(5) {
+            if (device.wait(Until.hasObject(By.pkg(launcher)), 5_000) == true) return SystemClock.sleep(1_500)
+            device.executeShellCommand("am force-stop $launcher")
+            device.pressHome()
+        }
+        error("the launcher does not start again")
     }
 
     /**

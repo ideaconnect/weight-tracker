@@ -71,6 +71,9 @@ class WeightInput(kg: Float, private val unit: WeightUnit, typed: String? = null
     /** Null while what is typed is no weight yet, and then there is nothing to save. */
     val kg: Float? get() = typed.let { if (it == null) settledKg else it.kg }
 
+    /** The weight it comes to with the keypad put away: what is typed, as far as that is one. */
+    val settled: Float get() = kg ?: settledKg
+
     /** The figure on screen. Before the first key it is the weight there was. */
     val figure: String get() = typed?.text ?: Units.format(settledKg, unit)
 
@@ -81,7 +84,7 @@ class WeightInput(kg: Float, private val unit: WeightUnit, typed: String? = null
     fun step(steps: Float) = change { Units.stepped(it, steps, unit) }
 
     fun change(to: (Float) -> Float) {
-        settledKg = to(kg ?: settledKg)
+        settledKg = to(settled)
         entry = null
     }
 

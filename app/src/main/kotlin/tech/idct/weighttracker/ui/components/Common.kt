@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -263,6 +264,16 @@ fun Modifier.choice(selected: Boolean?, onClick: () -> Unit): Modifier =
 /** For a text that is written tighter than it is said. */
 fun Modifier.readAloud(text: String): Modifier =
     if (Format.aloud(text) == text) this else semantics { contentDescription = Format.aloud(text) }
+
+/**
+ * For a small label with §12's 44 dp around it, on a line of text: it takes a line's height and
+ * reaches 10 dp over it on both sides, where there has to be room for it.
+ */
+fun Modifier.onItsLine(): Modifier = layout { measurable, constraints ->
+    val reach = 10.dp.roundToPx()
+    val control = measurable.measure(constraints)
+    layout(control.width, control.height - 2 * reach) { control.place(0, -reach) }
+}
 
 /** A settings-style section label: 11.5 px, muted, letter-spaced. */
 @Composable

@@ -58,23 +58,24 @@ import tech.idct.weighttracker.widget.WidgetKind
 import java.time.LocalDateTime
 import java.util.Locale
 
-/** A question in the middle of the window. What it holds is a [DialogPanel]. */
+/** A question in the middle of the window. What it holds is a [DialogPanel]; see [OverScreen]. */
 @Composable
-fun DialogScaffold(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    OverScreen(visible, onDismiss) {
+fun <T : Any> DialogScaffold(open: T?, onDismiss: () -> Unit, content: @Composable (T) -> Unit) {
+    OverScreen(open, onDismiss) { drawn ->
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 26.dp, vertical = 16.dp)
                 .widthIn(max = WtDimens.contentWidth),
-        ) { content() }
+        ) { content(drawn) }
     }
 }
+
+/** The same for a question that is always the same. */
+@Composable
+fun DialogScaffold(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) =
+    DialogScaffold(Unit.takeIf { visible }, onDismiss) { content() }
 
 /**
  * One dialog: an icon, [title], the text under it, whatever else [content] adds, and [buttons],
@@ -120,7 +121,7 @@ fun DialogPanel(
 }
 
 @Composable
-private fun IconTile(icon: ImageVector, tint: Color) {
+internal fun IconTile(icon: ImageVector, tint: Color) {
     val colors = WtTheme.colors
     Box(
         modifier = Modifier
@@ -173,10 +174,8 @@ fun WidgetInfoDialog(
                 .clip(RoundedCornerShape(WtDimens.rowRadius))
                 .background(colors.outline)
                 .border(WtDimens.hairline, colors.outline, RoundedCornerShape(WtDimens.rowRadius)),
-            verticalArrangement = Arrangement.spacedBy(WtDimens.hairline),
         ) {
             InfoRow(WtIcons.TouchApp, "Long-press the home screen → Widgets → Weight Tracker")
-            InfoRow(WtIcons.AddToHomeScreen, "Or tap a widget here and add it from the app")
         }
     }
 }

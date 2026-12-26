@@ -304,9 +304,10 @@ fun PlanEditScreen(
     }
 
     if (showDatePicker) {
+        val shown = targetDate ?: offered[USUAL_DATE]
         Calendar(
-            shown = targetDate ?: offered[USUAL_DATE],
-            today = today,
+            shown = shown,
+            days = today.plusDays(1)..maxOf(today.plusYears(YEARS_AHEAD), shown),
             onPick = { picked ->
                 pickedDate = picked
                 showDatePicker = false
@@ -391,6 +392,9 @@ private fun DateOptionRow(date: String, note: String, selected: Boolean?, onClic
 
 /** What a pace opens on, in kilograms a week. */
 private const val DEFAULT_PACE = 0.34f
+
+/** How far ahead a goal can be set. */
+private const val YEARS_AHEAD = 10L
 
 /** Kilograms a week, each a round figure in the unit it is offered in. */
 private fun paceOptions(unit: WeightUnit): List<Float> = when (unit) {

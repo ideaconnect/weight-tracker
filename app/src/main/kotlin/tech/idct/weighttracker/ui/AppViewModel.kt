@@ -56,8 +56,15 @@ import java.util.UUID
 /** Overlays: sheets, dialogs and the notification preview. */
 sealed interface Overlay {
     data object None : Overlay
-    data object LogSheet : Overlay
-    data class EditEntry(val entry: WeightEntry) : Overlay
+    /**
+     * Every opening is one of its own. A tap on the reminder while the sheet is up asks for
+     * today, and must not find the day that was chosen there before.
+     */
+    class LogSheet : Overlay
+
+    /** [figureKg] is the figure the sheet opens on. */
+    data class EditEntry(val entry: WeightEntry, val figureKg: Float = entry.kg) : Overlay
+
     data object Paywall : Overlay
     data class WidgetInfo(val kind: WidgetKind) : Overlay
     data object NotificationPreview : Overlay
@@ -68,8 +75,10 @@ sealed interface Overlay {
      * irreversible — and, §4, it leaves a tombstone, so the day stays empty
      * against Health Connect until it is logged by hand again. Neither of those
      * was said anywhere.
+     *
+     * [figureKg] is what the edit sheet stood at, for whoever keeps the entry.
      */
-    data class ConfirmDeleteEntry(val entry: WeightEntry) : Overlay
+    data class ConfirmDeleteEntry(val entry: WeightEntry, val figureKg: Float) : Overlay
 
     /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
     data class StartPlan(val draft: PlanDraft) : Overlay
@@ -348,6 +357,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- overlays ----------------------------------------------------------
 
     fun openOverlay(next: Overlay) {
+        hideMessage()
         overlay = next
         if (next is Overlay.Paywall) billing.onPaywallOpened()
     }
@@ -366,8 +376,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** For what was asked for and did not happen, or has ended by itself. */
     fun showFailure(message: String) = show(Toast(message, failed = true))
 
-    private fun showOutcome(failure: String?, done: String) =
-        if (failure != null) showFailure(failure) else showToast(done)
+    private fun outcome(failure: String?, done: String) = Toast(failure ?: done, failed = failure != null)
 
     private fun show(message: Toast) {
         toast = message
@@ -376,6 +385,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             delay(message.millisOnScreen(getApplication()).toLong())
             toast = null
         }
+    }
+
+    /** The message lies where a sheet has its buttons, so it goes when one opens. */
+    fun hideMessage() {
+        toastJob?.cancel()
+        toast = null
+    }
+
+    /** What was just done, or has come of it, once there is an answer. */
+    private fun confirm(done: String) = confirm(Toast(done))
+
+    /** Not said where a sheet or a question was opened in the meantime: it would lie on its buttons. */
+    private fun confirm(message: Toast) {
+        if (overlay is Overlay.None) show(message)
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -423,55 +446,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- entries -----------------------------------------------------------
 
-    fun saveWeight(kg: Float, date: LocalDate = LocalDate.now()) {
+    /** Save on the log sheet, for the day it names. */
+    fun saveWeight(kg: Float, day: LocalDate) = writeDown(kg, day) {
+        Format.logged(kg, repo.settings().unit, day, LocalDate.now(), widgetsShowIt())
+    }
+
+    /** Whether there is a widget to speak of. A locked one shows no plan and no chart. */
+    private suspend fun widgetsShowIt(): Boolean =
+        repo.isUnlocked() && WidgetUpdater.anyPlaced(getApplication())
+
+    fun updateEntry(date: LocalDate, kg: Float) = writeDown(kg, date) { "Entry saved" }
+
+    private fun writeDown(kg: Float, day: LocalDate, message: suspend () -> String) {
         viewModelScope.launch {
-            val settings = repo.settings()
-            repo.saveManualEntry(date, kg)
+            repo.saveManualEntry(day, kg)
             // The sheet closes on the save, not on everything that follows it. The
             // write-back and the widget redraw below take as long as Health Connect
             // and Glance take, and with the dismissal after them a tap on Save left
             // the keypad standing, number typed, for the better part of a second —
-            // long enough to read as a tap that had not landed. The toast still waits
-            // for the widgets, because it says they are updated.
+            // long enough to read as a tap that had not landed. The message still waits
+            // for the widgets, because it can say they are updated.
             dismissOverlay()
             // Section 4: the optional write-back, shared with the notification path.
-            syncService.writeBack(date, kg)
+            syncService.writeBack(day, kg)
             WidgetUpdater.updateAll(getApplication())
-            // A reminder still in the shade, or one snoozed for later, would go on asking
-            // for the weigh-in that just happened, with the numbers from before it.
-            if (date == LocalDate.now()) Reminder.answered(getApplication())
-            showToast(
-                "Logged ${Units.format(kg, settings.unit)} ${settings.unit.label} · widgets updated"
-            )
+            // Today's weight answers the reminder, in the shade or snoozed. Any other day
+            // only changes the numbers in it.
+            if (day == LocalDate.now()) Reminder.answered(getApplication())
+            else Reminder.refreshIfShowing(getApplication())
+            confirm(message())
         }
     }
 
-    fun updateEntry(date: LocalDate, kg: Float) {
-        viewModelScope.launch {
-            repo.updateEntry(date, kg)
-            dismissOverlay()
-            syncService.writeBack(date, kg)
-            WidgetUpdater.updateAll(getApplication())
-            if (date == LocalDate.now()) Reminder.answered(getApplication())
-            showToast("Entry saved")
-        }
-    }
-
-    /** The bin on the edit sheet, which now asks before it acts. */
-    fun askToDeleteEntry(entry: WeightEntry) {
-        openOverlay(Overlay.ConfirmDeleteEntry(entry))
+    /** The bin on the edit sheet, which asks before it acts. */
+    fun askToDeleteEntry(entry: WeightEntry, figureKg: Float) {
+        openOverlay(Overlay.ConfirmDeleteEntry(entry, figureKg))
     }
 
     /**
-     * Answering "no" puts the sheet back rather than closing everything.
-     *
-     * There is one overlay slot, so the confirmation *replaces* the edit sheet it was
-     * opened from — and dismissing it therefore threw the sheet away too. Somebody
-     * who tapped the bin, read what it would cost and decided against it lost the
-     * screen they were on, which is a strange answer to "keep it".
+     * "Keep it" puts back the sheet the question was asked from, with the figure as it stood
+     * there. There is one overlay slot, so the question has replaced it.
      */
-    fun keepEntry(entry: WeightEntry) {
-        openOverlay(Overlay.EditEntry(entry))
+    fun keepEntry(question: Overlay.ConfirmDeleteEntry) {
+        openOverlay(Overlay.EditEntry(question.entry, question.figureKg))
     }
 
     fun deleteEntry(date: LocalDate) {
@@ -480,11 +497,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             dismissOverlay()
             syncService.deleteWritten(date)
             WidgetUpdater.updateAll(getApplication())
-            // A card saying "Logged 79.2 kg" would be wrong now, so it asks again.
-            if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())
+            // A card saying "Logged 79.2 kg", or one that names the day, would be wrong now.
+            Reminder.refreshIfShowing(getApplication())
             // The tombstone is the part worth saying: the row is gone AND the day
             // is now held empty against the next sync.
-            showToast("Entry removed · the day stays empty until you log it")
+            confirm("Entry removed · the day stays empty until you log it")
         }
     }
 
@@ -509,7 +526,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             repo.savePlan((repo.plan() ?: return@launch).changed())
             WidgetUpdater.updateAll(getApplication())
             Reminder.refreshIfShowing(getApplication())
-            showToast("Plan saved · chart and widgets updated")
+            confirm(Format.planSaved(widgetsShowIt()))
         }
         return true
     }
@@ -548,7 +565,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             WidgetUpdater.updateAll(getApplication())
             Reminder.answered(getApplication())
             val weight = Units.formatWithUnit(kg, unit)
-            showToast(
+            confirm(
                 when {
                     start is PlanStart.New -> "Plan started from $weight today"
                     start is PlanStart.OldGoesOn && start.stats.reached -> "Logged $weight"
@@ -566,7 +583,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             dismissOverlay()
             WidgetUpdater.updateAll(getApplication())
             Reminder.refreshIfShowing(getApplication())
-            showToast("Goal removed · your weights are kept")
+            confirm("Goal removed · your weights are kept")
         }
     }
 
@@ -631,7 +648,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val result = syncAloud()
             refreshHealthState()
-            showOutcome(result.reason, "Synced · ${changes(result) ?: "nothing new"}")
+            val message = outcome(result.reason, "Synced · ${changes(result) ?: "nothing new"}")
+            // A plan about to start asks for the sync itself and waits for what comes of it.
+            if (overlay is Overlay.StartPlan) show(message) else confirm(message)
         }
     }
 
@@ -664,10 +683,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 refreshHealthState()
             }
             HealthSyncWorker.reconcile(getApplication())
-            showOutcome(
-                result.reason,
-                listOfNotNull("Health Connect linked", changes(result)).joinToString(" · "),
-            )
+            val linked = listOfNotNull("Health Connect linked", changes(result)).joinToString(" · ")
+            confirm(outcome(result.reason, linked))
         }
     }
 
@@ -872,8 +889,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // changed since; every upload meets the same conflict until it is settled.
                 val news = result != backupConflict
                 if (news || successMessage != null) backupConflictPutOff = false
+                // Settings goes on saying it, for whoever has a sheet open now.
                 if (news && successMessage == null) {
-                    showFailure("Backup paused · the copy in your account differs")
+                    confirm(Toast("Backup paused · the copy in your account differs", failed = true))
                 }
                 backupConflict = result
                 backupMessage = "The backup and this phone differ. Choose which copy to keep."
@@ -910,7 +928,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val text = CsvExport.text(repo.entries(), repo.settings().unit)
             val written = CsvExport.write(getApplication(), uri, text)
-            showOutcome("Could not write the file".takeIf { !written }, "CSV saved")
+            show(outcome("Could not write the file".takeIf { !written }, "CSV saved"))
         }
     }
 
@@ -928,14 +946,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backup.forgetCopy()
             forgetAccountTalk()
             repo.deleteAllData()
+            // As in writeDown: the question closes on the deed, not on the widgets.
+            dismissOverlay()
             // The theme went back to SYSTEM with the settings; the launch-window
             // mirror has to follow, or the next cold start paints the old colour.
             ThemePrefs.write(getApplication(), ThemeChoice.SYSTEM)
             HealthSyncWorker.cancel(getApplication())
             Reminder.reschedule(getApplication())
             WidgetUpdater.updateAll(getApplication())
-            dismissOverlay()
-            showToast("All data deleted")
+            confirm("All data deleted")
         }
     }
 

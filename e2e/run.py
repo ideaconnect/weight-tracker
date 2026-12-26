@@ -62,6 +62,8 @@ SCENARIOS = [
      "Signing in to an address that was never verified while the mail limit is reached: no code is promised, and the reason is there."),
     ("account-form-kept", "AccountStepsTest#theFormIsStillThereAfterTheMailWasRead",
      "The address, the panel and half a code survive the screen being rebuilt; a code read too late is refused and a new one works."),
+    ("account-typing", "AccountStepsTest#aPasswordCanBeSeenAndACodePasted",
+     "The eye shows the password and hides it again; a code pasted with spaces keeps its six digits."),
     ("account-mail-trip", "AccountStepsTest#theCodePanelWaitsWhileTheMailIsRead",
      "Leave the app for the mail and come back: the code panel is still there, with the address."),
     ("sign-in-offline", "AccountStepsTest#signingInWithoutAConnectionKeepsWhatWasTyped",
@@ -142,7 +144,13 @@ SCENARIOS = [
     ("csv-overwrite", "SettingsTest#aFileIsReplacedAndNotWrittenInto",
      "A shorter export over a longer file leaves nothing of the old one, and a file that cannot be written is not called saved."),
     ("manual-entry", "TrackingTest#manualEntry",
-     "Log the first weight by hand; logging again the same day replaces the value."),
+     "Log the first weight by hand; logging again the same day says what it replaces, and replaces it."),
+    ("log-past-day", "LoggingTest#aMissedDayIsLoggedFromTheSheet",
+     "Yesterday is logged from the calendar behind the date on the log sheet: the sheet and the message name the day, "
+     "today's reminder goes on asking and opens the sheet on today, and the plan starts at its first day's new weight."),
+    ("log-sheet-says", "LoggingTest#theSheetSaysWhatItWillDo",
+     "The log sheet says how far a figure is from the last weights and what a save replaces; no figure outside "
+     "20 to 400 kg can be saved, and a day still to come is nobody's last weight."),
     ("migrations", "MigrationTest",
      "Every database migration replayed against a database the older schema really wrote: "
      "the weights, the plan and the settings all come through."),
@@ -230,6 +238,13 @@ SCENARIOS = [
      "there."),
     ("back-twice", "NavigationTest#aBackArrowTappedTwiceLeavesOneScreen",
      "A back arrow tapped twice leaves one screen, not the one underneath as well."),
+    ("overlay-way-back", "OverlayTest#theDarkAreaIsAWayBack",
+     "A tap beside a sheet closes it and beside the delete question means \"keep it\", with the figure as it was "
+     "stepped; the message at the bottom goes when a sheet opens."),
+    ("overlay-ends", "OverlayTest#aSheetEndsWithWhatItWasOpenedOn",
+     "A tap on a widget closes an open sheet, and after the process was killed the next edit sheet shows its own day's weight."),
+    ("overlay-closing", "OverlayTest#aClosingPanelIsOnlyAPicture",
+     "A sheet and a dialog keep their size and their words until they are gone, and a tap on them no longer counts."),
     ("history-edit", "HistoryTest#editingAnEntryFromTheListMovesEverythingDerivedFromIt",
      "Correct a weight from the History list: the row, the sheet's source sentence, Home's "
      "margin and the snapshot the widgets draw from all follow it."),
@@ -239,6 +254,9 @@ SCENARIOS = [
     ("history-typed-correction", "HistoryTest#aWrongWeightIsCorrectedByTypingIt",
      "97.2 typed for 79.2 is put right on the keypad of the edit sheet: a figure that is no weight cannot be "
      "saved, and the steppers go on from the one typed."),
+    ("history-list", "HistoryTest#theListFollowsItsEntries",
+     "The weeks of History with their averages and changes: no colour without a plan, the colours of a plan to gain, "
+     "a day still to come, a synced weight corrected, and the last entry deleted."),
     ("history-delete-tombstone", "HistoryTest#aDeletedDayStaysEmptyUntilItIsLoggedByHand",
      "Section 4's tombstone, on screen: deleting a day Health Connect holds asks first and "
      "says what it costs, the day is not refilled by the next sync, and logging it by hand "
@@ -259,7 +277,7 @@ SCENARIOS = [
     ("hc-start-plan", "HealthConnectTest#aPlanStartsFromTodaysWeightInHealthConnect",
      "The start of a plan takes today's weight from Health Connect, and writes back the confirmed one."),
     ("hc-past-day", "HealthConnectTest#aPastDayIsStampedAndNothingIsWrittenWhileItIsOff",
-     "A corrected day is written at 08:00 of that day, and not at all while the connection is off."),
+     "A day corrected or logged later is written at 08:00 of that day, and not at all while the connection is off."),
     ("hc-why", "HealthConnectTest#healthConnectCanAskWhy",
      "Health Connect's \"why does this app need this\" opens the app, asked the old way and the new one."),
     ("hc-welcome", "HealthPermissionTest#theWelcomeConnectsHealthConnect",
@@ -328,7 +346,7 @@ SCENARIOS = [
      "Every sheet, dialog and screen on the smallest phone at one and a half times and twice the "
      "text size: each button is there and 44 dp high, and no text is cut or broken inside a word "
      "or a figure. The log sheet in half of a split screen, and a tablet on which nothing is "
-     "stretched across. Both endings stand above the system's buttons."),
+     "stretched across. Both endings stand above the system's buttons, and the titles of the tabs at one height."),
     ("widget-speech", "WidgetSpeechTest",
      "Every widget rendered as a launcher would inflate it, then read the way a screen reader "
      "reads it: nothing written as symbols is left to be read as symbols, the ring and both "
@@ -453,7 +471,7 @@ SCENARIOS = [
     ("temporal-time-zone", "TemporalTest#aFlightMovesTheReminderAndTheDay",
      "The phone lands in another time zone: the reminder is due at 08:00 there, and the app has the day it is there."),
     ("temporal-midnight-open", "TemporalTest#theOpenAppNoticesMidnight",
-     "The app is left open on screen across midnight, and the day on it moves on."),
+     "The app is left open across midnight with the log sheet up, and the day on both moves on."),
     ("temporal-editor", "PlanSetupTest#theEditorIsLeftOpenOverMidnight",
      "The plan editor is left open over midnight: its dates move on, and the plan starts from the new "
      "day, which has no weight yet and is asked for one."),
@@ -607,7 +625,9 @@ def run_on(targets, chosen, report, full):
             if full:
                 # A full run starts from a clean home screen, or every past run's
                 # pinned widgets pile up in the launcher screenshots.
+                # Stopped once more after that, for the reason E2eTestBase.emptyLauncher gives.
                 device.shell("pm", "clear", "com.google.android.apps.nexuslauncher")
+                device.shell("sleep 1; am force-stop com.google.android.apps.nexuslauncher")
                 device.shell("input", "keyevent", "KEYCODE_HOME")
         return share_out(targets, chosen, lambda d, s: run_scenario(d, s, report), fits)
 

@@ -17,8 +17,12 @@ import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.data.health.SyncService
 import tech.idct.weighttracker.debug.SeedData
 import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.widget.WidgetData
 
 /**
@@ -174,8 +178,10 @@ class HistoryTest : E2eTestBase() {
         screenshot("history-tombstone-survives-a-sync")
 
         // And logging it by hand lifts the tombstone: the day comes back, as MANUAL.
-        runBlocking { repo.saveManualEntry(yesterday, 80.5f) }
-        pollUntil(timeoutMs = 20_000) { runBlocking { repo.entry(yesterday) } != null }
+        tapByDescription("Log weight")
+        chooseDay(yesterday)
+        logWeightViaKeypad("80.5")
+        waitFor("Logged 80.5 kg for $yesterday", substring = true)
         runBlocking {
             val back = repo.entry(yesterday)!!
             assertEquals("logged by hand", 80.5f, back.kg, 0.001f)
@@ -183,6 +189,64 @@ class HistoryTest : E2eTestBase() {
         }
         waitFor("80.5", substring = true)
         screenshot("history-logged-by-hand-again")
+    }
+
+    /**
+     * The list as entries come, change and go. Days of a March, so that the weeks do not depend
+     * on when this runs: the 1st is a Sunday, and the others are of the week after it.
+     */
+    @Test
+    fun theListFollowsItsEntries() {
+        val sunday = LocalDate.of(2026, 3, 1)
+        val monday = sunday.plusDays(1)
+        val tuesday = sunday.plusDays(2)
+        resetApp(seed = false)
+        runBlocking {
+            repo.saveManualEntry(sunday, 80.4f)
+            repo.mergeHealthConnectEntries(
+                listOf(WeightEntry(monday, 80f, EntrySource.HEALTH_CONNECT, recordedAt = 1L)),
+            )
+            repo.saveManualEntry(tuesday, 80.2f)
+        }
+        launchApp()
+        tapTab("History")
+        waitFor("3 entries")
+        waitFor("2026-03-02 – 03-08")
+        listOf("Week of 2026-03-02, average 80.1 kg", "Week of 2026-02-23, average 80.4 kg").forEach {
+            compose.onNodeWithContentDescription(it).assertExists()
+        }
+        // Nobody has said which way is the good one.
+        listOf("−0.4", "+0.2").forEach { assertEquals(it, colours.muted, colourOf(it)) }
+        screenshot("no-plan")
+
+        // To gain. The colours turn, and turn round with the plan.
+        runBlocking { repo.savePlan(PlanMath.newPlan(LocalDate.now(), 80.2f, 85f, PlanMode.NO_DEADLINE, null, null)) }
+        compose.waitUntil(10_000) { colourOf("+0.2") == colours.onTrack }
+        assertEquals(colours.behind, colourOf("−0.4"))
+
+        // A row from a day still to come has its place in the list, and does not move the others.
+        runBlocking { repo.saveManualEntry(LocalDate.of(2099, 1, 1), 60f) }
+        waitFor("4 entries")
+        waitFor("2098-12-29 – 2099-01-04")
+        screenshot("a-day-still-to-come")
+
+        // Corrected, a synced weight is the reader's own.
+        tapInScroll(monday.format(Format.monthDay))
+        waitFor("Edit entry")
+        tapByDescription("Raise by 0.1")
+        tap("Save changes")
+        waitUntilGone("Edit entry")
+        pollUntil { runBlocking { repo.entry(monday)!!.source } == EntrySource.MANUAL }
+
+        runBlocking { listOf(sunday, tuesday, LocalDate.of(2099, 1, 1)).forEach { repo.deleteEntry(it) } }
+        waitFor("1 entry")
+        tap(monday.format(Format.monthDay))
+        waitFor("Edit entry")
+        tapByDescription("Delete entry")
+        tap("Delete this entry")
+        waitFor("Nothing logged yet")
+        waitFor("0 entries")
+        screenshot("nothing-left")
     }
 
     /** 97.2 typed for 79.2 was 180 taps away from right. */

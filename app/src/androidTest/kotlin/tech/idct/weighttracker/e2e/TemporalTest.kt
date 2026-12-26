@@ -752,8 +752,15 @@ class TemporalTest : ReminderTestBase() {
         waitFor("79.2", substring = true)
         assertEquals("before midnight", day(57), chartFrame().today)
 
-        pollUntil(timeoutMs = 120_000, intervalMs = 500) { chartFrame().today == day(58) }
+        // The sheet to log on goes along: what is saved is for the day it names.
+        tapByDescription("Log weight")
+        waitFor("${day(57)} · 23:5", substring = true)
+        waitFor("${day(58)} · 00:0", substring = true, timeoutMs = 120_000)
         assertTrue("before the midnight alarm", LocalTime.now() < LocalTime.of(0, 1))
+        waitFor("Yesterday you were 79.2 kg")
+        device.pressBack()
+        waitUntilGone("Save")
+        assertEquals(day(58), chartFrame().today)
         screenshot("day-58-2026-08-28-a-minute-after-midnight")
     }
 

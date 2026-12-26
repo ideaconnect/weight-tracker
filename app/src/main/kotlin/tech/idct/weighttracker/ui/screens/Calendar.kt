@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.max
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.theme.WtTheme
 import java.time.Instant
@@ -44,36 +43,40 @@ import java.time.ZoneOffset
 /** What Material's calendar takes at least, whatever the window has. */
 private val calendarWidth = 360.dp
 
-/** How many years on a goal can be set for. */
-private const val YEARS_AHEAD = 10
-
 /** Material's calendar in a dialog of our own: see [CalendarPanel]. */
 @Composable
-internal fun Calendar(shown: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+internal fun Calendar(
+    shown: LocalDate,
+    days: ClosedRange<LocalDate>,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        CalendarPanel(shown, today, onPick, onDismiss)
+        CalendarPanel(shown, days, onPick, onDismiss)
     }
 }
 
 /**
- * A day after [today], for a goal to be reached by. The others are grey, and nothing else can
- * be chosen by typing it either.
+ * One of [days]. The others are grey, and nothing else can be chosen by typing it either.
  *
  * Material's own dialog is 360 dp wide on every window, so a narrower phone lost a part of the
  * week at each side. Here all of it is drawn smaller instead, and what is too tall scrolls.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CalendarPanel(shown: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+internal fun CalendarPanel(
+    shown: LocalDate,
+    days: ClosedRange<LocalDate>,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = WtTheme.colors
     val calendar = rememberDatePickerState(
         initialSelectedDateMillis = shown.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        yearRange = today.year..max(today.year + YEARS_AHEAD, shown.year),
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = day(utcTimeMillis) > today
-        },
+        yearRange = days.start.year..days.endInclusive.year,
+        selectableDates = remember(days) { DaysIn(days) },
     )
-    val chosen = calendar.selectedDateMillis?.let(::day)?.takeIf { it > today }
+    val chosen = calendar.selectedDateMillis?.let(::day)?.takeIf { it in days }
     BoxWithConstraints(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
         val density = LocalDensity.current
         val fit = (maxWidth / calendarWidth).coerceAtMost(1f)
@@ -101,6 +104,11 @@ internal fun CalendarPanel(shown: LocalDate, today: LocalDate, onPick: (LocalDat
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+private class DaysIn(private val days: ClosedRange<LocalDate>) : SelectableDates {
+    override fun isSelectableDate(utcTimeMillis: Long) = day(utcTimeMillis) in days
 }
 
 /** The date over the calendar is written like the same date in the list behind it. */
