@@ -188,7 +188,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     val overlaySession: String = UUID.randomUUID().toString()
 
-    var toast by mutableStateOf<String?>(null)
+    var toast by mutableStateOf<Toast?>(null)
         private set
 
     var syncing by mutableStateOf(false)
@@ -290,7 +290,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         forgetAccountTalk()
                         WidgetUpdater.updateAll(getApplication())
                         if (hadSession && !sessionEndExpected) {
-                            showToast("Signed out — backups have stopped")
+                            showFailure("Signed out — backups have stopped")
                         }
                     }
                 } else if (settings.signedInEmail != email) {
@@ -334,7 +334,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showToast("Widgets unlocked · the ad banner is gone")
                 }
                 if (unlocked && unlock.takenBack) {
-                    showToast("Google Play lists no purchase · widgets locked")
+                    showFailure("Google Play lists no purchase · widgets locked")
                 }
                 unlocked = unlock.unlocked
             }
@@ -357,11 +357,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         overlay = Overlay.None
     }
 
-    fun showToast(message: String) {
+    fun showToast(message: String) = show(Toast(message))
+
+    /** For what was asked for and did not happen, or has ended by itself. */
+    fun showFailure(message: String) = show(Toast(message, failed = true))
+
+    private fun showOutcome(failure: String?, done: String) =
+        if (failure != null) showFailure(failure) else showToast(done)
+
+    private fun show(message: Toast) {
         toast = message
         toastJob?.cancel()
         toastJob = viewModelScope.launch {
-            delay(2400)
+            delay(message.millisOnScreen(getApplication()).toLong())
             toast = null
         }
     }
@@ -489,7 +497,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         fun Plan.changed() = edited(draft.targetKg, draft.mode, draft.targetDate, draft.ratePerWeek)
         val seen = ui.value.plan ?: return false
         refusal(seen.changed())?.let {
-            showToast(it.text)
+            showFailure(it.text)
             return false
         }
         viewModelScope.launch {
@@ -524,7 +532,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val kg = Units.asShown(todayKg, unit)
         val start = draft.startFrom(kg, seen.plan, seen.entries, today)
         if (start is PlanStart.Refused) {
-            showToast(start.why.text)
+            showFailure(start.why.text)
             return false
         }
         viewModelScope.launch {
@@ -615,7 +623,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val result = syncAloud()
             refreshHealthState()
-            showToast(result.reason ?: "Synced · ${changes(result) ?: "nothing new"}")
+            showOutcome(result.reason, "Synced · ${changes(result) ?: "nothing new"}")
         }
     }
 
@@ -648,7 +656,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 refreshHealthState()
             }
             HealthSyncWorker.reconcile(getApplication())
-            showToast(result.reason ?: listOfNotNull("Health Connect linked", changes(result)).joinToString(" · "))
+            showOutcome(
+                result.reason,
+                listOfNotNull("Health Connect linked", changes(result)).joinToString(" · "),
+            )
         }
     }
 
@@ -758,7 +769,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 sessionEndExpected = false
                 // For whoever has left the screen that shows [accountError].
-                showToast("Account not deleted · $failure")
+                showFailure("Account not deleted · $failure")
             }
             leaving = null
         }
@@ -854,7 +865,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val news = result != backupConflict
                 if (news || successMessage != null) backupConflictPutOff = false
                 if (news && successMessage == null) {
-                    showToast("Backup paused · the copy in your account differs")
+                    showFailure("Backup paused · the copy in your account differs")
                 }
                 backupConflict = result
                 backupMessage = "The backup and this phone differ. Choose which copy to keep."
@@ -891,7 +902,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val text = CsvExport.text(repo.entries(), repo.settings().unit)
             val written = CsvExport.write(getApplication(), uri, text)
-            showToast(if (written) "CSV saved" else "Could not write the file")
+            showOutcome("Could not write the file".takeIf { !written }, "CSV saved")
         }
     }
 

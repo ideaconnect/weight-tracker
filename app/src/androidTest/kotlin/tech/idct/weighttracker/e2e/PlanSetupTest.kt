@@ -1,10 +1,13 @@
 package tech.idct.weighttracker.e2e
 
 import android.os.SystemClock
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -27,6 +31,7 @@ import tech.idct.weighttracker.domain.PlanState
 import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.ui.AppViewModel
 import tech.idct.weighttracker.ui.Format
 import java.time.LocalDate
 import java.time.LocalTime
@@ -527,5 +532,36 @@ class PlanSetupTest : E2eTestBase() {
         waitFor("Lost so far")
         assertEquals(LocalDate.of(2026, 8, 28), plan().startDate)
         assertEquals(82f, runBlocking { repo.entry(today)!!.kg })
+    }
+
+    // ---- messages ------------------------------------------------------------------------
+
+    /** The dot says how it went, and the time on screen goes with the length. */
+    @Test
+    fun aMessageLooksLikeWhatItSaysAndStays() {
+        resetApp(seed = true)
+        launchApp()
+        waitForHome()
+        fun say(message: AppViewModel.() -> Unit) = onActivity { ViewModelProvider(it)[AppViewModel::class.java].message() }
+
+        say { showToast("CSV saved") }
+        waitFor("CSV saved")
+        assertEquals(colours.onTrack, dotBefore("CSV saved"))
+        waitUntilGone("CSV saved")
+
+        val long = "Your ad choices could not be opened. Try again in a moment, or later today from Settings."
+        say { showFailure(long) }
+        waitFor(long)
+        assertEquals(colours.behind, dotBefore(long))
+        screenshot("a-failure")
+        SystemClock.sleep(4_000)
+        waitFor(long, timeoutMs = 500)
+        waitUntilGone(long, timeoutMs = 10_000)
+    }
+
+    /** 15 dp from the edge of the message stands a dot of 7. */
+    private fun dotBefore(text: String): Color {
+        val message = compose.onNode(hasText(text)).captureToImage()
+        return message.toPixelMap()[(18.5f * density).toInt(), message.height / 2]
     }
 }

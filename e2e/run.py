@@ -191,6 +191,9 @@ SCENARIOS = [
     ("plan-calendar", "PlanSetupTest#theCalendarTakesOnlyADayToCome",
      "The calendar, in light and in dark: today and the days before it cannot be chosen, and "
      "2027-01-05 becomes the date of the plan."),
+    ("message-kinds", "PlanSetupTest#aMessageLooksLikeWhatItSaysAndStays",
+     "What went wrong has an amber dot and not the green one, and a long message stays until it can "
+     "have been read."),
     ("plan-feasibility", "TrackingTest#aPlanIsGradedWhileItCanStillBeChanged",
      "A plan is graded while it can still be changed: the worked example is a steady pace, "
      "a steeper draft is told so plainly, and one nobody could keep is refused with the "

@@ -90,6 +90,7 @@ import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.Overlay
 import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.SyncState
+import tech.idct.weighttracker.ui.Toast
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.centred
 import tech.idct.weighttracker.ui.components.lineWidth
@@ -217,7 +218,7 @@ fun WeightTrackerApp(
             viewModel.setReminderEnabled(granted)
             if (!granted) {
                 notificationAskRefused = true
-                viewModel.showToast("Notifications are off — tap again to open settings")
+                viewModel.showFailure("Notifications are off — tap again to open settings")
             }
         }
 
@@ -491,7 +492,7 @@ fun WeightTrackerApp(
                                         }
                                         choicesOpening = false
                                         if (!opened) {
-                                            viewModel.showToast("Your ad choices could not be opened. Try again in a moment.")
+                                            viewModel.showFailure("Your ad choices could not be opened. Try again in a moment.")
                                         }
                                     }
                                     Unit
@@ -636,7 +637,7 @@ fun WeightTrackerApp(
                             onPrimary = {
                                 if (state.unlocked) {
                                     if (!WidgetUpdater.requestPin(context, info.kind)) {
-                                        viewModel.showToast(
+                                        viewModel.showFailure(
                                             "Your launcher doesn't support adding widgets from apps"
                                         )
                                     }
@@ -786,7 +787,7 @@ fun WeightTrackerApp(
 
 /** What the app has to say about something just done. It is read out when it comes. */
 @Composable
-private fun Message(text: String, modifier: Modifier = Modifier) {
+private fun Message(message: Toast, modifier: Modifier = Modifier) {
     val colors = WtTheme.colors
     val shape = RoundedCornerShape(WtDimens.rowRadius)
     Row(
@@ -802,12 +803,12 @@ private fun Message(text: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(7.dp).background(colors.onTrack, CircleShape))
+        Box(Modifier.size(7.dp).background(if (message.failed) colors.behind else colors.onTrack, CircleShape))
         Text(
-            text,
+            message.text,
             style = TextStyle(fontSize = 13.sp),
             color = colors.onSurface,
-            modifier = Modifier.readAloud(text),
+            modifier = Modifier.readAloud(message.text),
         )
     }
 }
