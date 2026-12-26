@@ -18,11 +18,11 @@ document.
 - **One plan at a time**, fixed by a date, by a weekly pace, or open-ended.
 - **Health Connect sync** that fills gaps only: your manual entries always win,
   and a deleted day is never re-imported.
-- **Six widgets**: 2×2 ring, 4×2 bar, 4×2 chart, 4×4 chart + stats, and the
-  lock-screen glance in a wide (4×1, with a progress bar) and a compact (2×1) width.
-  Without the unlock they keep their shape and show what is free anyway — today's
-  weight, the goal, and one line naming what the unlock buys — rather than going
-  blank.
+- **Six widgets**: 2×2 ring, 4×2 bar, 4×2 chart, 4×4 chart + stats, and a glance in a
+  wide (4×1, with a progress bar) and a compact (2×1) width, which also fits the lock
+  screen on phones that take widgets there. Without the unlock they keep their shape and
+  show what is free anyway — today's weight, the goal, and one line naming what the
+  unlock buys — rather than going blank.
 - **A daily reminder** carrying real numbers, with inline logging.
 - **Offline by default.** Everything works with no account and no network;
   Android cloud backup is switched off. An optional email account adds cloud
@@ -179,7 +179,7 @@ adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ei cellw 
 # To see the widgets at a genuinely different grid, render them at explicit dp
 # cells instead. This writes a PNG per widget per cell to the app's external
 # files dir, with magenta showing anything the widget failed to cover:
-adb shell am instrument -w -e class   tech.idct.weighttracker.e2e.WidgetSizingTest   $PKG.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class   tech.idct.weighttracker.e2e.WidgetSizingTest#renderEveryWidgetAtEveryGridDensity   $PKG.test/androidx.test.runner.AndroidJUnitRunner
 
 # That renders one grid on one screen. e2e/widget_sizing.py runs the same test on
 # the running emulators at several densities and text sizes, measures how much
@@ -241,7 +241,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-A hundred and thirty-five scenarios drive the real UI on an emulator — accounts (sign-up
+A hundred and forty-one scenarios drive the real UI on an emulator — accounts (sign-up
 with the emailed code, login, password reset and change, email change, deletion), the
 backup round trip, Health Connect in both directions, manual logging, widget placement
 (in both status colours), deleting all data, the daily reminder (its screen, clock
@@ -286,6 +286,7 @@ python3 e2e/run.py --skip-build      # reuse the installed APKs
 python3 e2e/run.py backup restore    # a subset
 python3 e2e/screens.py               # every screen, on three sizes of screen, to 2.0x text
 python3 e2e/widget_sizing.py         # every widget at every cell and density
+python3 e2e/widget_previews.py       # paint the pictures of the launcher's widget list again
 python3 e2e/chart_matrix.py          # 28 plans, near and far, on one sheet
 python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
 python3 e2e/coverage.py              # what the unit tests and the scenarios reach together

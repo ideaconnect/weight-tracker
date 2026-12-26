@@ -1179,6 +1179,45 @@ Five things asked for after living with the app on a phone.
   kg, so 28.4 typed for 82.4 took 540 taps. A tap on the figure opens the keypad there
   now, and both sheets say which weights they take.
 
+- **Nothing on a widget is cut any more.** At large text or in pounds, figures ended in
+  dots, lost the bottom of their letters or squeezed the ring. A line now shrinks a
+  little, then says less, and leaves out the least important figure last. A screen
+  reader still says what was left out.
+
+- **A plan that is out of reach says so on the widgets too.** The old words were too
+  long for most of them, so they showed nothing. The app and the widgets say "Out of
+  reach" now.
+
+- **A widget notices that the target date has passed.** It went on showing a percentage
+  and a margin for months. It shows the weight, the goal and "Target date passed. Tap
+  for a new plan" now.
+
+- **The 4×4 has no empty figures on a reached goal.** It shows the change against last
+  week and for how long the goal has been held. A goal without a date shows the week as
+  well, and a finish a year or more away is printed with its year.
+
+- **Widgets turn dark with the phone.** With the theme on System they stayed white for
+  up to an hour. From Android 12 on they change at once, even with the app closed. Older
+  phones, and a change of the text size, wait for the app's next run when it is closed,
+  an hour at most.
+
+- **The figures on a widget's chart follow the text size.** They stayed small whatever
+  the phone was set to.
+
+- **The gallery shows the widgets themselves.** Its previews were drawings of their own
+  and could show figures that the placed widget left out. Without a plan there is a "Set
+  a goal" button and a sample to look at.
+
+- **The launcher's list shows what you will get.** Most entries were a few lines of
+  text. Each has a picture of its widget now, light and dark, on Android 8 to 11 as
+  well.
+
+- **The lock screen is no longer promised to every phone.** The two glances are named by
+  their shape, and the app says that only some phones take widgets on the lock screen.
+
+- **A locked or empty widget fills its card.** Its text was the size of the smallest
+  widget's, two small lines on a 4×4. Widgets also have round corners before Android 12.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then
