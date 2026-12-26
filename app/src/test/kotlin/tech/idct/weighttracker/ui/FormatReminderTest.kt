@@ -318,7 +318,7 @@ class FormatReminderTest {
             "Goal 75.0 kg, 75.6 kg yesterday",
             line(listOf(entry(start, 82.4f), entry(today.minusDays(2), 74.9f), entry(yesterday, 75.6f))),
         )
-        assertEquals("Time is up, 0.5 kg to go, 75.5 kg yesterday", line(keptUp + entry(yesterday, 75.5f), lapsed))
+        assertEquals("0.5 kg to go, 75.5 kg yesterday, time is up", line(keptUp + entry(yesterday, 75.5f), lapsed))
     }
 
     /**
@@ -346,13 +346,10 @@ class FormatReminderTest {
             }
         }
         val numbers = Regex("""\d+\.\d (kg|lb)""")
-        // The weight alone is a card without a plan, and "Time is up" has the one that counts first.
-        val cut = lines.filter { line ->
-            val last = numbers.findAll(line).toList().let { if (line.startsWith("Time is up")) it.first() else it.last() }
-            last.range.last >= 26
-        }
+        val cut = lines.filter { numbers.findAll(it).last().range.last >= 26 }
         assertEquals("a number at the end of the line", emptySet<String>(), cut.toSet())
         val single = lines.filter { numbers.findAll(it).count() < 2 }
+        // The weight alone is a card without a plan.
         val words = listOf("On plan", "Plan stopped", "Starts from today")
         assertEquals(
             "a number is missing", emptyList<String>(),

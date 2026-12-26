@@ -901,20 +901,21 @@ object Format {
             last.date < today -> "$weight on ${last.date.format(isoDate)}"
             else -> "$weight synced"
         }
-        val aim = plan?.let { PlanMath.stats(it, entries, today) }?.let { stats ->
-            val toGo = "${Units.formatWithUnit(stats.leftKg, unit)} to go"
+        val stats = plan?.let { PlanMath.stats(it, entries, today) }
+        val aim = stats?.let {
             when {
                 stats.reached -> spokenGoal(stats, unit)
                 stats.stopped -> STOPPED
-                stats.targetDatePassed -> "time is up, $toGo"
-                !stats.dated -> toGo
+                stats.targetDatePassed || !stats.dated ->
+                    "${Units.formatWithUnit(stats.leftKg, unit)} to go"
                 // Before the scale, off yesterday's weight, there is no verdict: see reminderBody.
                 stats.scheduleStarted && last.date == today.minusDays(1) ->
                     "target ${Units.formatWithUnit(stats.planKgToday, unit)}"
                 else -> aheadLine(stats, unit)
             }
         }
-        return listOfNotNull(aim, weighed).joinToString(", ").replaceFirstChar { it.uppercaseChar() }
+        val over = "time is up".takeIf { stats?.missed == true }
+        return listOfNotNull(aim, weighed, over).joinToString(", ").replaceFirstChar { it.uppercaseChar() }
     }
 
     /**

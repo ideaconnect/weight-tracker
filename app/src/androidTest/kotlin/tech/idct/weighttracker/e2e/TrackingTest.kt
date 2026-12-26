@@ -527,6 +527,17 @@ class TrackingTest : E2eTestBase() {
         waitFor("The plan line runs at 0.34 kg a week", substring = true)
         screenshot("plan-draft-steady")
 
+        // From 82.4 and now at 79.2, a goal of 79.5 is met: no rate from today, and none of nought.
+        repeat(9) { tap("+") }
+        waitFor("Goal reached")
+        listOf("per day from today", "per week from today", "kcal").forEach(::assertNotVisible)
+        screenshot("plan-draft-goal-met")
+        tapInScroll("At a pace")
+        waitFor("Goal reached")
+        tapInScroll("By a date")
+        repeat(9) { tap("−") }
+        waitFor("a steady pace", substring = true)
+
         // Down to a pace more than most guidance suggests, one 0.5 kg step at a time.
         repeat(26) { tap("−") }
         waitFor("more than most guidance suggests", substring = true)

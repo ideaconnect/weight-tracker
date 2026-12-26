@@ -93,6 +93,8 @@ SCENARIOS = [
      "A weight a sync brings in, and one typed into the notification, are backed up with the app closed."),
     ("backup-late-answer", "CloudCopyTest#aLateAnswerIsNotSaidOverWhatIsOpen",
      "The first upload is answered once the log sheet or a question is open: its message does not lie on them."),
+    ("backup-two-questions", "CloudCopyTest#theAnswerToOneQuestionIsNotSaidOverAnother",
+     "Another phone's copy is found while \"Delete this account?\" is open: settling the one says nothing over the other."),
     ("restore-everything", "CloudCopyTest#everythingInTheCopyComesBack",
      "Every field of a copy made in pounds comes back, the unit and the deleted days included, and the copy is then this phone's."),
     ("restore-unreadable", "CloudCopyTest#aCopyThatCannotBeReadChangesNothing",

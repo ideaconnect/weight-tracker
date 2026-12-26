@@ -394,19 +394,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What was just done, or has come of it, once there is an answer. */
-    private fun confirm(done: String) = confirm(Toast(done))
+    private fun confirm(done: String, since: Int = endingsLeft) = confirm(Toast(done), since)
 
-    /** Not said where a sheet or a question was opened in the meantime: it would lie on its buttons. */
-    private fun confirm(message: Toast) {
-        if (overlay is Overlay.None && !accountAsks) show(message)
+    /**
+     * Not said where a sheet or a question was opened in the meantime: it would lie on its
+     * buttons. Nor where an ending was read and left [since], which is then the older news.
+     */
+    private fun confirm(message: Toast, since: Int = endingsLeft) {
+        if (overlay is Overlay.None && accountQuestion == null && endingsLeft == since) show(message)
     }
 
     /** The Account screen has questions of its own, which are not an [Overlay]. */
-    private var accountAsks = false
+    private var accountQuestion: Any? = null
 
-    fun accountAsks(asks: Boolean) {
-        accountAsks = asks
-        if (asks) hideMessage()
+    /** [question] names this opening of it, so that a screen on its way out closes only its own. */
+    fun questionOpened(question: Any) {
+        accountQuestion = question
+        hideMessage()
+    }
+
+    fun questionClosed(question: Any) {
+        if (accountQuestion === question) accountQuestion = null
     }
 
     /**
@@ -414,7 +422,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * a quick server has answered by then, and nobody heard that the backup was deleted.
      */
     private fun questionAnswered() {
-        accountAsks = false
+        accountQuestion = null
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -475,7 +483,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun writeDown(kg: Float, day: LocalDate, message: suspend () -> String) {
         viewModelScope.launch {
-            val before = endingsLeft
+            val since = endingsLeft
             repo.saveManualEntry(day, kg)
             // The sheet closes on the save, not on everything that follows it. The
             // write-back and the widget redraw below take as long as Health Connect
@@ -492,7 +500,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (day == LocalDate.now()) Reminder.answered(getApplication())
             else Reminder.refreshIfShowing(getApplication())
             // The weight may have ended the plan, and the ending be read and left by now.
-            if (endingsLeft == before) confirm(message())
+            confirm(message(), since)
         }
     }
 
@@ -511,6 +519,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteEntry(date: LocalDate) {
         viewModelScope.launch {
+            val since = endingsLeft
             repo.deleteEntry(date)
             dismissOverlay()
             syncService.deleteWritten(date)
@@ -519,7 +528,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Reminder.refreshIfShowing(getApplication())
             // The tombstone is the part worth saying: the row is gone AND the day
             // is now held empty against the next sync.
-            confirm("Entry removed · the day stays empty until you log it")
+            confirm("Entry removed · the day stays empty until you log it", since)
         }
     }
 
@@ -540,11 +549,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return false
         }
         viewModelScope.launch {
+            val since = endingsLeft
             // As it is by now, and not at all once it has been deleted.
             repo.savePlan((repo.plan() ?: return@launch).changed())
             WidgetUpdater.updateAll(getApplication())
             Reminder.refreshIfShowing(getApplication())
-            confirm(Format.planSaved(widgetsShowIt()))
+            confirm(Format.planSaved(widgetsShowIt()), since)
         }
         return true
     }
@@ -575,6 +585,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return false
         }
         viewModelScope.launch {
+            val since = endingsLeft
             if (start is PlanStart.New) repo.startPlan(start.plan) else repo.saveManualEntry(today, kg)
             // Closed on what is stored, not on the fan-out after it — see saveWeight.
             dismissOverlay()
@@ -588,7 +599,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     start is PlanStart.New -> "Plan started from $weight today"
                     start is PlanStart.OldGoesOn && start.stats.reached -> "Logged $weight"
                     else -> "Logged $weight · your plan goes on"
-                }
+                },
+                since,
             )
         }
         return true

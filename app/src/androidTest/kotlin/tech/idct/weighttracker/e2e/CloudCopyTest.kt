@@ -154,6 +154,33 @@ class CloudCopyTest : E2eTestBase() {
         }
     }
 
+    /** The conflict comes up over a question that is still open once it is settled. */
+    @Test
+    fun theAnswerToOneQuestionIsNotSaidOverAnother() {
+        signedIn(backup = false)
+        server.holdsAnotherDevicesCopy(EMAIL)
+        launchApp()
+        openAccount()
+        waitFor("Last backup date:")
+        val answer = CountDownLatch(1)
+        server.holds = "GET /rest/v1/backups" to answer
+        setTheBackupSwitch()
+        pollUntil(timeoutMs = 20_000) { server.holding }
+        tapInScroll("Delete account")
+        waitFor("Delete this account?")
+        server.holds = null
+        answer.countDown()
+
+        waitFor("The backup and this phone differ")
+        tap("Keep this phone's data")
+        waitForUploads(1)
+        assertStaysAway("Backed up")
+        waitFor("Delete this account?")
+        screenshot("one-question-left")
+        tap("Cancel")
+        waitFor("Verified")
+    }
+
     private fun expireToken() {
         app.getSharedPreferences("wt_account", Context.MODE_PRIVATE).edit()
             .putLong("expiresAt", 1L).commit()

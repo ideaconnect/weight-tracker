@@ -168,9 +168,11 @@ fun AccountScreen(
     val conflict = viewModel.backupConflict.takeUnless { viewModel.backupConflictPutOff }
     val askToBackUp = viewModel.backupQuestionOpen && panel == Panel.SIGNED_IN
     val asking = confirm != null || conflict != null || askToBackUp
-    DisposableEffect(asking) {
-        viewModel.accountAsks(asking)
-        onDispose { viewModel.accountAsks(false) }
+    // On each of them and not on [asking]: one may be answered while another is still open.
+    DisposableEffect(confirm, conflict, askToBackUp) {
+        val question = Any()
+        if (asking) viewModel.questionOpened(question)
+        onDispose { viewModel.questionClosed(question) }
     }
 
     Column(

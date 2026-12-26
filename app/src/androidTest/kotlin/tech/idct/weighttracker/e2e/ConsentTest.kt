@@ -342,7 +342,10 @@ class ConsentTest : E2eTestBase() {
             launchApp()
             waitForHome()
             until { bannerNow() }
-            assertTrue("asked once", !asked())
+            repeat(10) {
+                assertNull("asked once", formPage(google))
+                Thread.sleep(300)
+            }
             tapTab("Settings")
             tapInScroll("Ad privacy choices")
             until { asked() }

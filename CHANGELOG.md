@@ -1340,10 +1340,12 @@ Five things asked for after living with the app on a phone.
   that this was ordinary text, so it stood among the suggestions and could be learned.
 
 - **"0.00 kg per day from today" is gone.** For a goal that is close and a date that is
-  far off, the plan editor says the week's share, as Home does.
+  far off, the plan editor says the week's share, as Home does. A goal that the last
+  weight meets already is called reached there, and nothing is asked for.
 
-- **Two late messages no longer lie over the next screen.** "Backed up" could appear on
-  the keypad, and "Logged 74.8 kg" on the button that starts the next plan.
+- **Late messages no longer lie over the next screen.** "Backed up" could appear on the
+  keypad or over "Delete this account?", and "Logged 74.8 kg" on the button that starts
+  the next plan.
 
 - **The first day of a plan on a widget can be read.** The dot of today's weight covered
   the end of the figure beside it.
