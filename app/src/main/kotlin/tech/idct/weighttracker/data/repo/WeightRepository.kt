@@ -73,11 +73,17 @@ class WeightRepository(private val db: AppDatabase) {
         forgetEndingsUndone()
     }
 
-    /** After every change to the weights, and in its transaction. */
+    /**
+     * After every change to the weights, and in its transaction. Weights dated after today
+     * count here: the clock of a phone that has just started can be behind them, and the
+     * ending they made has still been shown.
+     */
     private suspend fun forgetEndingsUndone() {
         val plan = plan() ?: return
+        val entries = entries()
+        val day = listOfNotNull(LocalDate.now(), entries.lastOrNull()?.date).max()
         val before = settings()
-        val after = before.withoutEndingsUndone(PlanMath.stats(plan, entries(), LocalDate.now()))
+        val after = before.withoutEndingsUndone(PlanMath.stats(plan, entries, day))
         if (after != before) db.settings().put(after.toRow())
     }
 

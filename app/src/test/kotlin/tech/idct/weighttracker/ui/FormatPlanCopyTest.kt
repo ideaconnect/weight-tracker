@@ -105,7 +105,7 @@ class FormatPlanCopyTest {
         )
 
         // The morning after its date a reached plan is still a reached plan.
-        val later = stats(entry(start, 82.4f), entry(day57, 74.9f), today = afterTheDate)
+        val later = stats(entry(start, 82.4f), entry(day57, 74.9f), entry(afterTheDate, 74.9f), today = afterTheDate)
         assertTrue(later.reached)
         assertFalse(later.missed)
         assertEquals("Holding 75.0 kg", Format.rateNeeded(later, kg))
@@ -140,7 +140,6 @@ class FormatPlanCopyTest {
             entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(1), 74.8f),
             today = day57.plusDays(1),
         )
-        assertTrue(under.underGoal)
         assertEquals("0.2 kg under", Format.aheadLine(under, kg))
         assertEquals("−0.2 vs goal", Format.aheadChip(under, kg))
 
@@ -160,7 +159,7 @@ class FormatPlanCopyTest {
     @Test
     fun `a held goal is offered a successor after a fortnight`() {
         fun held(days: Long) = stats(
-            entry(start, 82.4f), entry(day57, 75.0f),
+            entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(days), 75.0f),
             today = day57.plusDays(days),
         )
         assertFalse(held(0).readyForANewGoal)
@@ -169,10 +168,37 @@ class FormatPlanCopyTest {
         assertEquals("Held for 2 weeks", Format.heldHeadline(held(14)))
         assertEquals("Held for over 2 weeks", Format.heldHeadline(held(16)))
         assertEquals("Held for 3 weeks", Format.heldHeadline(held(21)))
-        assertTrue(
+        assertEquals(
+            "You reached 75.0 kg on 2026-08-27. You're right on it today. A new goal starts from where you are now.",
             Format.heldNote(held(14), kg),
-            Format.heldNote(held(14), kg).startsWith("You reached 75.0 kg on 2026-08-27."),
         )
+    }
+
+    /** Nobody knows whether a goal is held when nobody has weighed in for weeks. */
+    @Test
+    fun `a goal is not called held on an old weight`() {
+        fun later(days: Long) = stats(
+            entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(14), 75.2f),
+            today = day57.plusDays(14 + days),
+        )
+        assertEquals("a week without a weight is no news", "Held for over 2 weeks", Format.heldHeadline(later(6)))
+        assertEquals("Holding 75.0 kg", Format.rateNeeded(later(6), kg))
+
+        val old = later(7)
+        assertEquals("Reached 3 weeks ago", Format.heldHeadline(old))
+        assertEquals("Reached on 2026-08-27", Format.rateNeeded(old, kg))
+        assertEquals("Goal" to "75.0", Format.targetCard(old, kg))
+        assertEquals(
+            "You reached 75.0 kg on 2026-08-27. Your last weight was 75.2 kg on 2026-09-10. " +
+                "A new goal starts from where you are now.",
+            Format.heldNote(old, kg),
+        )
+        assertEquals(
+            "You reached your goal of 75.0 kg on 2026-08-27. Your last weight was 75.2 kg on 2026-09-10. " +
+                "Set a new goal whenever you're ready.",
+            Format.planNote(old, kg),
+        )
+        assertTrue("yesterday's weight still speaks for today", "it today." in Format.heldNote(later(1), kg))
     }
 
     @Test

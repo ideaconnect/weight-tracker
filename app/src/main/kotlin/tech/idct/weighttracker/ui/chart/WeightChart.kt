@@ -664,7 +664,7 @@ fun WeightChart(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            color = if (diff >= 0) colors.onTrack else colors.behind,
+                            color = if (diff < -PlanMath.BEHIND_THRESHOLD_KG) colors.behind else colors.onTrack,
                         )
                     }
                 }
