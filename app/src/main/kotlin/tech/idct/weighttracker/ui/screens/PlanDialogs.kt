@@ -105,11 +105,11 @@ fun StartWeightDialog(
     DialogPanel(
         icon = WtIcons.Scale,
         title = "What do you weigh today?",
-        text = if (synced != null) {
-            "Health Connect has ${Units.formatWithUnit(synced, unit)} for today. Your plan starts " +
-                "from today's weight, so it will begin there unless you enter a different one."
-        } else {
-            "The plan starts today, from what you weigh today — every number it " +
+        text = synced?.let { "Health Connect has ${Units.formatWithUnit(it, unit)} for today. " }.orEmpty() + when {
+            start is PlanStart.OldGoesOn -> "It is saved as today's weight and starts no new plan."
+            synced != null -> "Your plan starts from today's weight, so it will begin there unless you " +
+                "enter a different one."
+            else -> "The plan starts today, from what you weigh today — every number it " +
                 "reports is measured against that."
         },
         buttons = {

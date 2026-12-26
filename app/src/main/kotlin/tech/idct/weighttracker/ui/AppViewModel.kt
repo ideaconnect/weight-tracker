@@ -549,8 +549,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Reminder.answered(getApplication())
             val weight = Units.formatWithUnit(kg, unit)
             showToast(
-                if (start is PlanStart.New) "Plan started from $weight today"
-                else "Logged $weight · your plan goes on"
+                when {
+                    start is PlanStart.New -> "Plan started from $weight today"
+                    start is PlanStart.OldGoesOn && start.stats.reached -> "Logged $weight"
+                    else -> "Logged $weight · your plan goes on"
+                }
             )
         }
         return true

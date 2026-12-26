@@ -55,7 +55,7 @@ class PlanDraftTest {
     @Test
     fun `a hard plan is said to be one before it starts`() {
         val start = by(today.plusDays(28), fromKg = 77f).startFrom(79f, null, emptyList(), today)
-        assertEquals("one kilo a week", PlanMode.BY_DATE, start.plan().mode)
+        assertEquals("one kilo a week", 1f, PlanMath.asked(start.plan()).planRatePerDay * 7, 0.001f)
         assertTrue(start.text(), "more than most guidance suggests" in start.text())
         assertTrue(start.notes(kg).single().warns)
     }
@@ -129,6 +129,8 @@ class PlanDraftTest {
         assertTrue("$start", start is PlanStart.OldGoesOn)
         assertEquals("At 77.5 kg you are back within 0.6 kg of your plan's line, so that plan goes on.", start.text())
         assertEquals("Save 77.5 kg", start.action(77.5f, kg))
+        val ahead = suggested.toDraft().startFrom(77f, old, history, today)
+        assertEquals("At 77.0 kg you are 0.9 kg ahead of plan, so that plan goes on.", ahead.text())
         val changed = suggested.toDraft().copy(suggested = false).startFrom(77.5f, old, history, today)
         assertTrue("figures chosen in the editor are started", changed is PlanStart.New)
     }

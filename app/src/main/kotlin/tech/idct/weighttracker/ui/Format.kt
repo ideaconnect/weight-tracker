@@ -221,9 +221,10 @@ object Format {
      */
     fun planGoesOn(stats: PlanStats, unit: WeightUnit): String {
         val weight = Units.formatWithUnit(stats.currentKg, unit)
-        return if (stats.reached) "At $weight you have reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)}."
-        else "At $weight you are back within ${Units.formatWithUnit(PlanMath.TOLERANCE_KG, unit)} " +
-            "of your plan's line, so that plan goes on."
+        if (stats.reached) return "At $weight you have reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)}."
+        val where = if (stats.aheadKg > PlanMath.TOLERANCE_KG) planVerdict(stats, unit)
+        else "back within ${Units.formatWithUnit(PlanMath.TOLERANCE_KG, unit)} of your plan's line"
+        return "At $weight you are $where, so that plan goes on."
     }
 
     /**
