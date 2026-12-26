@@ -241,6 +241,9 @@ class HealthConnectTest : HealthTestBase() {
         tap("Set a goal")
         waitFor("Target weight")
         tapInScroll("Start this plan")
+        // Nothing is there yet, and that is no answer: the question stays.
+        tap("Take today's from Health Connect")
+        waitFor("Synced · nothing new")
         waitFor("Take today's from Health Connect")
         weighed(79.6, ZonedDateTime.now().minusMinutes(1))
         tap("Take today's from Health Connect")

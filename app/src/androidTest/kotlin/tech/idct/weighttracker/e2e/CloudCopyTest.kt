@@ -156,7 +156,7 @@ class CloudCopyTest : E2eTestBase() {
         tapTab("Plan")
         tap("Edit")
         waitFor("Target weight")
-        tapByDescription("Lower the target by 0.5")
+        tapByDescription("Lower by 0.5")
         tapInScroll("Save plan")
         waitForUploads(2)
         tapTab("Settings")

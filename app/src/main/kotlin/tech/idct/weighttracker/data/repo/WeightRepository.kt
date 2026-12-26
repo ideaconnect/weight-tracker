@@ -58,18 +58,15 @@ class WeightRepository(private val db: AppDatabase) {
      * their mind about that day.
      */
     suspend fun saveManualEntry(date: LocalDate, kg: Float) = db.withTransaction {
-        val rounded = Units.asShown(kg, settings().unit)
-        db.tombstones().clear(date.toEpochDay())
-        db.entries().upsert(
-            EntryRow(
-                date = date.toEpochDay(),
-                kg = rounded,
-                source = EntrySource.MANUAL,
-                hcRecordId = null,
-                recordedAt = System.currentTimeMillis(),
-            )
+        val entry = WeightEntry(
+            date = date,
+            kg = Units.asShown(kg, settings().unit),
+            source = EntrySource.MANUAL,
+            recordedAt = System.currentTimeMillis(),
         )
-        repinPlanStartIfToday(date, rounded)
+        db.tombstones().clear(date.toEpochDay())
+        db.entries().upsert(entry.toRow())
+        repinPlanStart(listOf(entry))
         forgetEndingsUndone()
     }
 
@@ -88,22 +85,17 @@ class WeightRepository(private val db: AppDatabase) {
     }
 
     /**
-     * §3 pins the plan's start "when the plan is created". The pin settles at the end
-     * of that day: a weight logged on the start date IS the starting weight, so the
-     * plan line follows it. From the next day on the start is frozen, and the schedule
-     * is measured against it. A Health Connect record for that day counts the same
-     * way, as long as it is the record that ends up stored (see the merge rules).
+     * §3 pins the plan to the weight of the day it was created on. Once that day holds another
+     * weight, from a second weigh-in or from a correction weeks later, the plan line starts
+     * there, or everything after it would be measured from a figure that is written nowhere.
      *
      * The start stays put where the plan could not have been started from that weight:
      * see [PlanMath.startedFrom].
      */
-    private suspend fun repinPlanStartIfToday(date: LocalDate, kg: Float) {
-        val today = LocalDate.now()
-        if (date != today) return
-        val plan = db.plans().get() ?: return
-        if (plan.startDate != today.toEpochDay()) return
-        if (plan.startKg == kg) return
-        PlanMath.startedFrom(plan.toDomain(), kg)?.let { db.plans().put(it.toRow()) }
+    private suspend fun repinPlanStart(stored: List<WeightEntry>) {
+        val plan = plan() ?: return
+        val first = stored.find { it.date == plan.startDate && it.kg != plan.startKg } ?: return
+        PlanMath.startedFrom(plan, first.kg)?.let { savePlan(it) }
     }
 
     /**
@@ -142,7 +134,7 @@ class WeightRepository(private val db: AppDatabase) {
             plan = plan(),
         )
         db.entries().upsertAll(toStore.map { it.toRow() })
-        toStore.lastOrNull()?.let { repinPlanStartIfToday(it.date, it.kg) }
+        repinPlanStart(toStore)
         forgetEndingsUndone()
         Merged(
             added = toStore.count { it.date !in stored },
@@ -168,6 +160,25 @@ class WeightRepository(private val db: AppDatabase) {
     suspend fun plan(): Plan? = db.plans().get()?.toDomain()
 
     suspend fun savePlan(plan: Plan) = db.plans().put(plan.toRow())
+
+    /**
+     * Puts [plan] in place of the one there was and saves the weight it starts from as that
+     * day's. In one transaction: in between, that weight would be read against the old plan,
+     * and could meet its goal.
+     */
+    suspend fun startPlan(plan: Plan) = db.withTransaction {
+        savePlan(plan)
+        saveManualEntry(plan.startDate, plan.startKg)
+    }
+
+    /**
+     * Only the plan goes, and with it the marks that its endings were shown: the same goal set
+     * again on the same day has the same key, and its own ending would never come.
+     */
+    suspend fun removePlan() = db.withTransaction {
+        db.plans().deleteAll()
+        updateSettings { it.copy(celebratedPlanKey = null, missedPlanKey = null) }
+    }
 
     // ---- settings ----------------------------------------------------------
 

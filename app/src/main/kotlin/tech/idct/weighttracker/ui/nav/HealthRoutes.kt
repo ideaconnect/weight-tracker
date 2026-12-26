@@ -154,7 +154,7 @@ private fun rememberOpenHealthConnect(viewModel: AppViewModel): () -> Unit {
     val context = LocalContext.current
     return {
         runCatching { context.startActivity(viewModel.health.settingsIntent()) }
-            .onFailure { viewModel.showToast("Health Connect could not be opened") }
+            .onFailure { viewModel.showFailure("Health Connect could not be opened") }
     }
 }
 

@@ -17,12 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.Units
@@ -33,6 +31,7 @@ import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.SecondaryButton
 import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
+import tech.idct.weighttracker.ui.effort
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 
@@ -206,16 +205,7 @@ fun StoppedPlanCard(
             style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
             color = colors.muted,
         )
-        val asked = PlanMath.stats(suggested.plan, emptyList(), suggested.plan.startDate)
-        Format.draftEnergy(asked)?.let { line ->
-            val spoken = Format.spokenDraftEnergy(asked) ?: line
-            Text(
-                line,
-                style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
-                color = colors.muted,
-                modifier = Modifier.semantics { contentDescription = spoken },
-            )
-        }
+        effort(suggested.plan)?.let { PlanNoteText(it) }
         Spacer(Modifier.height(16.dp))
         val start = { onStart(suggested) }
         if (stats.weighedLately) {

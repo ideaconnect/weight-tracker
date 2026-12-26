@@ -36,6 +36,10 @@ _Avoid_: failed, expired
 The plan offered in place of a stopped one: the same goal, from today's weight, at a pace the reader has shown they can keep.
 _Avoid_: recovery plan, new goal
 
+**Next goal**:
+The goal offered after a reached one: 2 kg or 5 lb further the same way.
+_Avoid_: suggested plan (that is for a stopped one)
+
 **Backup**:
 The one copy of a person's weights, deleted days, plan and unit that their account holds. A new one replaces it whole.
 _Avoid_: sync, cloud save
