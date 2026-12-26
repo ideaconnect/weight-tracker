@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,14 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.domain.PlanState
@@ -27,12 +30,15 @@ import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.components.BothEnds
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.WtProgressBar
 import tech.idct.weighttracker.ui.components.WtRow
 import tech.idct.weighttracker.ui.components.WtRowGroup
+import tech.idct.weighttracker.ui.components.lineWidth
+import tech.idct.weighttracker.ui.components.page
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -59,8 +65,7 @@ fun PlanScreen(
 
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState())
             .padding(horizontal = WtDimens.screenPadding)
             .padding(top = 10.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap),
@@ -81,7 +86,7 @@ fun PlanScreen(
                     // §12's 44 dp in both directions: the height was set and the width
                     // left to the word, and "Edit" is 29 dp of it.
                     .widthIn(min = WtDimens.touchTarget)
-                    .clickable(onClick = if (finished) onNewPlan else onEdit)
+                    .clickable(role = Role.Button, onClick = if (finished) onNewPlan else onEdit)
                     .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -118,87 +123,22 @@ fun PlanScreen(
         }
 
         WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 18.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                // Capped at a share of the row rather than left to their own width:
-                // unweighted, the three columns simply overran the row at the
-                // reader's larger text sizes and drew over each other, dates and
-                // all. `fill = false` means each still measures at its own width
-                // when there is room, so nothing moves at the ordinary size.
-                Column(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text("Start", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
-                    Text(
-                        Units.formatWithUnit(stats.startKg, unit),
-                        style = TextStyle(fontSize = 17.sp),
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        stats.startDate.format(Format.isoDate),
-                        style = TextStyle(fontFamily = RobotoMono, fontSize = 11.sp),
-                        color = colors.muted,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp)
-                        .height(1.dp)
-                        .background(colors.outline)
-                )
-                Column(
-                    modifier = Modifier.weight(1f, fill = false),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text("Now", style = TextStyle(fontSize = 11.5.sp), color = colors.onTrack)
-                    Text(
+            PlanPoints(
+                listOf(
+                    PlanPoint("Start", Units.formatWithUnit(stats.startKg, unit), stats.startDate.format(Format.isoDate)),
+                    PlanPoint(
+                        "Now",
                         Units.format(stats.currentKg, unit),
-                        style = TextStyle(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = (-0.4).sp,
-                        ),
-                        color = colors.onSurface,
-                    )
-                    Text(
                         (stats.lastEntryDate ?: state.today).format(Format.isoDate),
-                        style = TextStyle(fontFamily = RobotoMono, fontSize = 11.sp),
-                        color = colors.muted,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp)
-                        .height(1.dp)
-                        .background(colors.outline)
-                )
-                Column(
-                    modifier = Modifier.weight(1f, fill = false),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text("Target", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
-                    Text(
+                        now = true,
+                    ),
+                    PlanPoint(
+                        "Target",
                         Units.formatWithUnit(stats.targetKg, unit),
-                        style = TextStyle(fontSize = 17.sp),
-                        color = colors.onSurface,
-                    )
-                    Text(
                         stats.targetDate?.format(Format.isoDate) ?: "no date",
-                        style = TextStyle(fontFamily = RobotoMono, fontSize = 11.sp),
-                        color = colors.muted,
-                    )
-                }
-            }
+                    ),
+                )
+            )
 
             Spacer(Modifier.height(16.dp))
             WtProgressBar(stats.progress, height = 8.dp)
@@ -235,6 +175,94 @@ fun PlanScreen(
     }
 }
 
+/** Where the plan began, where it stands or where it goes: a weight and its day. */
+private data class PlanPoint(val label: String, val weight: String, val date: String, val now: Boolean = false) {
+    val weightStyle
+        get() = if (now) TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.4).sp)
+        else TextStyle(fontSize = 17.sp)
+}
+
+private val pointLabel = TextStyle(fontSize = 11.5.sp)
+private val pointDate = TextStyle(fontFamily = RobotoMono, fontSize = 11.sp)
+
+/**
+ * The three of them across the card, with a line from one to the next. Each has the width of its
+ * widest figure, because an equal share of the card is less than a date needs on a 360 dp phone.
+ * Where the card has not got that much, they stand under each other.
+ */
+@Composable
+private fun PlanPoints(points: List<PlanPoint>) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val figures = points.sumOf { point ->
+            maxOf(
+                measurer.lineWidth(point.label, pointLabel),
+                measurer.lineWidth(point.weight, point.weightStyle),
+                measurer.lineWidth(point.date, pointDate),
+            )
+        }
+        val lines = with(LocalDensity.current) { MIN_LINE.roundToPx() } * (points.size - 1)
+        if (figures + lines <= constraints.maxWidth) PointsAcross(points) else PointsBelow(points)
+    }
+}
+
+/** The shortest line between two points, with the space at its ends. */
+private val MIN_LINE = 20.dp
+
+@Composable
+private fun PointsAcross(points: List<PlanPoint>) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        points.forEachIndexed { i, point ->
+            if (i > 0) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                        .padding(bottom = 8.dp)
+                        .height(1.dp)
+                        .background(WtTheme.colors.outline)
+                )
+            }
+            Column(
+                horizontalAlignment = when (i) {
+                    0 -> Alignment.Start
+                    points.lastIndex -> Alignment.End
+                    else -> Alignment.CenterHorizontally
+                },
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                PointLabel(point)
+                PointFigures(point)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PointsBelow(points: List<PlanPoint>) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        points.forEach { point ->
+            BothEnds {
+                PointLabel(point)
+                Column(horizontalAlignment = Alignment.End) { PointFigures(point) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PointLabel(point: PlanPoint) = Text(
+    point.label,
+    style = pointLabel,
+    color = if (point.now) WtTheme.colors.onTrack else WtTheme.colors.muted,
+)
+
+@Composable
+private fun PointFigures(point: PlanPoint) {
+    Text(point.weight, style = point.weightStyle, color = WtTheme.colors.onSurface)
+    Text(point.date, style = pointDate, color = WtTheme.colors.muted)
+}
+
 @Composable
 private fun StatLine(
     label: String,
@@ -246,8 +274,12 @@ private fun StatLine(
         horizontalPadding = 15.dp,
         verticalPadding = 13.dp,
     ) {
-        Text(label, style = TextStyle(fontSize = 13.5.sp), color = WtTheme.colors.muted)
-        Spacer(Modifier.weight(1f))
+        Text(
+            label,
+            style = TextStyle(fontSize = 13.5.sp),
+            color = WtTheme.colors.muted,
+            modifier = Modifier.weight(1f),
+        )
         Text(
             value,
             style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
