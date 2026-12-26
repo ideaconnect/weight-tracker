@@ -11,16 +11,20 @@ import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -62,6 +66,10 @@ class BillingManager(
         private const val LIST_AGAIN_MS = 3_000L
 
         private val ACKNOWLEDGE_AFTER_MS = listOf(0L, 2_000L, 10_000L, 60_000L)
+
+        /** Play for the tests, where nothing can be bought from the real one. */
+        @Volatile
+        internal var playForTests: ((PurchasesUpdatedListener) -> BillingClient)? = null
     }
 
     /** The single non-consumable in-app product, from res/values/oauth.xml. */
@@ -89,12 +97,22 @@ class BillingManager(
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private var productDetails: ProductDetails? = null
-    private var connecting = false
+    private val _takenBack = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * The unlock has just been taken back. It waits here until it is read: on a quick
+     * connection Play has answered before the app has looked at its own database once.
+     */
+    val takenBack: Flow<Unit> = _takenBack.receiveAsFlow()
+
+    // Play answers on threads of its own.
+    @Volatile private var productDetails: ProductDetails? = null
+    @Volatile private var connecting = false
     @Volatile private var acknowledging: Job? = null
 
-    private val client: BillingClient = BillingClient.newBuilder(context)
-        .setListener { result, purchases -> onPurchasesUpdated(result, purchases) }
+    private val client: BillingClient = playForTests?.invoke(::onPurchasesUpdated) ?: BillingClient
+        .newBuilder(context)
+        .setListener(::onPurchasesUpdated)
         .enablePendingPurchases(
             PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
         )
@@ -175,8 +193,7 @@ class BillingManager(
             .build()
         client.queryProductDetailsAsync(params) { result, queryResult ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-                // A price Play has already given stays good for as long as it can be bought.
-                if (productDetails == null) unreachable(result)
+                if (productDetails == null) unreachable(result) else reachableAgain()
                 return@queryProductDetailsAsync
             }
             val details = queryResult.productDetailsList.firstOrNull { it.productId == productId }
@@ -199,6 +216,13 @@ class BillingManager(
             if (details != null) queryPurchases(conclusive = true)
         }
     }
+
+    /**
+     * A price Play has already given stays good for as long as the connection is there. The
+     * button buys then, so it must not go on saying "Try again".
+     */
+    private fun reachableAgain() =
+        _state.update { if (it.unreachable) it.copy(unreachable = false, message = null) else it }
 
     /** Re-verify on launch. A failed response leaves the unlock exactly as it was. */
     fun restorePurchases() = queryPurchases(conclusive = false)
@@ -297,8 +321,10 @@ class BillingManager(
     /**
      * Google takes back a purchase that nobody acknowledged within three days, and with it
      * the unlock. So a failure is tried again while the app is open, over a new connection
-     * where the old one is gone. After that it is the next open that finds it.
+     * where the old one is gone. After that it is the next open that finds it. One at a time:
+     * two lists can bring the same purchase at the same moment.
      */
+    @Synchronized
     private fun acknowledge(purchase: Purchase) {
         if (acknowledging?.isActive == true) return
         acknowledging = scope.launch {
@@ -325,7 +351,9 @@ class BillingManager(
 
     private fun note(owned: Boolean) {
         scope.launch {
-            if (repo.noteFromPlay(owned)) WidgetUpdater.updateAll(context)
+            if (!repo.noteFromPlay(owned)) return@launch
+            if (!owned) _takenBack.send(Unit)
+            WidgetUpdater.updateAll(context)
         }
     }
 

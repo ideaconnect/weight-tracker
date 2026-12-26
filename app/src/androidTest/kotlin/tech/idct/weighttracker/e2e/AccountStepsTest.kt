@@ -11,7 +11,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import tech.idct.weighttracker.data.account.SupabaseClient
 import tech.idct.weighttracker.ui.Format
+import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -66,6 +68,23 @@ class AccountStepsTest : E2eTestBase() {
         assertNotInTheLog(EMAIL, "summer2026", "sumer2026", "access-", "refresh-")
     }
 
+    /** The other answer to a taken address, see [StandInServer.hidesAccounts]: a success, and no mail. */
+    @Test
+    fun aTakenAddressIsNotPromisedACode() {
+        server.hidesAccounts = true
+        createConfirmedUser(EMAIL, PASSWORD)
+        openedSignedOut()
+        tap("Create an account")
+        typeInto("EMAIL", EMAIL)
+        typeInto("PASSWORD · AT LEAST 6 CHARACTERS", "some-other-password-2")
+        tap("Create account")
+
+        waitFor("already an account", substring = true)
+        assertNotVisible("Check your email")
+        signIn(EMAIL, PASSWORD)
+        waitFor("Verified")
+    }
+
     /** The code signs in, and only then can the password be set: two calls, and the second can fail. */
     @Test
     fun aPasswordThatWasNotSavedIsAskedForAgain() {
@@ -96,6 +115,68 @@ class AccountStepsTest : E2eTestBase() {
         waitFor("Verified")
         // That is for a new account, and this one is not.
         assertNotVisible("Back up your weights to this account?")
+    }
+
+    /** The code for a new password was read too late, and the next one does it. */
+    @Test
+    fun theCodeForANewPasswordCanBeSentAgain() {
+        createConfirmedUser(EMAIL, PASSWORD)
+        openedSignedOut()
+        tap("Forgot password?")
+        typeInto("EMAIL", EMAIL)
+        tap("Send reset code")
+        waitFor("Choose a new password")
+        typeInto("CODE", waitForCode(EMAIL, "recovery"))
+        typeInto("NEW PASSWORD · AT LEAST 6 CHARACTERS", "new-password-2")
+        server.expireCodes()
+        tap("Set new password")
+        waitFor("That code is wrong or has expired — send a new one")
+
+        tap("Send a new code")
+        waitFor("Code sent")
+        typeInto("CODE", waitForCode(EMAIL, "recovery"))
+        tap("Set new password")
+        waitFor("Password changed · you're signed in")
+        waitFor("Verified")
+    }
+
+    /** The hour of a session is over in the middle of a change, and it cannot be renewed. */
+    @Test
+    fun aSessionThatEndsWhileThePasswordIsChanged() {
+        openedSignedIn()
+        tap("Change password")
+        typeInto("NEW PASSWORD · AT LEAST 6 CHARACTERS", "another-password-2")
+        app.getSharedPreferences("wt_account", Context.MODE_PRIVATE).edit().putLong("expiresAt", 1L).commit()
+        server.refuses["grant_type=refresh_token"] = 0 to ""
+        tap("Change password")
+        waitFor("Couldn't reach the server — check your connection")
+
+        // Ended on another phone: nothing was changed, and the way back in is here.
+        server.refuses.clear()
+        server.refresh = 400 to """{"code":400,"error_code":"refresh_token_not_found","msg":"Gone"}"""
+        tap("Change password")
+        waitFor("You've been signed out — sign in again")
+        waitFor("Create an account")
+        screenshot("signed-out-in-the-middle")
+        server.refresh = null
+        signIn(EMAIL, PASSWORD)
+        waitFor("Verified")
+    }
+
+    /** Built from a checkout without the two values in config.xml. Everything else works. */
+    @Test
+    fun aBuildWithoutAServerSaysSo() {
+        SupabaseClient.urlForTests = ""
+        openedSignedOut()
+        waitFor("Accounts aren't configured in this build")
+        assertNotVisible("Sign in")
+        assertNotVisible("Create an account")
+        screenshot("no-server-in-this-build")
+        device.pressBack()
+        tapTab("Home")
+        tapByDescription("Log weight")
+        logWeightViaKeypad("78.8")
+        pollUntil { runBlocking { repo.entry(LocalDate.now())?.kg } == 78.8f }
     }
 
     @Test

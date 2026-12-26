@@ -991,7 +991,7 @@ Five things asked for after living with the app on a phone.
   choices" in Settings changes the answer. Once Google Play has confirmed the unlock, nobody
   is asked and Google's consent service is not contacted.
 
-### Every function reviewed (issues #72–#178)
+### Every function reviewed (issues #72–#209)
 
 - **A plan to gain read the other way round.** It said "over" to somebody under the goal
   and put a minus in front of a gain. Signs and words now follow the weight, on every
@@ -1354,10 +1354,35 @@ Five things asked for after living with the app on a phone.
   out the time that is kept for a typed weight and what the app remembers about its last
   backup, and said that widgets show nothing without a goal.
 
+- **A second sign-up with the same address leads to signing in.** Where the server says
+  outright that the account exists, the app left the reader on "Create an account" with a
+  sentence. It opens the sign-in form now, as it did where the server hides the fact.
+
+- **A backup, restore or deletion that fails says so in words.** It was "Upload failed
+  (503)"; it is what the rest of the Account screen says, and the number is in the log.
+
+- **The Health Connect page never says that this phone has none.** It could for a moment,
+  on a phone that has it, when Android brought the app back on that page.
+
+- **Widgets never lock without a word.** Where Google Play answered before the app had read
+  its own database, a purchase that Play no longer lists was taken back in silence.
+
+- **"Try again" on the paywall never buys.** With the price known and Play failing for a
+  moment, the button said "Try again" and opened Google's payment sheet.
+
+- **"Backups have stopped" is said only where there was a backup.** A session ended by the
+  server says "You've been signed out — sign in again" otherwise.
+
+- **Buying the unlock is tested from the button to the widget,** against a stand-in for
+  Google Play: turned back, paid, pending, refunded, already owned, on a new phone, and
+  with Play failing at each step. Accounts and backup are tested against Supabase itself,
+  started from this repository (`e2e/local_server.py`).
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then
-  the paywall says that Google Play cannot be reached or offers nothing.
+  the paywall says that Google Play cannot be reached or offers nothing. That the real
+  Play answers as the stand-in does takes a licence tester on a phone.
 - The Supabase project's host name did not resolve on 2026-12-23, so accounts and
   backup do not work until it is restored (`docs/production-checklist.md`).
 - Syncing with Health Connect below Android 14 is covered by a unit test only: the

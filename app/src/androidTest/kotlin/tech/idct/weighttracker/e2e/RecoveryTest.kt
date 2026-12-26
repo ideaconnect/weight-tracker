@@ -4,8 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
@@ -233,37 +231,6 @@ class RecoveryTest : E2eTestBase() {
         waitUntilGone("Keep using the free version")
         waitFor("Widgets unlocked · the ad banner is gone")
         screenshot("paywall-paid")
-    }
-
-    /**
-     * Nor can an emulator be given its money back. What Play would have said is said for it:
-     * the purchase is not in its list, and a week later it still is not.
-     */
-    @Test
-    fun aRefundTakesTheUnlockBack() {
-        resetApp(seed = true, unlock = true)
-        launchApp()
-        waitForHome()
-        val now = System.currentTimeMillis()
-        assertFalse("one answer changes nothing", runBlocking { repo.noteFromPlay(owned = false, now = now) })
-        tapTab("Settings")
-        waitFor("Widgets unlocked")
-
-        val week = 7 * 24 * 60 * 60 * 1000L
-        assertTrue("a second one does", runBlocking { repo.noteFromPlay(owned = false, now = now + week) })
-        waitFor("Google Play lists no purchase · widgets locked")
-        waitUntilGone("Google Play lists no purchase · widgets locked")
-        tap("Widgets & no ads")
-        waitFor("Preview · unlock to place them")
-        tap("Unlock")
-        waitFor("If you paid with another Google account", substring = true)
-        screenshot("paywall-taken-back")
-
-        // Found again, with the account back on the phone.
-        assertTrue("and so does the purchase", runBlocking { repo.noteFromPlay(owned = true, now = now) })
-        waitUntilGone("Keep using the free version")
-        waitFor("Widgets unlocked · the ad banner is gone")
-        screenshot("unlock-found-again")
     }
 
     private companion object {

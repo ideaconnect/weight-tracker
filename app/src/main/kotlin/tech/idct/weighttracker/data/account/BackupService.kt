@@ -2,6 +2,7 @@ package tech.idct.weighttracker.data.account
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -190,9 +191,7 @@ class BackupService(
             prefer = "resolution=merge-duplicates,return=representation",
         )
         if (!r.ok) {
-            return Result.Error(
-                if (r.status == 0) "Offline — will retry" else "Upload failed (${r.status})"
-            )
+            return Result.Error(r.uploadFailed())
         }
         val at = r.row()?.updatedAt()
         // Everything may have been deleted while that was going up. Recorded as this phone's
@@ -221,7 +220,7 @@ class BackupService(
     /** Which copy is up there, without the copy. */
     private suspend fun look(token: String): Remote {
         val r = client.call(LOOK, token = token)
-        if (!r.ok) return Remote.Unreachable(r.checkFailed())
+        if (!r.ok) return Remote.Unreachable(r.uploadFailed())
         val row = r.row() ?: return Remote.Absent
         return Remote.Present(at = row.updatedAt(), uploadId = row["uploadId"]?.jsonPrimitive?.contentOrNull)
     }
@@ -232,7 +231,7 @@ class BackupService(
     private suspend fun conflict(token: String, at: Long?): Result {
         foreign?.takeIf { it.at == at }?.let { return it }
         val r = client.call(WHOLE_COPY, token = token)
-        if (!r.ok) return Result.Error(r.checkFailed())
+        if (!r.ok) return Result.Error(r.uploadFailed())
         val entries = (r.row()?.get("payload") as? JsonObject)?.get("entries") as? JsonArray
         val days = entries.orEmpty().mapNotNull { entry ->
             runCatching { LocalDate.parse(entry.jsonObject.getValue("date").jsonPrimitive.content) }.getOrNull()
@@ -266,10 +265,7 @@ class BackupService(
         val token = auth.accessToken() ?: return noToken("Sign in to restore")
         val r = client.call(WHOLE_COPY, token = token)
         if (!r.ok) {
-            return Result.Error(
-                if (r.status == 0) "Couldn't reach the server — check your connection"
-                else "Restore failed (${r.status})"
-            )
+            return Result.Error(r.failed())
         }
         val row = r.row() ?: return Result.Error("There's no backup for this account yet")
         val (payload, content) = try {
@@ -311,10 +307,7 @@ class BackupService(
         val userId = auth.session.value?.userId ?: return Result.Error("Sign in first")
         val r = client.call("/rest/v1/backups?user_id=eq.$userId", token = token, method = "DELETE")
         if (!r.ok) {
-            return Result.Error(
-                if (r.status == 0) "Couldn't reach the server — check your connection"
-                else "Delete failed (${r.status})"
-            )
+            return Result.Error(r.failed())
         }
         repo.updateSettings { it.copy(backupEnabled = false) }
         storeLastBackup(null)
@@ -367,8 +360,14 @@ class BackupService(
 /** PostgREST answers with a list; there is never more than the caller's own row in it. */
 private fun SupabaseClient.Response.row(): JsonObject? = (body as? JsonArray)?.firstOrNull()?.jsonObject
 
-private fun SupabaseClient.Response.checkFailed(): String =
-    if (status == 0) "Offline — will retry" else "Couldn't check the backup ($status)"
+private fun SupabaseClient.Response.failed(): String {
+    Log.w("BackupService", "the server answered $status/$errorCode: $errorMessage")
+    return trouble ?: "That didn't work — try again later"
+}
+
+/** The upload, and the look before it, are tried again without anybody asking. */
+private fun SupabaseClient.Response.uploadFailed(): String =
+    failed().takeIf { status != 0 } ?: "Offline — will retry"
 
 private fun JsonObject.updatedAt(): Long? = get("updated_at")?.jsonPrimitive?.contentOrNull
     ?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }

@@ -79,6 +79,49 @@ class CloudCopyTest : E2eTestBase() {
         assertEquals(1, server.uploads)
     }
 
+    /** Refused or out of reach: it is said in words, and the phone, the copy and the switch stay as they are. */
+    @Test
+    fun whatTheServerRefusesChangesNothing() {
+        signedIn()
+        launchApp()
+        waitForUploads(1)
+        openAccount()
+        waitFor("Verified")
+        val entries = runBlocking { repo.entries() }
+        fun ask(row: String, answer: String) {
+            tap(row)
+            tap(answer)
+        }
+
+        server.refuses["GET /rest/v1/backups"] = 503 to "{}"
+        ask("Restore from the backup", "Restore everything")
+        waitFor(TROUBLE)
+        screenshot("restore-refused")
+        server.refuses["GET /rest/v1/backups"] = 0 to ""
+        ask("Restore from the backup", "Restore everything")
+        waitFor(UNREACHABLE)
+        assertEquals(entries, runBlocking { repo.entries() })
+        server.refuses.clear()
+
+        server.refuses["DELETE /rest/v1/backups"] = 503 to "{}"
+        ask("Clear backed-up data", "Delete the backup")
+        waitFor(TROUBLE)
+        server.refuses["DELETE /rest/v1/backups"] = 0 to ""
+        ask("Clear backed-up data", "Delete the backup")
+        waitFor(UNREACHABLE)
+        assertTrue("the copy is still there", serverBackup(EMAIL) != null)
+        assertTrue("and so is the switch", runBlocking { repo.settings().backupEnabled })
+        server.refuses.clear()
+
+        // Switched off and on again, which sends it now, by hand.
+        setTheBackupSwitch()
+        server.refuses["/rest/v1/backups"] = 401 to """{"code":"PGRST301","message":"JWT cryptographic operation failed"}"""
+        setTheBackupSwitch()
+        waitFor("That didn't work — try again later")
+        assertNotVisible("401")
+        server.refuses.clear()
+    }
+
     /** The copy is still the one this phone made, so there is nothing to ask. */
     @Test
     fun thisPhoneKnowsItsOwnCopyAfterSigningInAgain() {
@@ -331,6 +374,8 @@ class CloudCopyTest : E2eTestBase() {
     }
 
     private companion object {
+        const val TROUBLE = "The server is having trouble — try again in a moment"
+        const val UNREACHABLE = "Couldn't reach the server — check your connection"
         const val EMAIL = "stand-in@example.com"
         const val PASSWORD = "stand-in-pass-1"
     }

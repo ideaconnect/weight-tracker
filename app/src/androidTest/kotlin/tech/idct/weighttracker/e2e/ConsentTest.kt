@@ -357,4 +357,41 @@ class ConsentTest : E2eTestBase() {
             information.reset()
         }
     }
+
+    /**
+     * An app with no message published in AdMob, which is what this one is until somebody
+     * writes it: Google's server calls that an error, and it means that ads may run and that
+     * there is nothing to ask. Google is asked for an app that does not exist.
+     */
+    @Test
+    fun withoutAMessageAdsRunAndNobodyIsAsked() {
+        val nobodys = ConsentRequestParameters.Builder()
+            .setAdMobAppId("ca-app-pub-0000000000000000~0000000000")
+            .setConsentDebugSettings(
+                ConsentDebugSettings.Builder(app)
+                    .setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA)
+                    .build()
+            )
+            .build()
+        val information = UserMessagingPlatform.getConsentInformation(app)
+        information.reset()
+        val google = AdConsent.Ump(app, nobodys)
+        AdConsent.platformForTests = google
+        try {
+            resetApp(seed = true)
+            launchApp()
+            waitForHome()
+            until { bannerNow() }
+            assertEquals(AdConsent.State(adsAllowed = true), google.read())
+            tapTab("Settings")
+            assertNotVisible("Ad privacy choices")
+
+            // Nor is there a form for whoever would ask for one all the same.
+            val forms = ArrayBlockingQueue<Boolean>(1)
+            onMain { google.load { forms.offer(it != null) } }
+            assertEquals(false, forms.poll(20, TimeUnit.SECONDS))
+        } finally {
+            information.reset()
+        }
+    }
 }

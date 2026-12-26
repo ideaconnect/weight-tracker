@@ -21,7 +21,8 @@ class SupabaseClient(context: Context) {
 
     val baseUrl: String =
         urlForTests ?: context.getString(R.string.supabase_url).trim().trimEnd('/')
-    private val apiKey: String = context.getString(R.string.supabase_publishable_key).trim()
+    private val apiKey: String =
+        keyForTests ?: context.getString(R.string.supabase_publishable_key).trim()
 
     val isConfigured: Boolean get() = baseUrl.isNotEmpty() && apiKey.isNotEmpty()
 
@@ -40,6 +41,18 @@ class SupabaseClient(context: Context) {
             get() = (body as? kotlinx.serialization.json.JsonObject)?.let { o ->
                 (o["msg"] ?: o["message"] ?: o["error_description"] ?: o["error"])
                     ?.jsonPrimitive?.contentOrNullSafe()
+            }
+
+        /**
+         * §12's words for a server that cannot answer just now, without the number it came
+         * with. Null where the server did answer, and the answer was no.
+         */
+        val trouble: String?
+            get() = when {
+                status == 0 -> "Couldn't reach the server — check your connection"
+                status == 429 -> "Too many tries just now — wait a minute and try again"
+                status >= 500 -> "The server is having trouble — try again in a moment"
+                else -> null
             }
     }
 
@@ -77,6 +90,7 @@ class SupabaseClient(context: Context) {
     companion object {
         /** A server on the phone itself, for the failures the real one cannot be asked for. */
         internal var urlForTests: String? = null
+        internal var keyForTests: String? = null
 
         // encodeDefaults matters: without it a field that happens to equal its
         // default is simply left out, which silently dropped the backup payload's

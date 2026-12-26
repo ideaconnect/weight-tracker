@@ -539,6 +539,25 @@ class ReminderTest : ReminderTestBase() {
         post()
     }
 
+    /**
+     * §9: low importance and no sound. Asked of the channel before Android has it: one that
+     * is registered, or was before, keeps the settings of the first install on this phone.
+     */
+    @Test
+    fun theChannelIsQuiet() {
+        val channel = Reminder.channel()
+        assertEquals("Daily reminder", channel.name)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        assertNull(channel.sound)
+        assertFalse(channel.shouldVibrate())
+
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(Reminder.CHANNEL_ID)
+        assertNull(manager.getNotificationChannel(Reminder.CHANNEL_ID))
+        Reminder.ensureChannel(app)
+        assertEquals(channel.name, manager.getNotificationChannel(Reminder.CHANNEL_ID).name)
+    }
+
     /** The switch on Android's own page about the channel, and back. */
     private fun flipTheChannel() {
         app.startActivity(

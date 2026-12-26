@@ -4,14 +4,14 @@
     python3 e2e/run.py --skip-build   # reuse the APKs already installed
     python3 e2e/run.py backup restore # just these scenarios
     python3 e2e/run.py --out=/tmp/e2e # report somewhere else
-    python3 e2e/run.py --real-server  # the account's scenarios against the real project
+    python3 e2e/run.py --real-server  # the account's scenarios against the hosted project
 
 With more than one emulator up the scenarios are shared out between them.
 
 Every scenario is one instrumented test driving the real UI. The account's server is a
 stand-in on the phone (`StandInServer`), so a run needs no secrets, and only
-`ads-google-form` needs a connection. `verify_backend.py` holds the real server to the same
-answers. Screenshots land in e2e/report/screenshots/<scenario>/ and e2e/report/report.html
+`ads-google-form` and `ads-no-message` need a connection. `local_server.py` runs the
+account's scenarios, and `verify_backend.py`, against Supabase itself. Screenshots land in e2e/report/screenshots/<scenario>/ and e2e/report/report.html
 tells the whole story. A subset writes the same two under e2e/report/.subset/ instead, which
 is not committed.
 """
@@ -55,10 +55,18 @@ SCENARIOS = [
      "“Send a new code” really sends a second one, and that one verifies."),
     ("duplicate-signup", "AccountErrorsTest#signUpWithAnAddressThatAlreadyExists",
      "Signing up with an address that already has an account says so, instead of promising a code that never comes."),
+    ("duplicate-signup-hidden", "AccountStepsTest#aTakenAddressIsNotPromisedACode",
+     "The same with a server that hides the account behind a success. Runs against a stand-in server on the phone."),
     ("signup-twice", "AccountStepsTest#theLastPasswordTypedIsTheOneThatCounts",
      "Sign up, go back, correct the password and sign up again: the corrected one is what signs in afterwards."),
     ("password-not-saved", "AccountStepsTest#aPasswordThatWasNotSavedIsAskedForAgain",
      "The reset code is right and the connection drops before the password is stored: the app says so and asks for it again."),
+    ("reset-code-again", "AccountStepsTest#theCodeForANewPasswordCanBeSentAgain",
+     "The code for a new password has expired: that is said, and the next one sets the password. Runs against a stand-in server on the phone."),
+    ("session-ends-midway", "AccountStepsTest#aSessionThatEndsWhileThePasswordIsChanged",
+     "The session cannot be renewed while the password is being changed: offline the form stays, and ended by the server it leads back to signing in."),
+    ("no-server", "AccountStepsTest#aBuildWithoutAServerSaysSo",
+     "A build without the server's address says that accounts are not configured, and everything else works."),
     ("code-not-sent", "AccountStepsTest#noCodeIsPromisedThatWasNotSent",
      "Signing in to an address that was never verified while the mail limit is reached: no code is promised, and the reason is there."),
     ("account-form-kept", "AccountStepsTest#theFormIsStillThereAfterTheMailWasRead",
@@ -85,6 +93,8 @@ SCENARIOS = [
      "A second phone turning backup on is asked which copy to keep, instead of silently overwriting the first phone's history."),
     ("backup-stays-deleted", "CloudCopyTest#aDeletedCopyStaysDeleted",
      "Clearing the backed-up data switches the backup off and says so; neither a return to the app nor a new weight puts it back."),
+    ("backup-refused", "CloudCopyTest#whatTheServerRefusesChangesNothing",
+     "A restore, a deletion and an upload that the server refuses, or that never reach it: in words and without a number, and nothing has changed. Runs against a stand-in server on the phone."),
     ("backup-own-copy", "CloudCopyTest#thisPhoneKnowsItsOwnCopyAfterSigningInAgain",
      "Sign out, log a weight, sign in: the copy is this phone's own and is replaced without a question. The same after the server ended the session."),
     ("backup-unchanged", "CloudCopyTest#anUnchangedHistoryIsNotSentAgain",
@@ -120,8 +130,24 @@ SCENARIOS = [
      "With Play not answering, the paywall's button asks again; once paid for, the paywall closes."),
     ("purchase-answers", "BillingTest#everyAnswerToAPurchase",
      "Cancelled, refused, pending, owned already and paid: each of Play's answers to a purchase has its words, and only the last unlocks."),
-    ("refund", "RecoveryTest#aRefundTakesTheUnlockBack",
-     "A purchase missing from Google Play for a week locks the widgets, says why, and comes back when Play lists it again."),
+    ("purchase", "PurchaseTest#aPurchaseUnlocksTheWidgetsAndTakesTheBannerAway",
+     "From a locked widget to a paid one: the price from Play, turning back once, paying, the widget on the launcher "
+     "and the banner. It is acknowledged once, and still there after a new start. Runs against a stand-in for Google Play, as the next seven do."),
+    ("purchase-pending", "PurchaseTest#aPendingPaymentUnlocksOnceItHasGoneThrough",
+     "Cash at a shop: the paywall says that the payment is pending, also after a new start, and unlocks once it has gone through."),
+    ("purchase-pending-closed", "PurchaseTest#aPendingPaymentThatGoesThroughWhileTheAppIsClosed",
+     "The payment goes through while the app is closed: the next start finds it, and acknowledges it."),
+    ("purchase-acknowledged", "PurchaseTest#aPurchaseIsAcknowledgedInTheEnd",
+     "Google refunds what nobody acknowledges. A refusal is tried again, over a new connection where the old one is gone, and at the next start."),
+    ("purchase-failures", "PurchaseTest#whatThePaywallSaysWhilePlayDoesNotSell",
+     "No Play, Play not set up, not selling, dropped, and a purchase that fails: each has its words, and the button gets past all of them."),
+    ("purchase-owned", "PurchaseTest#whoeverOwnsItAlreadyIsNotLeftWithoutAWord",
+     "Play says that the unlock is owned already and does not list it yet. Nothing is charged, that is said, and the next list unlocks."),
+    ("purchase-new-phone", "PurchaseTest#aNewPhoneFindsThePurchaseBeforeItShowsAnAd",
+     "On a new phone nobody sees an ad, or is mentioned to Google's ads, before Play has said whether they paid."),
+    ("refund", "PurchaseTest#aRefundTakesTheUnlockBack",
+     "A purchase missing from Google Play for a week locks the widgets and says why. A Play that cannot be reached takes nothing away, "
+     "and the unlock comes back when Play lists it again."),
     ("ads-consent", "ConsentTest#theQuestionComesBeforeTheFirstAdAndNeverOverASheet",
      "Where the law wants an answer first there is no banner until it is given. The question waits for a Home "
      "with nothing open on it, survives a change of theme, and can be answered differently from Settings."),
@@ -137,6 +163,8 @@ SCENARIOS = [
      "The banner rests when the app goes to the background and ends with its place on Home. A phone 320 dp wide has the whole of it, and a window narrower than that has none."),
     ("ads-google-form", "ConsentTest#googlesOwnForm",
      "Google's own consent form, from its server. Its page is killed and the question comes back; refused, the banner follows; the app is started again, and from Settings the answer is changed. Needs a connection."),
+    ("ads-no-message", "ConsentTest#withoutAMessageAdsRunAndNobodyIsAsked",
+     "Google's own consent service, asked for an app with no message in AdMob: it answers with an error, ads run and nobody is asked. Needs a connection."),
     ("celebration-once", "BackupTest#celebrationDoesNotReplayAfterRestore",
      "Restoring a finished plan onto a new phone does not replay the trophy."),
     ("delete-all-data", "TrackingTest#deleteAllData",
@@ -440,6 +468,8 @@ SCENARIOS = [
      "Health Connect's answer cannot be stored, and the reminder comes after a few seconds all the same."),
     ("reminder-muted", "ReminderTest#aMutedChannelIsSaidToBeBlocked",
      "The channel is muted on Android's own page: Settings and the reminder screen say that nothing will arrive, until it is allowed again."),
+    ("reminder-channel", "ReminderTest#theChannelIsQuiet",
+     "The channel as a new install gets it: low importance, no sound, no vibration."),
     ("reminder-deep-link", "ReminderTest#theTapOpensTheLogSheetOnce",
      "A tap on the card opens the log sheet, once, with the app closed and with it in the background; "
      "a tap on the confirmation opens Home. \"Open app\" does what the card does."),
@@ -516,6 +546,10 @@ NEEDS_NO_HEALTH_CONNECT = {"no-health-connect"}
 NEEDS_ANDROID_14 = {"reminder-permission"}
 
 
+# The ones that ask nothing of the account's server that a real one cannot be asked for.
+ON_REAL_SERVER = {"AccountTest", "AccountErrorsTest", "BackupTest"}
+
+
 def fits(device, scenario):
     name = scenario[0]
     if name in NEEDS_ANDROID_14:
@@ -531,7 +565,21 @@ def account_server():
         return {}
     import supa
 
-    return {"supabaseUrl": supa.URL, "adminSecret": supa.ADMIN_SECRET}
+    return {"supabaseUrl": supa.URL, "supabaseKey": supa.KEY, "adminSecret": supa.ADMIN_SECRET}
+
+
+@contextlib.contextmanager
+def reachable(device, url):
+    """A server on this machine, under the same address on the device."""
+    local = re.fullmatch(r"http://127\.0\.0\.1:(\d+)", url or "")
+    port = local and f"tcp:{local.group(1)}"
+    if port:
+        device.adb("reverse", port, port)
+    try:
+        yield
+    finally:
+        if port:
+            device.adb("reverse", "--remove", port)
 
 
 def run_scenario(device, scenario, report):
@@ -661,6 +709,7 @@ def run_on(targets, chosen, report, full):
     with contextlib.ExitStack() as settings:
         for device in targets:
             settings.enter_context(device.test_settings())
+            settings.enter_context(reachable(device, account_server().get("supabaseUrl")))
             if full:
                 # A full run starts from a clean home screen, or every past run's
                 # pinned widgets pile up in the launcher screenshots.
@@ -676,17 +725,19 @@ def main():
     unknown = [a for a in args if a not in {s[0] for s in SCENARIOS}]
     if unknown:
         sys.exit(f"no such scenario: {', '.join(unknown)}")
-    chosen = [s for s in SCENARIOS if not args or s[0] in args]
+    real = "--real-server" in sys.argv
+    chosen = [s for s in SCENARIOS if (s[0] in args if args else not real or s[1].split("#")[0] in ON_REAL_SERVER)]
 
     targets = devices()
     if "--skip-build" not in sys.argv:
         build_and_install(targets)
     out = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--out=")]
-    report = pathlib.Path(out[0]).resolve() if out else SUBSET if args else REPORT
+    full = len(chosen) == len(SCENARIOS)
+    report = pathlib.Path(out[0]).resolve() if out else REPORT if full else SUBSET
     if (report / "screenshots").exists():
         shutil.rmtree(report / "screenshots")
 
-    results = run_on(targets, chosen, report, full=not args)
+    results = run_on(targets, chosen, report, full=full)
     render(results, ", ".join(
         d.shell("getprop", "ro.build.fingerprint").strip() for d in targets), report)
 

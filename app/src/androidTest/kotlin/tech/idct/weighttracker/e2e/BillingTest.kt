@@ -15,9 +15,8 @@ import tech.idct.weighttracker.R
 import tech.idct.weighttracker.data.billing.BillingManager
 
 /**
- * What the app makes of Play's answers to a purchase. No emulator can buy anything, so the
- * answers are said for it. That a purchase is acknowledged is only seen by Play itself: it
- * takes a licence tester on a real phone.
+ * What the app makes of each of Play's answers to a purchase, said to it one by one and with
+ * the real library behind it. [PurchaseTest] walks a whole purchase, with a stand-in for Play.
  */
 class BillingTest : E2eTestBase() {
 

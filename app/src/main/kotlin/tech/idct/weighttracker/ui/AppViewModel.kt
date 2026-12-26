@@ -303,7 +303,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         forgetAccountTalk()
                         WidgetUpdater.updateAll(getApplication())
                         if (hadSession && !sessionEndExpected) {
-                            showFailure("Signed out — backups have stopped")
+                            showFailure(
+                                if (settings.backupEnabled) "Signed out — backups have stopped"
+                                else "You've been signed out — sign in again"
+                            )
                         }
                     }
                 } else if (settings.signedInEmail != email) {
@@ -340,17 +343,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun watchUnlock() {
         viewModelScope.launch {
-            var unlocked = repo.isUnlocked()
             repo.observeUnlock().collect { unlock ->
                 if (unlock.unlocked && overlay is Overlay.Paywall) {
                     dismissOverlay()
                     showToast("Widgets unlocked · the ad banner is gone")
                 }
-                if (unlocked && unlock.takenBack) {
-                    showFailure("Google Play lists no purchase · widgets locked")
-                }
-                unlocked = unlock.unlocked
             }
+        }
+        viewModelScope.launch {
+            billing.takenBack.collect { showFailure("Google Play lists no purchase · widgets locked") }
         }
     }
 

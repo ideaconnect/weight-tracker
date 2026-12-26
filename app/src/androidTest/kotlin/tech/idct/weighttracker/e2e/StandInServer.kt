@@ -46,6 +46,13 @@ class StandInServer : Closeable {
     @Volatile var refreshes = 0
     @Volatile var uploads = 0
 
+    /**
+     * Whether a sign-up with a taken address is answered like any other. That is what a
+     * project does which confirms phone numbers as well as addresses; with
+     * `supabase/config.toml` the server says that the account exists.
+     */
+    @Volatile var hidesAccounts = false
+
     /** Writes the backup and closes the connection without a word. */
     @Volatile var losesAnswers = false
     @Volatile var lost = 0
@@ -153,8 +160,11 @@ class StandInServer : Closeable {
         val path = URLDecoder.decode(request, "UTF-8")
         refuses.entries.firstOrNull { it.key in request }?.let { (_, answer) -> return answer.takeIf { it.first > 0 } }
         return when {
+            "/auth/v1/signup" in request && named?.confirmed == true && !hidesAccounts ->
+                refused(422, "user_already_exists")
+
             "/auth/v1/signup" in request -> {
-                // It never says that an address is taken: that answer has no identities in it.
+                // An address that is taken gets an answer with no identities in it.
                 val identities = JSONArray()
                 if (named?.confirmed != true) {
                     val user = named ?: User(

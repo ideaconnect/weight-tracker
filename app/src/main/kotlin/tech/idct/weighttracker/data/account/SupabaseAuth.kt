@@ -67,6 +67,28 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
         internal fun stillGood(expiresAt: Long, storedAt: Long, now: Long): Boolean =
             expiresAt - 60 > now && now >= storedAt - 60
 
+        private val ALREADY_REGISTERED = setOf("user_already_exists", "email_exists")
+
+        /** §12: warm but factual, and never a raw server code. Null for one without words of its own. */
+        internal fun words(errorCode: String?): String? = when (errorCode) {
+            "invalid_credentials" -> "Wrong email or password"
+            "email_exists", "user_already_exists" -> "There's already an account with this address"
+            "otp_expired" -> "That code is wrong or has expired — send a new one"
+            "otp_disabled" -> "Codes are switched off on the server"
+            "weak_password" -> "The password needs at least 6 characters"
+            "same_password" -> "That's already the password"
+            "email_address_invalid" -> "That doesn't look like an email address"
+            "over_email_send_rate_limit" -> "Too many emails just now — wait a minute and try again"
+            "over_request_rate_limit" -> "Too many tries just now — wait a minute"
+            "email_not_confirmed" -> NOT_VERIFIED
+            "user_not_found" -> "No account with that address"
+            "user_already_confirmed" -> "That address is already verified — just sign in"
+            "reauthentication_needed" -> "Sign in again before changing this"
+            "session_not_found", "refresh_token_not_found" ->
+                "You've been signed out — sign in again"
+            else -> null
+        }
+
         /** What signing in to an address says while its code was never entered. */
         const val NOT_VERIFIED = "This address isn't verified yet — check your email for the code"
     }
@@ -77,9 +99,8 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
         data class Error(val message: String) : Outcome
 
         /**
-         * The address already has a confirmed account. GoTrue will not say so
-         * outright — it answers with a success carrying an obfuscated user — so
-         * this is inferred rather than reported.
+         * The address already has a confirmed account. How the server says so depends on
+         * its settings: see [signUp].
          */
         data object AlreadyRegistered : Outcome
     }
@@ -98,12 +119,13 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
             put("email", email)
             put("password", password)
         })
+        // For an address that already has a confirmed account the server has two answers,
+        // and which one it gives is a setting of the project. With confirmation on for
+        // email and for phone numbers it hides the fact: a 200 with a fake user, empty
+        // identities and no email, which taken at face value sent people to a code screen
+        // no code would ever reach. Otherwise, as with supabase/config.toml, it says so.
+        if (r.errorCode in ALREADY_REGISTERED) return Outcome.AlreadyRegistered
         if (!r.ok) return r.toError()
-        // Signing up an address that already has a confirmed account answers 200
-        // with a fake user — empty identities, no session — and sends no email, so
-        // that an attacker cannot use sign-up to discover who has an account.
-        // Taking that at face value sent the real user to a code screen no code
-        // would ever reach.
         val identities = (r.body as? JsonObject)?.get("identities") as? JsonArray
         if (identities != null && identities.isEmpty()) return Outcome.AlreadyRegistered
         return Outcome.Ok
@@ -271,36 +293,12 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
 
     // ---- error copy --------------------------------------------------------
 
-    /** §12: warm but factual, and never a raw server code. */
-    private fun SupabaseClient.Response.toError(): Outcome.Error = Outcome.Error(
-        when (errorCode) {
-            "invalid_credentials" -> "Wrong email or password"
-            "email_exists", "user_already_exists" -> "There's already an account with this address"
-            "otp_expired" -> "That code is wrong or has expired — send a new one"
-            "otp_disabled" -> "Codes are switched off on the server"
-            "weak_password" -> "The password needs at least 6 characters"
-            "same_password" -> "That's already the password"
-            "email_address_invalid" -> "That doesn't look like an email address"
-            "over_email_send_rate_limit" -> "Too many emails just now — wait a minute and try again"
-            "over_request_rate_limit" -> "Too many tries just now — wait a minute"
-            "email_not_confirmed" -> NOT_VERIFIED
-            "user_not_found" -> "No account with that address"
-            "user_already_confirmed" -> "That address is already verified — just sign in"
-            "reauthentication_needed" -> "Sign in again before changing this"
-            "session_not_found", "refresh_token_not_found" ->
-                "You've been signed out — sign in again"
-            else -> {
-                // The raw server text is for the log, not for the user: it arrives in
-                // a voice that is not the app's ("For security purposes, you can only
-                // request this after 26 seconds") and sometimes names internals.
-                Log.w("SupabaseAuth", "unmapped auth error $status/$errorCode: $errorMessage")
-                when {
-                    status == 0 -> "Couldn't reach the server — check your connection"
-                    status == 429 -> "Too many tries just now — wait a minute and try again"
-                    status >= 500 -> "The server is having trouble — try again in a moment"
-                    else -> "That didn't work — check the details and try again"
-                }
-            }
-        }
-    )
+    private fun SupabaseClient.Response.toError(): Outcome.Error =
+        Outcome.Error(words(errorCode) ?: run {
+            // The raw server text is for the log, not for the user: it arrives in
+            // a voice that is not the app's ("For security purposes, you can only
+            // request this after 26 seconds") and sometimes names internals.
+            Log.w("SupabaseAuth", "unmapped auth error $status/$errorCode: $errorMessage")
+            trouble ?: "That didn't work — check the details and try again"
+        })
 }
