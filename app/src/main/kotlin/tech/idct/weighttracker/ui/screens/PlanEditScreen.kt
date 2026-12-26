@@ -1,25 +1,29 @@
 package tech.idct.weighttracker.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,12 +33,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanPace
@@ -45,6 +55,9 @@ import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.DEFAULT_START_KG
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.PlanDraft
+import tech.idct.weighttracker.ui.components.BigFigure
+import tech.idct.weighttracker.ui.components.BothEnds
+import tech.idct.weighttracker.ui.components.EqualParts
 import tech.idct.weighttracker.ui.components.IconTapTarget
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.SegmentedControl
@@ -52,12 +65,14 @@ import tech.idct.weighttracker.ui.components.StepperButton
 import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtChip
 import tech.idct.weighttracker.ui.components.WtIcons
+import tech.idct.weighttracker.ui.components.choice
+import tech.idct.weighttracker.ui.components.page
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
@@ -68,7 +83,6 @@ import kotlin.math.max
  * either date options (each showing the pace it implies) or pace options (showing
  * the date it implies).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanEditScreen(
     state: AppUiState,
@@ -152,8 +166,7 @@ fun PlanEditScreen(
 
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState())
             .padding(horizontal = WtDimens.screenPadding)
             .padding(top = 10.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap + 2.dp),
@@ -182,7 +195,7 @@ fun PlanEditScreen(
             WtCard(contentPadding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StepperButton(
@@ -190,18 +203,13 @@ fun PlanEditScreen(
                         { targetKg = Units.stepped(targetKg, -0.5f, unit) },
                         description = "Lower the target by 0.5",
                     )
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            Units.format(targetKg, unit),
-                            style = TextStyle(
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Light,
-                                letterSpacing = (-1).sp,
-                            ),
-                            color = colors.onSurface,
-                        )
-                        Text(unit.label, style = TextStyle(fontSize = 14.sp), color = colors.muted)
-                    }
+                    BigFigure(
+                        Units.format(targetKg, unit),
+                        unit.label,
+                        style = bigFigure,
+                        unitSize = 14.sp,
+                        modifier = Modifier.weight(1f),
+                    )
                     StepperButton(
                         "+",
                         { targetKg = Units.stepped(targetKg, 0.5f, unit) },
@@ -275,7 +283,7 @@ fun PlanEditScreen(
                         color = colors.muted,
                         modifier = Modifier.padding(start = 4.dp),
                     )
-                    WtCard(contentPadding = 8.dp) {
+                    WtCard(modifier = Modifier.selectableGroup(), contentPadding = 8.dp) {
                         dateOptions.forEach { option ->
                             // From the PINNED origin, because that is what the dashed plan
                             // line is drawn from. Measuring from today instead quotes a
@@ -292,7 +300,7 @@ fun PlanEditScreen(
                         DateOptionRow(
                             date = "Pick a date",
                             note = "",
-                            selected = false,
+                            selected = null,
                             onClick = { showDatePicker = true },
                         )
                     }
@@ -335,38 +343,24 @@ fun PlanEditScreen(
                         modifier = Modifier.padding(start = 4.dp),
                     )
                     WtCard(contentPadding = 16.dp) {
-                        Row(
+                        BigFigure(
+                            Units.format(ratePerWeek, unit, 2),
+                            "${unit.label} / week",
+                            style = bigFigure,
+                            unitSize = 14.sp,
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.Bottom,
-                        ) {
-                            Text(
-                                Units.format(ratePerWeek, unit, 2),
-                                style = TextStyle(
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.Light,
-                                    letterSpacing = (-1).sp,
-                                ),
-                                color = colors.onSurface,
-                            )
-                            Spacer(Modifier.height(0.dp))
-                            Text(
-                                "  ${unit.label} / week",
-                                style = TextStyle(fontSize = 14.sp),
-                                color = colors.muted,
-                            )
-                        }
+                            gap = 8.dp,
+                            spoken = "${Units.format(ratePerWeek, unit, 2)} ${unit.label} a week",
+                        )
                         Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EqualParts(gap = 8.dp, lineGap = 0.dp, modifier = Modifier.selectableGroup()) {
                             paceOptions(unit).forEach { candidate ->
-                                Box(modifier = Modifier.weight(1f)) {
-                                    WtChip(
-                                        label = Units.format(candidate, unit, 2),
-                                        selected = abs(ratePerWeek - candidate) < 0.01f,
-                                        onClick = { ratePerWeek = candidate },
-                                        fillWidth = true,
-                                    )
-                                }
+                                WtChip(
+                                    label = Units.format(candidate, unit, 2),
+                                    selected = abs(ratePerWeek - candidate) < 0.01f,
+                                    onClick = { ratePerWeek = candidate },
+                                    fillWidth = true,
+                                )
                             }
                         }
                     }
@@ -437,54 +431,106 @@ fun PlanEditScreen(
     }
 
     if (showDatePicker) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = targetDate.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli(),
+        Calendar(
+            shown = targetDate,
+            onPick = { picked ->
+                if (picked.isAfter(today)) targetDate = picked
+                showDatePicker = false
+            },
+            onDismiss = { showDatePicker = false },
         )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { millis ->
-                        val picked = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
-                        if (picked.isAfter(today)) targetDate = picked
-                    }
-                    showDatePicker = false
-                }) { Text("Choose") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            },
+    }
+}
+
+private val bigFigure = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Light, letterSpacing = (-1).sp)
+
+/** What Material's calendar takes at least, whatever the window has. */
+private val calendarWidth = 360.dp
+
+/** Material's calendar in a dialog of our own: see [CalendarPanel]. */
+@Composable
+private fun Calendar(shown: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        CalendarPanel(shown, onPick, onDismiss)
+    }
+}
+
+/**
+ * Material's own dialog is 360 dp wide on every window, so a narrower phone lost a part of the
+ * week at each side. Here all of it is drawn smaller instead, and what is too tall scrolls.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CalendarPanel(shown: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val colors = WtTheme.colors
+    val calendar = rememberDatePickerState(
+        initialSelectedDateMillis = shown.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+    )
+    BoxWithConstraints(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+        val density = LocalDensity.current
+        val fit = (maxWidth / calendarWidth).coerceAtMost(1f)
+        Column(
+            Modifier
+                .width(calendarWidth * fit)
+                .clip(RoundedCornerShape(28.dp))
+                .background(colors.surface)
+                .semantics { paneTitle = "Pick a date" },
         ) {
-            DatePicker(state = pickerState)
+            Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                CompositionLocalProvider(
+                    // Its places are of a fixed size, so past 1.5x the name of the month was cut.
+                    LocalDensity provides Density(density.density * fit, density.fontScale.coerceAtMost(1.5f)),
+                ) {
+                    DatePicker(
+                        state = calendar,
+                        colors = DatePickerDefaults.colors(containerColor = colors.surface),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = {
+                    val day = calendar.selectedDateMillis?.let {
+                        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                    }
+                    if (day == null) onDismiss() else onPick(day)
+                }) { Text("Choose") }
+            }
         }
     }
 }
 
+/** [selected] is null on the row that opens the calendar: see [choice]. */
 @Composable
-private fun DateOptionRow(date: String, note: String, selected: Boolean, onClick: () -> Unit) {
+private fun DateOptionRow(date: String, note: String, selected: Boolean?, onClick: () -> Unit) {
     val colors = WtTheme.colors
-    Row(
+    val chosen = selected == true
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(WtDimens.touchTarget)
+            .heightIn(min = WtDimens.touchTarget)
             .clip(RoundedCornerShape(11.dp))
-            .background(if (selected) colors.surfaceAlt else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .background(if (chosen) colors.surfaceAlt else Color.Transparent)
+            .choice(selected, onClick)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            date,
-            style = TextStyle(fontFamily = RobotoMono, fontSize = 14.sp),
-            color = if (selected) colors.onSurface else colors.muted,
-        )
-        if (note.isNotEmpty()) {
+        BothEnds {
             Text(
-                note,
-                style = TextStyle(fontSize = 12.5.sp),
-                color = if (selected) colors.onSurface.copy(alpha = 0.7f) else colors.muted,
+                date,
+                style = TextStyle(fontFamily = RobotoMono, fontSize = 14.sp),
+                color = if (chosen) colors.onSurface else colors.muted,
             )
+            if (note.isNotEmpty()) {
+                Text(
+                    note,
+                    style = TextStyle(fontSize = 12.5.sp),
+                    color = if (chosen) colors.onSurface.copy(alpha = 0.7f) else colors.muted,
+                )
+            }
         }
     }
 }

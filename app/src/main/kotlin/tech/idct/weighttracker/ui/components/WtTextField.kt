@@ -8,9 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -66,94 +65,82 @@ fun WtTextField(
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(WtDimens.rowRadius)
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            label,
-            style = TextStyle(fontSize = 11.5.sp, letterSpacing = 0.3.sp),
-            color = if (focused) colors.onTrack else colors.muted,
-            modifier = Modifier.padding(start = 4.dp),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(shape)
-                .background(colors.surface)
-                .border(
-                    if (focused) 1.5.dp else WtDimens.hairline,
-                    if (focused) colors.onTrack else colors.outline,
-                    shape,
+    BasicTextField(
+        value = value,
+        onValueChange = { next ->
+            onValueChange(if (code) next.filter(Char::isDigit).take(6) else next)
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(label)
+            .semantics { if (isSecret) password() },
+        textStyle = TextStyle(
+            fontSize = if (code) 22.sp else 15.sp,
+            color = colors.onSurface,
+            fontFamily = if (code) RobotoMono else null,
+            letterSpacing = if (code) 8.sp else 0.sp,
+            textAlign = if (code) TextAlign.Center else TextAlign.Start,
+        ),
+        cursorBrush = SolidColor(colors.onTrack),
+        singleLine = true,
+        interactionSource = interaction,
+        visualTransformation = if (password && !reveal) {
+            PasswordVisualTransformation()
+        } else {
+            VisualTransformation.None
+        },
+        keyboardOptions = KeyboardOptions(
+            // Not NumberPassword: IMEs treat password fields as sensitive and
+            // hide the clipboard suggestion, which is how most people enter a
+            // code they just copied out of their mail app.
+            keyboardType = if (code) KeyboardType.Number else keyboardType,
+            imeAction = imeAction,
+        ),
+        // Overriding this unconditionally left the IME's Done key inert on every
+        // field, because no caller passes onDone.
+        keyboardActions = if (onDone != null) {
+            KeyboardActions(onDone = { onDone() })
+        } else {
+            KeyboardActions.Default
+        },
+        // The label and the box are part of the field. That is what gives an edit box a name and
+        // still lets a screen reader say what was typed: a description on it would replace the
+        // text. And all of it answers a tap, not only the line of text.
+        decorationBox = { field ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    label,
+                    style = TextStyle(fontSize = 11.5.sp, letterSpacing = 0.3.sp),
+                    color = if (focused) colors.onTrack else colors.muted,
+                    modifier = Modifier.padding(start = 4.dp).readAloud(label),
                 )
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = { next ->
-                    onValueChange(if (code) next.filter(Char::isDigit).take(6) else next)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    // The box is 52 dp tall and the text inside it is 18: without
-                    // this the field only answered a tap on the line itself, and the
-                    // rest of what looks like the input was inert.
-                    .fillMaxHeight()
-                    .testTag(label)
-                    // The label is a sibling Text, so without this TalkBack announced
-                    // an unlabelled edit box.
-                    .semantics {
-                        contentDescription = label
-                        if (isSecret) password()
-                    },
-                textStyle = TextStyle(
-                    fontSize = if (code) 22.sp else 15.sp,
-                    color = colors.onSurface,
-                    fontFamily = if (code) RobotoMono else null,
-                    letterSpacing = if (code) 8.sp else 0.sp,
-                    textAlign = if (code) TextAlign.Center else TextAlign.Start,
-                ),
-                cursorBrush = SolidColor(colors.onTrack),
-                singleLine = true,
-                interactionSource = interaction,
-                visualTransformation = if (password && !reveal) {
-                    PasswordVisualTransformation()
-                } else {
-                    VisualTransformation.None
-                },
-                keyboardOptions = KeyboardOptions(
-                    // Not NumberPassword: IMEs treat password fields as sensitive and
-                    // hide the clipboard suggestion, which is how most people enter a
-                    // code they just copied out of their mail app.
-                    keyboardType = if (code) KeyboardType.Number else keyboardType,
-                    imeAction = imeAction,
-                ),
-                // Overriding this unconditionally left the IME's Done key inert on every
-                // field, because no caller passes onDone.
-                keyboardActions = if (onDone != null) {
-                    KeyboardActions(onDone = { onDone() })
-                } else {
-                    KeyboardActions.Default
-                },
-                // Filling the height moves the text to the top of the box, so it is
-                // put back in the middle where the design has it.
-                decorationBox = { field ->
-                    Box(
-                        modifier = Modifier.fillMaxHeight(),
-                        contentAlignment = Alignment.CenterStart,
-                    ) { field() }
-                },
-            )
-            if (password) {
-                Box(Modifier.padding(start = 8.dp)) {
-                    IconTapTarget(
-                        icon = if (reveal) WtIcons.VisibilityOff else WtIcons.Visibility,
-                        onClick = { reveal = !reveal },
-                        tint = WtTheme.colors.muted,
-                        iconSize = 20.dp,
-                        contentDescription = if (reveal) "Hide password" else "Show password",
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clip(shape)
+                        .background(colors.surface)
+                        .border(
+                            if (focused) 1.5.dp else WtDimens.hairline,
+                            if (focused) colors.onTrack else colors.outline,
+                            shape,
+                        )
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) { field() }
+                    if (password) {
+                        IconTapTarget(
+                            icon = if (reveal) WtIcons.VisibilityOff else WtIcons.Visibility,
+                            onClick = { reveal = !reveal },
+                            modifier = Modifier.padding(start = 8.dp),
+                            tint = colors.muted,
+                            iconSize = 20.dp,
+                            contentDescription = if (reveal) "Hide password" else "Show password",
+                        )
+                    }
                 }
             }
-        }
-    }
+        },
+    )
 }

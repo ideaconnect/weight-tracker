@@ -34,7 +34,8 @@ LOOKS = [
     ("small-text-150", "720x1280", 360, 1.5, "no", "both squeezes at once"),
     ("tablet", "1600x2560", 320, 1.0, "no", "800 x 1280 dp"),
     ("tablet-wide", "2560x1600", 320, 1.0, "no",
-     "1280 x 800 dp: from Android 16 a large screen ignores the app's request for portrait"),
+     "1280 x 800 dp: from Android 16 a large screen ignores the app's request for portrait, "
+     "and before that these are the pictures of the look above"),
 ]
 
 

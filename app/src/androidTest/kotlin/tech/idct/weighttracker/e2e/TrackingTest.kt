@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.e2e
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -260,7 +261,6 @@ class TrackingTest : E2eTestBase() {
         resetApp(seed = true, missed = true)
         launchApp()
         waitFor("Time is up")
-        waitFor("Target date passed")
         assertFigures("STARTED AT" to "82.4", "LOST" to "6.7", "STILL TO GO" to "0.7")
         screenshot("time-is-up")
         runBlocking { repo.updateSettings { it.copy(unit = WeightUnit.LB) } }
@@ -272,8 +272,6 @@ class TrackingTest : E2eTestBase() {
         assertEquals(75.0f, target, 0.001f)
         val suggested = runBlocking { PlanMath.suggest(stats()).plan }
 
-        // By tag: the card behind the takeover offers the same words, and the
-        // first match in the tree is that one.
         compose.onNodeWithTag("missed-new-plan").performClick()
         waitFor("A new plan")
         // The original goal is carried over, and the start begins again from today, at a
@@ -498,11 +496,14 @@ class TrackingTest : E2eTestBase() {
         waitFor("The soonest date that would work is", substring = true)
         screenshot("plan-draft-out-of-reach")
 
+        val said = compose.onNode(hasText("Most likely impossible", substring = true))
+            .fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertTrue("$said is read as symbols", said.none(Speech::readsAsSymbols))
+
         // So far below the plan's own line that it would start again from today, which
         // is what the button says. Refused: the button is there and does nothing, and the plan is untouched.
         val before = runBlocking { repo.plan()!! }
         tapInScroll("Start this plan")
-        waitFor("Most likely impossible", substring = true)
         runBlocking {
             assertEquals("the plan was not changed", before.targetKg, repo.plan()!!.targetKg, 0.001f)
         }

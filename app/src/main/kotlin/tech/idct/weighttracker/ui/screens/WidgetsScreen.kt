@@ -7,25 +7,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +34,8 @@ import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.WtBadge
 import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
+import tech.idct.weighttracker.ui.components.page
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.AccentState
 import tech.idct.weighttracker.ui.theme.LocalAccent
 import tech.idct.weighttracker.ui.theme.WtDimens
@@ -64,9 +64,8 @@ fun WidgetsScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
             .background(colors.wall)
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState())
             .padding(horizontal = WtDimens.screenPadding)
             .padding(top = 10.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap + 2.dp),
@@ -76,7 +75,7 @@ fun WidgetsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     "Widgets",
                     style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp),
@@ -93,26 +92,32 @@ fun WidgetsScreen(
                     subtitle,
                     style = TextStyle(fontSize = 12.sp),
                     color = colors.muted,
-                    modifier = Modifier.semantics {
-                        contentDescription = subtitle.replace(" · ", ", ")
-                    },
+                    modifier = Modifier.readAloud(subtitle),
                 )
             }
             if (locked) {
+                // §12's 44 dp to hit, around the 34 dp the design draws.
                 Box(
                     modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(17.dp))
-                        .background(colors.onTrack)
-                        .clickable(onClick = onUnlock)
-                        .padding(horizontal = 15.dp),
+                        .clip(RoundedCornerShape(WtDimens.touchTarget / 2))
+                        .clickable(role = Role.Button, onClick = onUnlock)
+                        .height(WtDimens.touchTarget),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "Unlock",
-                        style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
-                        color = colors.onAccent,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(colors.onTrack)
+                            .padding(horizontal = 15.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Unlock",
+                            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                            color = colors.onAccent,
+                        )
+                    }
                 }
             }
         }
@@ -206,11 +211,7 @@ private fun WidgetSection(
                 style = TextStyle(fontSize = 11.5.sp),
                 color = colors.muted,
                 // "4×2 · Chart" is a size and a name, written as two symbols.
-                modifier = Modifier.semantics {
-                    contentDescription = kind.sizeLabel
-                        .replace("×", " by ")
-                        .replace(" · ", ", ")
-                },
+                modifier = Modifier.weight(1f, fill = false).readAloud(kind.sizeLabel),
             )
             if (locked) {
                 WtBadge("Locked", contentColor = colors.muted)

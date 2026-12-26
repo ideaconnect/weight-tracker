@@ -58,8 +58,8 @@ object Units {
     fun stepped(kg: Float, steps: Float, unit: WeightUnit): Float =
         asShown(fromDisplay(toDisplay(kg, unit) + steps, unit), unit).coerceIn(MIN_KG, MAX_KG)
 
-    private const val MIN_KG = 20f
-    private const val MAX_KG = 400f
+    const val MIN_KG = 20f
+    const val MAX_KG = 400f
 
     /** Plausibility check from the log sheet: 20–400 kg equivalent. */
     fun isPlausible(displayValue: Float, unit: WeightUnit): Boolean {

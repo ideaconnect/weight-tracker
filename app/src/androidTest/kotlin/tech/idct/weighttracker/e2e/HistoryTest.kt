@@ -1,6 +1,12 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -14,7 +20,6 @@ import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.widget.WidgetData
-import java.time.LocalDate
 
 /**
  * The History screen, which had never been photographed.
@@ -57,7 +62,7 @@ class HistoryTest : E2eTestBase() {
         waitFor("Edit entry")
         waitFor(today.toString())
         // §4 rule 4: the sheet says the source consequence in plain words.
-        waitFor("Entered by hand. Health Connect will not overwrite it.")
+        waitFor(tech.idct.weighttracker.ui.Format.sourceNote(EntrySource.MANUAL, HealthConnectManager(app).isAvailable))
         screenshot("history-edit-sheet")
 
         // 79.2 down to 79.0, two taps of the 0.1 stepper.
@@ -178,6 +183,37 @@ class HistoryTest : E2eTestBase() {
         }
         waitFor("80.5", substring = true)
         screenshot("history-logged-by-hand-again")
+    }
+
+    /** 97.2 typed for 79.2 was 180 taps away from right. */
+    @Test
+    fun aWrongWeightIsCorrectedByTypingIt() {
+        resetApp(seed = true)
+        val yesterday = LocalDate.now().minusDays(1)
+        runBlocking { repo.saveManualEntry(yesterday, 97.2f) }
+        launchApp()
+        tapTab("History")
+        tap(yesterday.format(tech.idct.weighttracker.ui.Format.monthDay))
+        waitFor("Edit entry")
+        compose.onNodeWithTag("edited-weight").performClick()
+        typeOnKeypad("7")
+        compose.onNodeWithText("Save changes").assertIsNotEnabled()
+        waitFor("Type the weight in kg")
+        typeOnKeypad("92")
+        waitFor("Enter a weight between 20 and 400 kg")
+        screenshot("no-weight-yet")
+
+        // Put away, the keypad leaves the weight there was. The steps go on from what is typed.
+        compose.onNodeWithTag("edited-weight").performClick()
+        compose.onNodeWithTag("edited-weight").assertTextContains("97.2")
+        compose.onNodeWithTag("edited-weight").performClick()
+        typeOnKeypad("79.4\u232b3")
+        screenshot("typed")
+        tapByDescription("Lower by 0.1")
+        compose.onNodeWithTag("edited-weight").assertTextContains("79.2")
+        tap("Save changes")
+        waitUntilGone("Edit entry")
+        pollUntil { runBlocking { repo.entry(yesterday)?.kg } == 79.2f }
     }
 
     /**

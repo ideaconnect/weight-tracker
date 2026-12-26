@@ -1,27 +1,34 @@
 package tech.idct.weighttracker.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,15 +40,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 
@@ -58,6 +75,7 @@ fun WtCard(
     val shape = RoundedCornerShape(radius)
     Column(
         modifier = modifier
+            .fillMaxWidth()
             .clip(shape)
             .background(background)
             .border(WtDimens.hairline, WtTheme.colors.outline, shape)
@@ -88,6 +106,10 @@ fun WtRowGroup(
     )
 }
 
+/**
+ * What stands at the end of the row goes under the words where it would leave them less than
+ * their longest one: at a large text size a value took the whole row and its label none of it.
+ */
 @Composable
 fun WtRow(
     modifier: Modifier = Modifier,
@@ -97,17 +119,150 @@ fun WtRow(
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Row(
+    FlowRow(
         modifier = modifier
             .fillMaxWidth()
             .background(background)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) { content() }
+}
+
+/**
+ * A row of Settings or of the account: what it is and what stands behind it, and at the other
+ * side how it stands. The icon and the words are one item of the row. A long word such as an
+ * address takes a line for itself, and would leave the icon alone above it.
+ */
+@Composable
+fun LabelledRow(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+    /** For what cannot be undone. */
+    danger: Boolean = false,
+    background: Color = WtTheme.colors.surface,
+    verticalPadding: Dp = 14.dp,
+    onClick: (() -> Unit)? = null,
+    end: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = WtTheme.colors
+    WtRow(modifier, background, verticalPadding = verticalPadding, onClick = onClick) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, Modifier.size(21.dp), tint = if (danger) colors.behind else colors.muted)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    label,
+                    style = TextStyle(fontSize = 14.5.sp),
+                    color = if (danger) colors.behind else colors.onSurface,
+                )
+                if (note != null) {
+                    Text(
+                        note,
+                        style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
+                        color = colors.muted,
+                        modifier = Modifier.readAloud(note),
+                    )
+                }
+            }
+        }
+        end()
+    }
+}
+
+/** Two texts at the two ends of a line, and under each other where one line is too short for both. */
+@Composable
+fun BothEnds(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Ends,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
         content = content,
     )
 }
+
+/** SpaceBetween that never lets the two touch. */
+private object Ends : Arrangement.Horizontal {
+    override val spacing = 12.dp
+
+    override fun Density.arrange(
+        totalSize: Int,
+        sizes: IntArray,
+        layoutDirection: LayoutDirection,
+        outPositions: IntArray,
+    ) = with(Arrangement.SpaceBetween) { arrange(totalSize, sizes, layoutDirection, outPositions) }
+}
+
+/**
+ * Equal parts of one line. Where the widest of them does not fit its part there are half as many
+ * in a line, and in the end one.
+ */
+@Composable
+fun EqualParts(
+    gap: Dp,
+    modifier: Modifier = Modifier,
+    lineGap: Dp = gap,
+    content: @Composable () -> Unit,
+) {
+    Layout(content, modifier) { parts, constraints ->
+        val space = gap.roundToPx()
+        val lineSpace = lineGap.roundToPx()
+        val widest = parts.maxOf { it.minIntrinsicWidth(Constraints.Infinity) }
+        val perLine = listOf(parts.size, parts.size / 2, 1).first {
+            it == 1 || parts.size % it == 0 && it * (widest + space) - space <= constraints.maxWidth
+        }
+        val width = (constraints.maxWidth - (perLine - 1) * space) / perLine
+        val lines = parts.chunked(perLine).map { line ->
+            val height = line.maxOf { it.minIntrinsicHeight(width) }
+            line.map { it.measure(Constraints.fixed(width, height)) }
+        }
+        val height = lines.sumOf { it.first().height } + (lines.size - 1) * lineSpace
+        layout(constraints.maxWidth, height) {
+            var y = 0
+            lines.forEach { line ->
+                line.forEachIndexed { i, part -> part.placeRelative(i * (width + space), y) }
+                y += line.first().height + lineSpace
+            }
+        }
+    }
+}
+
+/** How wide [text] is on one line, in pixels. */
+fun TextMeasurer.lineWidth(text: String, style: TextStyle): Int =
+    measure(text, style, softWrap = false, maxLines = 1).size.width
+
+/** In the middle of the window, and no wider than anybody wants to read across. */
+fun Modifier.centred(width: Dp = WtDimens.contentWidth): Modifier = this
+    .fillMaxWidth()
+    .wrapContentWidth(Alignment.CenterHorizontally)
+    .widthIn(max = width)
+
+/**
+ * The body of a screen. It scrolls over the whole window and is written down the middle of it: a
+ * tablet is held at its edges, and a thumb there scrolls too.
+ */
+fun Modifier.page(scroll: ScrollState, width: Dp = WtDimens.contentWidth): Modifier =
+    fillMaxSize().verticalScroll(scroll).centred(width)
+
+/**
+ * A tap on one of several, of which one is chosen, for whoever cannot see the colour that says
+ * so. With [selected] null it is a button and not a choice.
+ */
+fun Modifier.choice(selected: Boolean?, onClick: () -> Unit): Modifier =
+    if (selected == null) clickable(role = Role.Button, onClick = onClick)
+    else selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+
+/** For a text that is written tighter than it is said. */
+fun Modifier.readAloud(text: String): Modifier =
+    if (Format.aloud(text) == text) this else semantics { contentDescription = Format.aloud(text) }
 
 /** A settings-style section label: 11.5 px, muted, letter-spaced. */
 @Composable
@@ -131,7 +286,8 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun WtChip(
     label: String,
-    selected: Boolean,
+    /** Null on a chip that does something rather than being one of several: see [choice]. */
+    selected: Boolean?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
@@ -139,6 +295,7 @@ fun WtChip(
     // Section 12: onTrack also carries primary actions, so a selected chip stays
     // green even when the plan status is amber (section 6 lists what turns amber).
     val accent = WtTheme.colors.onTrack
+    val chosen = selected == true
     Box(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
@@ -149,7 +306,7 @@ fun WtChip(
             // this grows the area a thumb has to find and not the design.
             .widthIn(min = WtDimens.touchTarget)
             .clip(RoundedCornerShape(WtDimens.touchTarget / 2))
-            .clickable(onClick = onClick),
+            .choice(selected, onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -157,10 +314,10 @@ fun WtChip(
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .height(34.dp)
                 .clip(RoundedCornerShape(17.dp))
-                .background(if (selected) accent else Color.Transparent)
+                .background(if (chosen) accent else Color.Transparent)
                 .border(
                     WtDimens.hairline,
-                    if (selected) accent else WtTheme.colors.outline,
+                    if (chosen) accent else WtTheme.colors.outline,
                     RoundedCornerShape(17.dp),
                 )
                 .padding(horizontal = 10.dp),
@@ -169,7 +326,9 @@ fun WtChip(
             Text(
                 text = label,
                 style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                color = if (selected) WtTheme.colors.onAccent else WtTheme.colors.muted,
+                color = if (chosen) WtTheme.colors.onAccent else WtTheme.colors.muted,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -184,26 +343,22 @@ fun SegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(WtDimens.rowRadius)
-    Row(
+    EqualParts(
+        gap = WtDimens.hairline,
         modifier = modifier
-            .fillMaxWidth()
-            // As tall as the tallest label, where large text puts one of them on two lines.
-            .height(IntrinsicSize.Min)
             .clip(shape)
             .background(WtTheme.colors.outline)
-            .border(WtDimens.hairline, WtTheme.colors.outline, shape),
-        horizontalArrangement = Arrangement.spacedBy(WtDimens.hairline),
+            .border(WtDimens.hairline, WtTheme.colors.outline, shape)
+            .selectableGroup(),
     ) {
         options.forEachIndexed { index, label ->
             val on = index == selectedIndex
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
                     // The padding alone left a segment 41 dp tall.
                     .heightIn(min = WtDimens.touchTarget)
                     .background(if (on) WtTheme.colors.onSurface else WtTheme.colors.surface)
-                    .clickable { onSelect(index) }
+                    .choice(on) { onSelect(index) }
                     .padding(vertical = 13.dp, horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -293,6 +448,7 @@ fun WtProgressBar(
     }
 }
 
+/** [height] is for a label on one line; at a large text size it may take two. */
 @Composable
 fun PrimaryButton(
     label: String,
@@ -304,24 +460,18 @@ fun PrimaryButton(
     background: Color = WtTheme.colors.onTrack,
     contentColor: Color = WtTheme.colors.onAccent,
 ) {
-    val bg = if (enabled) background else WtTheme.colors.surfaceAlt
-    val fg = if (enabled) contentColor else WtTheme.colors.muted
-    Row(
+    WideButton(
+        label = label,
+        icon = icon,
+        enabled = enabled,
+        onClick = onClick,
+        color = if (enabled) contentColor else WtTheme.colors.muted,
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .heightIn(min = height)
             .clip(RoundedCornerShape(height / 2))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = fg)
-            Spacer(Modifier.width(9.dp))
-        }
-        Text(label, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = fg)
-    }
+            .background(if (enabled) background else WtTheme.colors.surfaceAlt),
+    )
 }
 
 @Composable
@@ -333,24 +483,75 @@ fun SecondaryButton(
     height: Dp = 52.dp,
 ) {
     val shape = RoundedCornerShape(height / 2)
-    Row(
+    WideButton(
+        label = label,
+        icon = icon,
+        onClick = onClick,
+        color = WtTheme.colors.onSurface,
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .heightIn(min = height)
             .clip(shape)
-            .border(WtDimens.hairline, WtTheme.colors.outline, shape)
-            .clickable(onClick = onClick),
+            .border(WtDimens.hairline, WtTheme.colors.outline, shape),
+    )
+}
+
+/** The way out of a question, and a lesser way on: a word without a shape around it. */
+@Composable
+fun QuietButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    color: Color = WtTheme.colors.muted,
+    fontSize: TextUnit = 14.sp,
+) {
+    WideButton(
+        label = label,
+        icon = icon,
+        enabled = enabled,
+        onClick = onClick,
+        color = color,
+        fontSize = fontSize,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(WtDimens.rowRadius)),
+    )
+}
+
+@Composable
+private fun WideButton(
+    label: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+    color: Color,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    fontSize: TextUnit = 15.sp,
+) {
+    Row(
+        modifier = modifier
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = WtTheme.colors.onSurface)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = color)
             Spacer(Modifier.width(9.dp))
         }
         Text(
             label,
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
-            color = WtTheme.colors.onSurface,
+            style = TextStyle(
+                fontSize = fontSize,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                // Two lines of like length, so that a unit is not left alone on the second.
+                lineBreak = LineBreak.Heading,
+            ),
+            color = color,
         )
     }
 }
@@ -371,7 +572,13 @@ fun WtBadge(
             .border(WtDimens.hairline, borderColor, RoundedCornerShape(11.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        Text(label, style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = contentColor)
+        Text(
+            label,
+            style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -394,7 +601,7 @@ fun IconTapTarget(
             .clip(shape)
             .background(background)
             .then(if (border) Modifier.border(WtDimens.hairline, WtTheme.colors.outline, shape) else Modifier)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(iconSize), tint = tint)
@@ -421,10 +628,63 @@ fun StepperButton(
             .clip(shape)
             .background(WtTheme.colors.surfaceAlt)
             .border(WtDimens.hairline, WtTheme.colors.outline, shape)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = TextStyle(fontSize = 21.sp), color = WtTheme.colors.onSurface)
+        Glyph(label, 21.sp)
+    }
+}
+
+/** One sign on a button of a fixed size, as large as the reader's text size and the button allow. */
+@Composable
+fun Glyph(sign: String, size: TextUnit) {
+    Text(
+        sign,
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = size),
+        maxLines = 1,
+        color = WtTheme.colors.onSurface,
+    )
+}
+
+/**
+ * A weight in large type with its unit, read as one. It shrinks to its place: three digits in
+ * pounds are wider than the two the design draws, and at a large text size they broke in two.
+ * A button beside it changes it, or a key under it, so a screen reader says the new one.
+ */
+@Composable
+fun BigFigure(
+    figure: String,
+    unit: String,
+    style: TextStyle,
+    unitSize: TextUnit,
+    modifier: Modifier = Modifier,
+    color: Color = WtTheme.colors.onSurface,
+    gap: Dp = 6.dp,
+    /** Where the two do not read as they are written. */
+    spoken: String? = null,
+) {
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) {
+            liveRegion = LiveRegionMode.Polite
+            if (spoken != null) contentDescription = spoken
+        },
+        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+    ) {
+        Text(
+            figure,
+            style = style,
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = style.fontSize),
+            maxLines = 1,
+            color = color,
+            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+        )
+        Text(
+            unit,
+            style = TextStyle(fontSize = unitSize),
+            color = WtTheme.colors.muted,
+            maxLines = 1,
+            modifier = Modifier.alignByBaseline(),
+        )
     }
 }

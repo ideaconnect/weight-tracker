@@ -192,6 +192,9 @@ SCENARIOS = [
     ("pounds", "HistoryTest#poundsComeBackAsTheyWereTyped",
      "In pounds the figure typed is the figure kept: from the start-weight dialog, the keypad "
      "and the edit sheet, whose 0.1 steps move it by exactly that."),
+    ("history-typed-correction", "HistoryTest#aWrongWeightIsCorrectedByTypingIt",
+     "97.2 typed for 79.2 is put right on the keypad of the edit sheet: a figure that is no weight cannot be "
+     "saved, and the steppers go on from the one typed."),
     ("history-delete-tombstone", "HistoryTest#aDeletedDayStaysEmptyUntilItIsLoggedByHand",
      "Section 4's tombstone, on screen: deleting a day Health Connect holds asks first and "
      "says what it costs, the day is not refilled by the next sync, and logging it by hand "
@@ -257,7 +260,14 @@ SCENARIOS = [
     ("screen-speech", "ScreenSpeechTest",
      "Home, History, Plan, Settings and the log sheet, walked through the merged semantics "
      "tree an accessibility service walks: nothing written as symbols is read as symbols, "
-     "every control says what it is, and a history row is one sentence."),
+     "every control says what it is, and a history row is one sentence. Of every group of "
+     "choices exactly one is the chosen one, a sheet, a dialog or an ending is all there is to "
+     "read while it is up, and what changes under a tap is said."),
+    ("layout", "LayoutTest",
+     "Every sheet, dialog and screen on the smallest phone at one and a half times and twice the "
+     "text size: each button is there and 44 dp high, and no text is cut or broken inside a word "
+     "or a figure. The log sheet in half of a split screen, and a tablet on which nothing is "
+     "stretched across. Both endings stand above the system's buttons."),
     ("widget-speech", "WidgetSpeechTest",
      "Every widget rendered as a launcher would inflate it, then read the way a screen reader "
      "reads it: nothing written as symbols is left to be read as symbols, the ring and both "

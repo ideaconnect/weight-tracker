@@ -6,8 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -35,14 +36,15 @@ import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.components.BothEnds
 import tech.idct.weighttracker.ui.components.WtRowGroup
+import tech.idct.weighttracker.ui.components.centred
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
-import kotlin.math.abs
 
 private data class HistoryRow(
     val entry: WeightEntry,
@@ -73,7 +75,7 @@ fun HistoryScreen(
     val groups = remember(state.entries) { groupByWeek(state.entries) }
 
     LazyColumn(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = WtDimens.screenPadding,
             end = WtDimens.screenPadding,
@@ -83,11 +85,7 @@ fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap),
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            BothEnds(Modifier.centred(WtDimens.contentWidth - WtDimens.screenPadding * 2).padding(horizontal = 2.dp, vertical = 2.dp)) {
                 Text("History", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
                 Text(
                     "${state.entries.size} " + if (state.entries.size == 1) "entry" else "entries",
@@ -101,6 +99,7 @@ fun HistoryScreen(
             item {
                 Column(
                     modifier = Modifier
+                        .centred(WtDimens.contentWidth - WtDimens.screenPadding * 2)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(WtDimens.cardRadiusLarge))
                         .background(colors.surface)
@@ -129,14 +128,11 @@ fun HistoryScreen(
         }
 
         items(groups, key = { it.label }) { group ->
-            WtRowGroup {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
+            WtRowGroup(Modifier.centred(WtDimens.contentWidth - WtDimens.screenPadding * 2)) {
+                BothEnds(
+                    Modifier
                         .background(colors.surfaceAlt)
                         .padding(horizontal = 14.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         group.label,
@@ -175,7 +171,8 @@ private fun EntryRow(
     onClick: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    Row(
+    // What does not fit the line goes on to a second one, the badge first.
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             // §12's 44 dp, which the padding alone left two short.
@@ -190,8 +187,9 @@ private fun EntryRow(
                 contentDescription = Format.spokenEntry(row.entry, row.delta, unit)
             }
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             row.entry.date.format(Format.monthDay),
@@ -238,6 +236,8 @@ private fun EntryRow(
                 if (row.entry.source == EntrySource.MANUAL) "Manual" else "Sync",
                 style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium),
                 color = colors.muted,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
