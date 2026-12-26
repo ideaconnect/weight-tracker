@@ -509,5 +509,5 @@ class PlanTimelineTest {
     }
 
     private fun planWindowOn(day: Int): Win =
-        ChartFrame(on(day, emptyList()), emptyList()).window(ChartRange.PLAN)
+        on(day, emptyList()).let { ChartFrame(it, emptyList(), it.todayDate, 300).window(ChartRange.PLAN) }
 }

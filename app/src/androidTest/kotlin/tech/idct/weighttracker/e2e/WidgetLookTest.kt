@@ -26,11 +26,13 @@ import org.junit.Test
 import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.R
 import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetLook
 import tech.idct.weighttracker.widget.WidgetPainter
 import tech.idct.weighttracker.widget.WidgetPalette
 import tech.idct.weighttracker.widget.card
+import tech.idct.weighttracker.widget.chartFrame
 import tech.idct.weighttracker.widget.launchIntent
 import kotlin.math.PI
 import kotlin.math.cos
@@ -176,9 +178,11 @@ class WidgetLookTest {
         WeightUnit.KG, textSp = 9.5f, typeface = Typeface.MONOSPACE, nameGoal = nameGoal, fontScale = fontScale,
     )
 
-    private fun chart(heightDp: Int, axes: WidgetPainter.Axes): Bitmap = WidgetStates.kilograms.running.let {
-        WidgetPainter.sparkline(720, heightDp * 2, it.entries, it.stats!!, day, density = 2f, axes = axes)
-    }
+    private fun chart(
+        heightDp: Int, axes: WidgetPainter.Axes, data: WidgetData = WidgetStates.kilograms.running,
+    ): Bitmap = WidgetPainter.sparkline(
+        720, heightDp * 2, chartFrame(app, data.stats!!, data), data.stats!!, day, density = 2f, axes = axes,
+    )
 
     /** The height of the tallest figure in the gutter left of the plot, in pixels. */
     private fun figureHeight(chart: Bitmap): Int {
@@ -206,18 +210,30 @@ class WidgetLookTest {
         assertEquals("and are never under their usual size", normal, figureHeight(chart(40, axes(2f))))
     }
 
+    /** As on the home chart: at its own height beside the plot, in the colour of a figure that counts. */
     @Test
-    fun aChartNamesTheGoalThatNothingElseShows() {
-        // 74.5 is no round weight, but it is the lowest on the chart and so on its axis.
-        val data = WidgetStates.kilograms.gain
-        fun painted(nameGoal: Boolean) = WidgetPainter.sparkline(
-            720, 200, data.entries, data.stats!!, day, density = 2f, axes = axes(1f, nameGoal),
-        )
-        assertFalse("the goal of a gain plan is not on the axis", painted(true).sameAs(painted(false)))
+    fun aChartNamesTheGoalBesideItsHeight() {
+        fun written(chart: Bitmap) = (0 until chart.height).filter { y -> (0 until 60).any { chart.getPixel(it, y) == day.onSurface } }
+        val down = written(chart(100, axes(1f)))
+        val up = written(chart(100, axes(1f), WidgetStates.kilograms.gain))
+        assertTrue("on the axis of a plan to lose: $down", down.isNotEmpty() && down.min() > 140)
+        assertTrue("at the top of one to gain: $up", up.isNotEmpty() && up.max() < 60)
         assertTrue(
-            "one on the axis is not printed twice",
-            chart(200, axes(1f, nameGoal = true)).sameAs(chart(200, axes(1f))),
+            "with that it needs no other name",
+            chart(100, axes(1f, nameGoal = true)).sameAs(chart(100, axes(1f))),
         )
+    }
+
+    /** Out of view it is named with the way to it, and grows further where no header has it. */
+    @Test
+    fun aChartPointsToAGoalOutOfView() {
+        val far = WidgetStates.pounds.running
+        fun written(nameGoal: Boolean) = chart(100, axes(2f, nameGoal), far).let { chart ->
+            assertTrue("not beside the plot", (0 until chart.height).none { y -> (0 until 60).any { chart.getPixel(it, y) == day.onSurface } })
+            (0 until chart.height).count { y -> (60 until chart.width).any { chart.getPixel(it, y) == day.onSurface } }
+        }
+        val (small, large) = written(false) to written(true)
+        assertTrue("$small px, and $large where nothing else names it", small > 10 && large > small)
     }
 
     // ---- where a tap leads ---------------------------------------------------

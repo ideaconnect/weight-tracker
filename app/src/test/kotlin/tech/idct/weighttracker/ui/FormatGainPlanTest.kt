@@ -53,7 +53,6 @@ class FormatGainPlanTest {
         assertEquals("+2.2 vs plan", Format.aheadChip(s, WeightUnit.LB))
         assertEquals("1.0 kg ahead", Format.aheadLine(s, kg))
         assertEquals("1.0 kg ahead of plan", Format.planVerdict(s, kg))
-        assertEquals("what the chart's card says of that day", "+1.0", Format.distance(64f - 63f, kg))
     }
 
     @Test
@@ -105,6 +104,28 @@ class FormatGainPlanTest {
         assertEquals("Holding 68.0 kg", Format.rateNeeded(s, kg))
         assertEquals("goal reached, holding 68.0 kg", Format.planVerdict(s, kg))
         assertTrue(Format.heldNote(s, kg), "You're right on it today." in Format.heldNote(s, kg))
+    }
+
+    /** A day on the chart, under a finger: the sign is the weight's and the colour the plan's. */
+    @Test
+    fun `a day over the line is ahead, and one under it behind`() {
+        val s = at(64f)
+        assertEquals(Against("+1.0 vs plan", "1.0 kg ahead of plan", Tone.GOOD), Format.against(s, entry(day57, 64f), kg))
+        assertEquals(Against("−0.4 vs plan", "0.4 kg behind plan", Tone.BAD), Format.against(s, entry(day57, 62.6f), kg))
+        val slipped = reached(67.6f)
+        assertEquals(
+            Against("−0.4 vs goal", "0.4 kg under the goal", Tone.BAD),
+            Format.against(slipped, entry(day57.plusDays(1), 67.6f), kg),
+        )
+        assertEquals("Actual · under goal", Format.actualLine(slipped))
+        assertEquals("Actual · behind", Format.actualLine(at(62.6f)))
+    }
+
+    @Test
+    fun `a chart of a plan to gain ends on the same verdict`() {
+        fun spoken(weight: Float) = Format.chartDescription(at(weight), kg, start, plan.targetDate!!, day57)
+        assertTrue(spoken(64f), spoken(64f).endsWith(", 1.0 kg ahead of plan"))
+        assertTrue(spoken(62.6f), spoken(62.6f).endsWith(", 0.4 kg behind plan"))
     }
 
     @Test

@@ -84,7 +84,8 @@ fun PlanScreen(
             val finished = stats != null && stats.state != PlanState.RUNNING
             Box(
                 modifier = Modifier
-                    .onItsLine()
+                    // No higher than the title, or that stands lower here than on the other tabs.
+                    .onItsLine(reach = 12.dp)
                     .height(WtDimens.touchTarget)
                     // §12's 44 dp in both directions: the height was set and the width
                     // left to the word, and "Edit" is 29 dp of it.

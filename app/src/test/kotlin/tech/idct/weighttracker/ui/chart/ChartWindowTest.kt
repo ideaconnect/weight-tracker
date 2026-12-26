@@ -2,28 +2,28 @@ package tech.idct.weighttracker.ui.chart
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.domain.ChartFrame
+import tech.idct.weighttracker.domain.ChartLayer.BAND
+import tech.idct.weighttracker.domain.ChartLayer.GOAL
+import tech.idct.weighttracker.domain.ChartLayer.PLAN
+import tech.idct.weighttracker.domain.ChartLayer.TODAY
+import tech.idct.weighttracker.domain.ChartLayer.TREND
 import tech.idct.weighttracker.domain.ChartRange
 import tech.idct.weighttracker.domain.ChartScale
-import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
-import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.domain.Point
+import tech.idct.weighttracker.domain.WeightSpan
 import tech.idct.weighttracker.domain.Win
-import java.time.LocalDate
 
-/**
- * Which days a chart shows, and which it opens on.
- *
- * The §5 worked example unless a test says otherwise: 82.4 kg to 75.0 kg in 152 days,
- * today day 57, weighed every morning and on the line.
- */
+/** Which days a chart shows, which it opens on, and what it has to hold there. */
 class ChartWindowTest {
 
-    private val start = LocalDate.of(2026, 7, 2)
+    private val start = firstDay
     private val span = 152
     private val today = 57
 
@@ -32,34 +32,16 @@ class ChartWindowTest {
         span: Int = this.span,
         startKg: Float = 82.4f,
         targetKg: Float = 75.0f,
-        /** The day the trend lands on; null for none. */
         finish: Int? = null,
-        /** Readings besides the daily ones, as day to weight. */
-        extra: List<Pair<Int, Float>> = emptyList(),
-        /** An undated plan loses this much a day. */
-        perDay: Float? = null,
-    ): ChartFrame {
-        val dated = perDay == null
-        val plan = Plan(
-            startDate = start,
-            startKg = startKg,
-            targetKg = targetKg,
-            mode = if (dated) PlanMode.BY_DATE else PlanMode.NO_DEADLINE,
-            targetDate = if (dated) start.plusDays(span.toLong()) else null,
-            ratePerWeek = null,
-        )
-        val daily = (0..today).map { day ->
-            day to if (dated) PlanMath.planKgAt(plan, day) else startKg - day * perDay!!
-        }
-        val entries = (daily + extra).sortedBy { it.first }.map { (day, kg) ->
-            WeightEntry(start.plusDays(day.toLong()), kg, EntrySource.MANUAL)
-        }
-        val stats = PlanMath.stats(plan, entries, start.plusDays(today.toLong()))
-        return ChartFrame(
-            stats.copy(projectedFinish = finish?.let { start.plusDays(it.toLong()) }),
-            entries,
-        )
-    }
+        windowDp: Float = 411f,
+    ) = frameOf(today, span, startKg, targetKg, finish, windowDp = windowDp)
+
+    /** A plan without a date that loses [perDay], weighed every morning. */
+    private fun undated(today: Int, startKg: Float, targetKg: Float, perDay: Float) =
+        frameOf(today, span = null, startKg, targetKg, readings = (0..today).map { it to startKg - it * perDay })
+
+    private fun onTheLine(day: Int) =
+        PlanMath.planKgAt(Plan(start, 82.4f, 75.0f, PlanMode.BY_DATE, start.plusDays(152), null), day)
 
     private fun ChartFrame.plan() = window(ChartRange.PLAN)
 
@@ -100,7 +82,7 @@ class ChartWindowTest {
     /** Pre-plan history is not framed, but it is still reachable by panning. */
     @Test
     fun `history from before the plan is outside the window and inside the bounds`() {
-        val frame = frame(extra = listOf(-40 to 84f))
+        val frame = frameOf(readings = listOf(-40 to 84f) + (0..today).map { it to onTheLine(it) })
         assertTrue("the bounds reach back", -40 in frame.bounds)
         assertFalse("the window does not", -40 in frame.plan())
     }
@@ -108,7 +90,7 @@ class ChartWindowTest {
     /** An undated plan has no finish to reach, so it keeps the bounds' right edge. */
     @Test
     fun `an open-ended plan runs to the edge of its bounds`() {
-        val frame = frame(perDay = 0.05f)
+        val frame = undated(today, 82.4f, 75.0f, perDay = 0.05f)
         assertEquals(frame.bounds.x1, frame.plan().x1, 0.001f)
     }
 
@@ -119,7 +101,7 @@ class ChartWindowTest {
     @Test
     fun `a reading from the future is no part of the picture`() {
         val clean = frame()
-        val dirty = frame(extra = listOf(3500 to 60f))
+        val dirty = frameOf(readings = (0..today).map { it to onTheLine(it) } + (3500 to 60f))
         assertEquals(clean.bounds, dirty.bounds)
         assertEquals(today, dirty.readings.last().first)
         assertEquals(clean.weights(clean.plan()), dirty.weights(dirty.plan()))
@@ -155,9 +137,43 @@ class ChartWindowTest {
     /** The first weeks of a year-long plan are a dot in the corner of it. */
     @Test
     fun `a long light plan is opened whole once enough of it has gone by`() {
-        fun on(day: Int) = frame(today = day, span = 365, startKg = 85f, targetKg = 77f).opening
+        fun on(day: Int) = frame(today = day, span = 250, startKg = 85f, targetKg = 77f).opening
         assertEquals(ChartRange.D90, on(20))
         assertEquals(ChartRange.PLAN, on(120))
+    }
+
+    /**
+     * Under a dp a day the readings are thinner than the line that is drawn through them, and
+     * a year of mornings is one thick stripe over the band and over the last weeks.
+     */
+    @Test
+    fun `a chart does not open on more days than it can tell apart`() {
+        // Fast enough that ninety days of it would be 15 kg, if it had gone on.
+        val held = frameOf(today = 425, span = 60, startKg = 85f, targetKg = 75f, readings = (0..425).map {
+            it to maxOf(75f, 85f - it / 6f)
+        })
+        mapOf(
+            "no deadline, two years on" to undated(730, 90f, 80f, perDay = 6f / 730),
+            "a 60-day plan reached and held for a year" to held,
+            "10 kg in two years, day 400" to frame(today = 400, span = 730, startKg = 90f, targetKg = 80f),
+        ).forEach { (name, frame) ->
+            assertEquals(name, ChartRange.D90, frame.opening)
+            assertEquals("the widget too: $name", frame.window(ChartRange.D90), frame.sparkline)
+            assertTrue("and the whole of it is one tap away: $name", 0 in frame.plan())
+        }
+        assertEquals("the worked example has two dp a day", ChartRange.PLAN, frame().opening)
+    }
+
+    /** How many days that is depends on the phone, and a tablet's chart is wider. */
+    @Test
+    fun `a wider chart opens on more days`() {
+        fun on(windowDp: Float) = frame(today = 200, span = 280, startKg = 82f, targetKg = 74f, windowDp = windowDp).opening
+        assertEquals(ChartRange.D90, on(320f))
+        assertEquals(ChartRange.PLAN, on(411f))
+        assertEquals("a dp a day", 313, readableDays(411f))
+        assertEquals("a widget is told 411 dp of the same phone", readableDays(411f), readableDays(1080 / 2.625f))
+        assertEquals(235, readableDays(320f))
+        assertEquals("the page stops growing at 600 dp", readableDays(600f), readableDays(1280f))
     }
 
     /**
@@ -206,6 +222,24 @@ class ChartWindowTest {
         }
         // A young plan cannot fill a long range; an old one can.
         assertEquals(90f, frame(today = 140).window(ChartRange.D90).width, 0.001f)
+    }
+
+    /** After a week without the scale "7d" showed a band, a plan line and no weight. */
+    @Test
+    fun `every range holds the last reading`() {
+        for (since in 0..200) for (planned in listOf(true, false)) {
+            val today = 40 + since
+            val readings = (0..40).map { it to 82.4f - it * 0.05f }.toTypedArray()
+            val frame = if (planned) frameOf(today, readings = readings.toList())
+            else frameWithoutPlan(*readings, today = today)
+            ChartRange.entries.forEach { range ->
+                val win = frame.window(range)
+                assertTrue("${range.label}, $since days after it, planned: $planned", 40 in win)
+                assertTrue("with a margin", win.x0 <= 39f)
+                assertTrue("and today", today in win)
+            }
+            assertTrue("a widget too", 40 in frame.sparkline)
+        }
     }
 
     // ---- the trend's landing ------------------------------------------------
@@ -301,12 +335,12 @@ class ChartWindowTest {
     fun `the trend is on the scale of a window that stops short of the goal`() {
         // Losing 0.1 kg a day against a plan that asks for 0.082.
         val plan = Plan(start, 110f, 80f, PlanMode.BY_DATE, start.plusDays(365), null)
-        val entries = (0..120).map { WeightEntry(start.plusDays(it.toLong()), 110f - it * 0.1f, EntrySource.MANUAL) }
-        val frame = ChartFrame(PlanMath.stats(plan, entries, start.plusDays(120)), entries)
+        val entries = readingsOf(*(0..120).map { it to 110f - it * 0.1f }.toTypedArray())
+        val frame = ChartFrame(PlanMath.stats(plan, entries, start.plusDays(120)), entries, start.plusDays(120), 313)
         val win = frame.sparkline
         assertFalse("the goal is out of view", frame.weights(win).goal)
         assertEquals("98.0 kg today and 11 days further on", 96.9f, frame.weights(win).lo, 0.05f)
-        assertEquals("the floor is the lowest line", frame.lines(win).start, frame.weights(win).lo, 0.001f)
+        assertEquals("the floor is the lowest line", frame.lines(win)!!.start, frame.weights(win).lo, 0.001f)
     }
 
     /** Past the target date it said "75.0 goal →" over a plan line already lying on 75.0. */
@@ -321,7 +355,7 @@ class ChartWindowTest {
     /** An undated goal has no day to be out of view on, so weight decides. */
     @Test
     fun `an undated goal is shown while the readings can still be read beside it`() {
-        fun goal(target: Float) = frame(startKg = 100f, targetKg = target, perDay = 0.05f)
+        fun goal(target: Float) = undated(today, startKg = 100f, targetKg = target, perDay = 0.05f)
             .let { it.weights(it.window(it.opening)).goal }
         assertTrue(goal(92f))
         assertFalse(goal(60f))
@@ -332,11 +366,7 @@ class ChartWindowTest {
     /** The line reaches both edges, and its height there is on the scale. */
     @Test
     fun `a window between two readings still holds the line`() {
-        val plan = Plan(start, 82.4f, 75.0f, PlanMode.BY_DATE, start.plusDays(152), null)
-        val entries = listOf(0 to 95f, 40 to 85f).map { (day, kg) ->
-            WeightEntry(start.plusDays(day.toLong()), kg, EntrySource.MANUAL)
-        }
-        val frame = ChartFrame(PlanMath.stats(plan, entries, start.plusDays(41)), entries)
+        val frame = frameOf(today = 41, readings = listOf(0 to 95f, 40 to 85f))
         val win = Win(10f, 20f)
         assertEquals(listOf(0, 40), frame.readingsAround(win).map { it.first })
         assertEquals("95 kg falling 0.25 kg a day, on day 10", 92.5f, frame.weights(win).hi, 0.001f)
@@ -347,12 +377,11 @@ class ChartWindowTest {
     fun `the lines a label must clear are the readings, the plan and the trend`() {
         // On the plan's line all the way to day 140, and a trend that lands early.
         val frame = frame(today = 140, finish = 146)
-        val plan = PlanMath.planKgAt(Plan(start, 82.4f, 75.0f, PlanMode.BY_DATE, start.plusDays(152), null), 135)
-        val lines = frame.lines(Win(135f, 154f))
-        assertEquals("the plan and the readings at the left edge", plan, lines.endInclusive, 0.06f)
+        val lines = frame.lines(Win(135f, 154f))!!
+        assertEquals("the plan and the readings at the left edge", onTheLine(135), lines.endInclusive, 0.06f)
         assertEquals("the trend and the plan on the goal", 75.0f, lines.start, 0.001f)
         // Past the last reading only the plan and the trend are left.
-        assertTrue(frame.lines(Win(143f, 154f)).endInclusive < 75.5f)
+        assertTrue(frame.lines(Win(143f, 154f))!!.endInclusive < 75.5f)
     }
 
     /** A window is never wider than the bounds, nor narrower than three days. */
@@ -363,5 +392,95 @@ class ChartWindowTest {
         assertEquals(limits, frame.clamp(Win(-500f, 500f)))
         assertEquals(ChartFrame.MIN_WINDOW_DAYS, frame.clamp(Win(20f, 20.5f)).width, 0.001f)
         assertEquals(limits.x1, frame.clamp(Win(limits.x1 - 1f, limits.x1 + 9f)).x1, 0.001f)
+    }
+
+    /** The day between two fingers stays between them: that is the pinch and the pan. */
+    @Test
+    fun `a pinch keeps the day that is between the fingers`() {
+        val frame = frame()
+        val before = Win(20f, 120f)
+        fun Win.at(across: Float) = x0 + across * width
+        val closer = frame.pinched(before, from = 0.3f, to = 0.3f, spread = 2f)
+        assertEquals("twice as far apart", 50f, closer.width, 0.001f)
+        assertEquals(before.at(0.3f), closer.at(0.3f), 0.001f)
+        val moved = frame.pinched(before, from = 0.3f, to = 0.4f, spread = 1f)
+        assertEquals("a pan alone", 100f, moved.width, 0.001f)
+        assertEquals(before.at(0.3f), moved.at(0.4f), 0.001f)
+        assertEquals("never past what there is", frame.bounds, frame.pinched(before, 0.5f, 0.5f, spread = 0.01f))
+    }
+
+    @Test
+    fun `the finger finds the nearest reading in the window`() {
+        val frame = frameOf(today = 57, readings = listOf(0 to 82.4f, 30 to 81f, 50 to 80f, 57 to 79.6f))
+        val win = Win(25f, 57f)
+        assertEquals(30, frame.nearest(-5f, win)?.first)
+        assertEquals(30, frame.nearest(39f, win)?.first)
+        assertEquals(50, frame.nearest(41f, win)?.first)
+        assertEquals(57, frame.nearest(90f, win)?.first)
+        assertNull("none is fetched from outside it", frame.nearest(10f, Win(5f, 25f)))
+    }
+
+    // ---- what is drawn --------------------------------------------------------
+
+    /** §5: down or up to the goal, and level from the target date on. */
+    @Test
+    fun `the plan line runs from the first day to the goal and stays there`() {
+        assertEquals(listOf(Point(0f, 82.4f), Point(152f, 75f), Point(156f, 75f)), frame().planLine(Win(-2f, 156f)))
+        val part = frame().planLine(Win(50f, 60f))
+        assertEquals(listOf(50f, 60f), part.map { it.day })
+        assertEquals("§5's day 57 is on it", 79.625f, part[0].kg + (part[1].kg - part[0].kg) * 0.7f, 0.001f)
+        assertTrue("there is none before the plan began", frame().planLine(Win(-40f, 0f)).isEmpty())
+    }
+
+    @Test
+    fun `the trend runs from the last reading to the goal on its landing day`() {
+        val frame = frame(finish = 146)
+        assertEquals(
+            listOf(Point(57f, frame.readings.last().second.kg), Point(146f, 75f)), frame.trendLine(frame.plan()),
+        )
+        assertEquals("cut off at the edge", 60f, frame.trendLine(Win(40f, 60f)).last().day, 0f)
+        assertTrue(frame.trendLine(Win(0f, 50f)).isEmpty())
+        assertTrue("without a landing there is none", frame().trendLine(frame.plan()).isEmpty())
+    }
+
+    /** The legend named a trend on plans that have none, and a plan line that was not drawn. */
+    @Test
+    fun `only what is drawn is named`() {
+        val all = frame(finish = 146)
+        assertEquals(setOf(PLAN, BAND, TREND, TODAY), all.layers(all.plan()))
+        assertEquals("moved to before today", setOf(PLAN, BAND), all.layers(Win(10f, 40f)))
+        assertEquals("the first week", setOf(PLAN, BAND, TODAY), frame(today = 3).let { it.layers(it.plan()) })
+        fun openEnded(target: Float) = undated(today, startKg = 100f, targetKg = target, perDay = 0.05f)
+            .let { it.layers(it.plan()) }
+        assertEquals("a goal without a date is a level", setOf(GOAL, TODAY), openEnded(92f))
+        assertEquals("and one out of view is not drawn", setOf(TODAY), openEnded(60f))
+        assertEquals(setOf(TODAY), frameWithoutPlan(0 to 82f, 9 to 81f).let { it.layers(it.plan()) })
+    }
+
+    // ---- weights without a goal -----------------------------------------------
+
+    @Test
+    fun `weights without a goal are a chart as well`() {
+        val frame = frameWithoutPlan(0 to 83f, 5 to 82f, 39 to 80f, today = 40)
+        assertEquals("day 0 is the first weight", firstDay, frame.startDate)
+        assertEquals(ChartRange.PLAN, frame.opening)
+        val win = frame.plan()
+        assertTrue("all of them", 0 in win && 39 in win && 40 in win)
+        assertEquals(WeightSpan(80f, 83f, goal = false), frame.weights(win))
+        assertTrue(frame.planLine(win).isEmpty() && frame.trendLine(win).isEmpty())
+        assertNull(frame.targetDay)
+        assertEquals("a long history opens on what can be read", ChartRange.D90, frameWithoutPlan(0 to 83f, 700 to 80f).opening)
+    }
+
+    /** On the axis it would be one with the dot that marks today there. */
+    @Test
+    fun `a single weight stands clear of the axis`() {
+        val frame = frameWithoutPlan(0 to 82.4f)
+        val weights = frame.weights(frame.plan())
+        assertTrue("$weights", weights.lo < 82f && weights.hi >= 82.4f)
+        assertEquals("a level week too", 81.4f, frameWithoutPlan(*(0..6).map { it to 82.4f }.toTypedArray()).let {
+            it.weights(it.window(ChartRange.D7)).lo
+        }, 0.001f)
+        assertEquals("a goal is still the floor", 75f, frameOf(today = 0).let { it.weights(it.plan()).lo }, 0.001f)
     }
 }

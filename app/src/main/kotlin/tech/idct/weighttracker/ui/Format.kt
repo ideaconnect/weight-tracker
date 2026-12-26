@@ -44,6 +44,9 @@ data class Tile(
     val tone: Tone? = null,
 )
 
+/** How a weight of one day stood against the plan or the goal: as it is written, and said. */
+data class Against(val text: String, val spoken: String, val tone: Tone)
+
 /**
  * Section 12 Copy: warm but factual. Numbers do the encouraging; the app never
  * congratulates or scolds. Dates are ISO, the clock is 24-hour.
@@ -52,6 +55,7 @@ object Format {
 
     val isoDate: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
     val monthDay: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.US)
+    val yearMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
     val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
     private val stamp: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 
@@ -99,13 +103,53 @@ object Format {
     }
 
     /**
+     * What the card over a held finger says of [entry], in the words and the colour the rest
+     * of the app has for it: against the plan's line on that day, and against the goal from
+     * the day it was reached. Nothing before the plan began to ask for anything, and nothing
+     * on a goal without a date.
+     */
+    fun against(stats: PlanStats?, entry: WeightEntry, unit: WeightUnit): Against? {
+        if (stats == null) return null
+        val atGoal = stats.reachedOn?.let { entry.date >= it } == true
+        if (!atGoal && (!stats.dated || entry.date <= stats.startDate)) return null
+        val day = PlanMath.dayIndex(stats.startDate, entry.date)
+        val offKg = entry.kg - if (atGoal) stats.targetKg else PlanMath.planKgAt(stats.plan, day)
+        val aheadKg = -offKg * stats.direction
+        val near = abs(offKg) <= PlanMath.BEHIND_THRESHOLD_KG
+        return Against(
+            text = distance(offKg, unit) + if (atGoal) " vs goal" else " vs plan",
+            spoken = when {
+                !atGoal -> againstPlan(aheadKg, unit)
+                near -> "at the goal"
+                else -> "${overOrUnder(offKg, unit)} the goal"
+            },
+            tone = if (near) Tone.NEUTRAL else if (aheadKg > 0f) Tone.GOOD else Tone.BAD,
+        )
+    }
+
+    private fun againstPlan(aheadKg: Float, unit: WeightUnit): String = when {
+        abs(aheadKg) <= PlanMath.BEHIND_THRESHOLD_KG -> "on plan"
+        aheadKg > 0f -> "${Units.formatWithUnit(aheadKg, unit)} ahead of plan"
+        else -> "${Units.formatWithUnit(-aheadKg, unit)} behind plan"
+    }
+
+    /** The readings in a chart's legend, with what their colour says when it is amber. */
+    fun actualLine(stats: PlanStats?): String = when {
+        stats == null -> "Actual"
+        stats.overGoal -> if (stats.direction > 0f) "Actual · over goal" else "Actual · under goal"
+        stats.behind -> "Actual · behind"
+        else -> "Actual"
+    }
+
+    /**
      * "0.4 kg over" or "0.4 kg under", for a goal already reached. The words are about the
      * weight, so a plan to gain that has slipped back is under its goal and not over it.
      */
-    private fun overOrUnder(stats: PlanStats, unit: WeightUnit): String {
-        val offKg = stats.overGoalKg * stats.direction
-        return Units.formatWithUnit(abs(offKg), unit) + if (offKg > 0f) " over" else " under"
-    }
+    private fun overOrUnder(stats: PlanStats, unit: WeightUnit): String =
+        overOrUnder(stats.overGoalKg * stats.direction, unit)
+
+    private fun overOrUnder(offKg: Float, unit: WeightUnit): String =
+        Units.formatWithUnit(abs(offKg), unit) + if (offKg > 0f) " over" else " under"
 
     /**
      * Home's first card, a label over a figure. Only a plan with a day-to-day line has a
@@ -183,9 +227,7 @@ object Format {
         stats.targetDatePassed -> "target date passed, ${Units.formatWithUnit(stats.leftKg, unit)} to go"
         !stats.dated -> "${Units.formatWithUnit(stats.leftKg, unit)} to the goal"
         !stats.scheduleStarted -> "starting from today"
-        stats.onPlan -> "on plan"
-        stats.aheadKg >= 0 -> "${Units.formatWithUnit(stats.aheadKg, unit)} ahead of plan"
-        else -> "${Units.formatWithUnit(-stats.aheadKg, unit)} behind plan"
+        else -> againstPlan(stats.aheadKg, unit)
     }
 
     /** The goal as a chart and a widget name it: "75.0 goal". */
@@ -251,13 +293,16 @@ object Format {
      * not described as visible.
      */
     fun chartDescription(
-        stats: PlanStats,
+        /** Null on a chart of weights without a goal. */
+        stats: PlanStats?,
         unit: WeightUnit,
         from: LocalDate,
         to: LocalDate,
         today: LocalDate?,
         /** False where the goal is out of view, and the chart only points at it. */
         goalInFrame: Boolean = true,
+        /** False where the frame has been moved to days nobody weighed in on. */
+        weighedIn: Boolean = true,
     ): String = buildString {
         append("Weight chart, ")
         append(from.format(isoDate))
@@ -266,6 +311,11 @@ object Format {
         if (today != null) {
             append(", today ")
             append(today.format(isoDate))
+        }
+        if (!weighedIn) append(", no weights in these days")
+        if (stats == null) {
+            append(", no goal set")
+            return@buildString
         }
         if (!goalInFrame) append(", goal of ${Units.formatWithUnit(stats.targetKg, unit)} further on")
         append(", ")
@@ -467,8 +517,6 @@ object Format {
      */
     fun shortDate(date: LocalDate, today: LocalDate): String =
         date.format(if (date < today.plusYears(1)) monthDay else yearMonth)
-
-    private val yearMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
 
     /**
      * The 4x4's three figures. A plan still running has what is left, what a day asks for and

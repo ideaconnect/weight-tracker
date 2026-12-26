@@ -2,6 +2,7 @@ package tech.idct.weighttracker.e2e
 
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -15,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,6 +39,7 @@ import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.HealthState
 import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.SyncState
+import tech.idct.weighttracker.ui.chart.WeightChart
 import tech.idct.weighttracker.ui.screens.BottomSheetScaffold
 import tech.idct.weighttracker.ui.screens.CalendarPanel
 import tech.idct.weighttracker.ui.screens.DialogScaffold
@@ -116,9 +120,6 @@ class LayoutTest : E2eTestBase() {
             // What a preview draws is the widget's own layout, and the widgets have their own tests.
             .filterNot(::inAPreview)
             .mapNotNull(::layoutOf)
-            // The hint beside the chart's range has two lines too few on this phone. It goes with
-            // the next design of the scrub card.
-            .filterNot { it.layoutInput.text.text.startsWith("drag to scrub") }
             .flatMap(::faults)
         assertTrue("$where: ${faults.joinToString("; ")}", faults.isEmpty())
     }
@@ -340,6 +341,14 @@ class LayoutTest : E2eTestBase() {
         small(scale)
         waitForHome()
         assertScreen("Home $at")
+        val chart = compose.onNodeWithTag("chart")
+        chart.performScrollTo()
+        screenshot("home-$scale")
+        chart.performTouchInput { down(center) }
+        compose.waitUntil(5_000) { nodes(hasTestTag("scrub")).isNotEmpty() }
+        assertTextsAreWhole("Home with a day held $at")
+        screenshot("home-held-$scale")
+        chart.performTouchInput { up() }
         tapTab("History")
         assertScreen("History $at")
         tapTab("Settings")
@@ -389,6 +398,43 @@ class LayoutTest : E2eTestBase() {
         drawn.forEach { (name, screen) ->
             show(smallest.first, scale, smallest.second, screen)
             assertScreen("$name $at")
+        }
+    }
+
+    /**
+     * The chart's card and the hint under it, with weights as wide as they get. The card was as
+     * wide as the usual text needs, so at larger text the figure it is there for had gone.
+     */
+    @Test
+    fun theChartIsReadUnderAFinger() {
+        val heavy = planInPounds(nowKg = 141.7f)
+        for (width in listOf(320.dp, 360.dp)) for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
+            val at = "on $width at ${scale}x"
+            show(width, scale) { WeightChart(heavy.entries, heavy.stats, heavy.settings.unit, heavy.today) }
+            assertTextsAreWhole("the chart $at")
+            val chart = compose.onNodeWithTag("chart")
+            for (across in listOf(0.15f, 0.55f, 0.95f)) {
+                chart.performTouchInput { down(Offset(this.width * across, height * 0.5f)) }
+                compose.waitUntil(5_000) { nodes(hasTestTag("scrub")).isNotEmpty() }
+                assertTextsAreWhole("the card at $across $at")
+                val card = nodes(hasTestTag("scrub")).single().boundsInRoot
+                val whole = chart.fetchSemanticsNode().boundsInRoot
+                assertTrue("the card at $across $at: $card in $whole", card.left >= whole.left && card.right <= whole.right)
+                assertTrue("the card at $across $at: $card in $whole", card.top >= whole.top && card.bottom <= whole.bottom)
+                if (across == 0.95f) screenshot("scrub-${width.value.toInt()}-$scale")
+                chart.performTouchInput { up() }
+                compose.waitUntil(5_000) { nodes(hasTestTag("scrub")).isEmpty() }
+            }
+            val before = compose.onNodeWithTag("legend").fetchSemanticsNode().boundsInRoot.top
+            chart.performTouchInput {
+                pinch(
+                    start0 = Offset(this.width * 0.5f, height * 0.5f), end0 = Offset(this.width * 0.2f, height * 0.5f),
+                    start1 = Offset(this.width * 0.6f, height * 0.5f), end1 = Offset(this.width * 0.9f, height * 0.5f),
+                )
+            }
+            compose.waitUntil(5_000) { nodes(hasText("tap a range to reset", substring = true)).isNotEmpty() }
+            assertTextsAreWhole("the pinched chart $at")
+            assertEquals("a pinch moves nothing $at", before, compose.onNodeWithTag("legend").fetchSemanticsNode().boundsInRoot.top, 0.5f)
         }
     }
 

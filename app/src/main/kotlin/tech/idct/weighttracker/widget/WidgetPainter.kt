@@ -9,19 +9,25 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
+import androidx.compose.ui.geometry.Size
+import androidx.core.content.res.ResourcesCompat
+import tech.idct.weighttracker.R
 import tech.idct.weighttracker.domain.ChartFrame
+import tech.idct.weighttracker.domain.ChartLayer
 import tech.idct.weighttracker.domain.ChartScale
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanStats
+import tech.idct.weighttracker.domain.Point
 import tech.idct.weighttracker.domain.Units
-import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
-import androidx.core.content.res.ResourcesCompat
-import tech.idct.weighttracker.R
-import java.time.format.DateTimeFormatter
+import tech.idct.weighttracker.ui.chart.DateKind
+import tech.idct.weighttracker.ui.chart.Plot
+import tech.idct.weighttracker.ui.chart.dateLabels
+import tech.idct.weighttracker.ui.chart.needsTwoDateRows
+import tech.idct.weighttracker.ui.chart.placePointer
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Glance lays out with RemoteViews, which cannot draw arbitrary paths, so the ring,
@@ -34,20 +40,6 @@ import kotlin.math.min
  * on — never tell a widget how big its cell became, and a layout that sizes itself in
  * dp from that figure draws a small design in the middle of a large cell.
  */
-private val axisDate: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd")
-
-/**
- * Where a line reaches the goal: the day, the date to print, the line's colour, and
- * whether it needs a mark of its own — the plan's landing already carries the hollow
- * goal ring, so only the trend's does.
- */
-private class Landing(
-    val day: Float,
-    val date: java.time.LocalDate,
-    val color: Int,
-    val dot: Boolean,
-)
-
 object WidgetPainter {
 
     /** What the 2x2's percentage is of its ring, at the default text size, and the caption's. */
@@ -174,7 +166,10 @@ object WidgetPainter {
      * the same. [maxTicks] and [maxDates] are budgets: the labels land on round
      * weights and calendar boundaries, as many as fit.
      *
-     * [nameGoal] is for a widget with no room to print the goal beside its chart.
+     * [nameGoal] is for a widget with no room to print the goal beside its chart: the way to
+     * one that is out of view is then written larger.
+     *
+     * The goal's figure is in [goalTypeface], as on the home chart.
      *
      * The figures follow the reader's text size as far as the chart can carry them, see
      * [figureDp]. How big the cell is changes nothing: the home screen sets its scales at a
@@ -184,6 +179,7 @@ object WidgetPainter {
         val unit: WeightUnit,
         val textSp: Float,
         val typeface: Typeface,
+        val goalTypeface: Typeface = typeface,
         val nameGoal: Boolean = false,
         val fontScale: Float = 1f,
     ) {
@@ -204,12 +200,15 @@ object WidgetPainter {
      * and is not that font — the single biggest reason the two charts did not look
      * like each other. Cached because a widget redraw should not read a font file.
      */
-    @Volatile
-    private var mono: Typeface? = null
+    fun mono(context: Context): Typeface = face(context, R.font.robotomono_regular)
 
-    fun mono(context: Context): Typeface = mono ?: runCatching {
-        ResourcesCompat.getFont(context, R.font.robotomono_regular)
-    }.getOrNull().let { it ?: Typeface.MONOSPACE }.also { mono = it }
+    fun monoMedium(context: Context): Typeface = face(context, R.font.robotomono_medium)
+
+    private val faces = ConcurrentHashMap<Int, Typeface>()
+
+    private fun face(context: Context, font: Int): Typeface = faces.getOrPut(font) {
+        runCatching { ResourcesCompat.getFont(context, font) }.getOrNull() ?: Typeface.MONOSPACE
+    }
 
     /**
      * The width a line of Glance [androidx.glance.text.Text] will take, in dp.
@@ -260,12 +259,13 @@ object WidgetPainter {
      * The 4x2 and 4x4 sparklines: the same layers as the home screen's chart, in the
      * same order — gridlines, tolerance band, plan line, trend projection, actual
      * weights and their points — over the window [ChartFrame] opens the home chart on.
-     * A widget cannot be panned, so that window is the only one it has.
+     * A widget cannot be panned, so that window is the only one it has. Where its labels go
+     * is asked of the same functions as well, see `ui/chart/ChartLabels.kt`.
      */
     fun sparkline(
         widthPx: Int,
         heightPx: Int,
-        entries: List<WeightEntry>,
+        frame: ChartFrame,
         stats: PlanStats,
         palette: WidgetPalette,
         density: Float = 1f,
@@ -278,36 +278,18 @@ object WidgetPainter {
         val padY = 5f * density
         val dotR = 2.6f * density
 
-        val span = max(1, stats.spanDays)
-        val frame = ChartFrame(stats, entries)
         val win = frame.sparkline
-        val finishDay = stats.projectedFinish?.let { PlanMath.dayIndex(plan.startDate, it) } ?: 0
+        val layers = frame.layers(win)
         val plotted = frame.readings.filter { (day, _) -> day in win }
 
         // The floor is the lowest weight drawn and carries no padding under it: padding
-        // there leaves the plan line ending in mid-air over a strip of empty plot. The
-        // headroom keeps the topmost dot whole.
+        // there leaves the plan line ending in mid-air over a strip of empty plot. It is found
+        // in the display unit, because it is also the lowest figure. The headroom keeps the
+        // topmost dot whole.
         val weights = frame.weights(win)
-        var lo = weights.lo
+        val lo = if (axes == null) weights.lo else
+            Units.fromDisplay(ChartScale.bottom(Units.toDisplay(weights.lo, axes.unit)), axes.unit)
         val hi = weights.hi + max(0.2f, (weights.hi - weights.lo) * 0.04f)
-
-        // Where each line meets the axis: the plan on its target date, the trend on
-        // the date the weights are actually heading for. Both are worth naming — they
-        // are the two answers the chart exists to give — so they are found before the
-        // gutter is sized, because naming them can cost it a second row.
-        // The projection comes first: where a cell has room for only one of them, its
-        // dot on the axis would otherwise sit there unexplained, while the plan's
-        // landing is the hollow goal ring and reads as the goal without a date on it.
-        val landings = if (axes != null && stats.dated) listOfNotNull(
-            stats.projectedFinish
-                ?.takeIf { finishDay > 0 && finishDay in win }
-                ?.let { Landing(finishDay.toFloat(), it, palette.trend, dot = true) },
-            plan.startDate.plusDays(span.toLong())
-                // Named once when the trend lands on the target date: the projection
-                // above is the label kept, for the reason given there.
-                .takeIf { span in win && finishDay != span }
-                ?.let { Landing(span.toFloat(), it, palette.muted, dot = false) },
-        ) else emptyList()
 
         // Axes claim a left gutter for the weight labels and a strip underneath for
         // the dates; without them the plot uses the whole bitmap as before.
@@ -321,37 +303,47 @@ object WidgetPainter {
         // Digits have no descenders, so a third of a line under the last row is margin
         // enough, and the widget's own padding follows it.
         fun gutter(rows: Int) = if (axes != null) ringRoom + labelPx * (0.1f + rows * 1.2f) else padY
-        // A second row of dates costs the plot a whole label's height. That is affordable
-        // on a cell with room to spare and ruinous on one where the plot is already only
-        // three labels tall, so a small cell keeps one row and shows whichever landing
-        // fits — the projection, by the order above.
-        val dateRows =
-            if (landings.size > 1 && heightPx - gutter(2) - padY >= labelPx * 3f) 2 else 1
-        val gutterB = gutter(dateRows)
-        val plotL = gutterL + padX
+
         // The goal marker sits on the plan's last day, so the plot stops a dot short of
         // the right edge rather than drawing half of one.
-        val plotR = widthPx - padX - dotR
-        val plotT = padY
-        val plotB = heightPx - gutterB
-
-        // How many figures the plot can carry, read off the plot rather than fixed by
-        // the caller — the home screen's chart sizes its own scales this way, and a
-        // widget guessing at three left a 4x4 with a third of the detail it had room
-        // for. The caps are the app's own.
-        val tickBudget = ((plotB - plotT) / (labelPx * 1.8f)).toInt().coerceIn(2, 6)
-
-        // The scale, found in the display unit so a pound reader gets round pounds.
-        // Its first tick is the bottom of the plot, which is what puts the lowest
-        // label on the X axis instead of a few pixels above it; it never rises above
-        // [lo], so nothing that has to be drawn falls off the bottom.
-        val scale = axes?.let {
-            ChartScale.axis(Units.toDisplay(lo, it.unit), Units.toDisplay(hi, it.unit), tickBudget)
+        fun plotWith(dateRows: Int) = Plot(
+            left = gutterL + padX,
+            top = padY,
+            width = widthPx - gutterL - 2 * padX - dotR,
+            height = heightPx - gutter(dateRows) - padY,
+            win = win, lo = lo, hi = hi,
+        )
+        val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = labelPx
+            typeface = axes?.typeface
         }
-        if (scale != null && scale.ticks.isNotEmpty()) lo = Units.fromDisplay(scale.lo, axes.unit)
+        val dateGap = 3f * density
+        // A second row of dates costs the plot a whole label's height. That is affordable
+        // on a cell with room to spare and ruinous on one where the plot is already only
+        // three labels tall, so a small cell keeps one row and shows what fits in it.
+        val dateRows = if (axes != null && plotWith(2).height >= labelPx * 3f &&
+            needsTwoDateRows(frame, plotWith(1), widthPx.toFloat(), dateGap, datePaint::measureText)
+        ) 2 else 1
 
-        fun x(day: Float) = plotL + (day - win.x0) / win.width * (plotR - plotL)
-        fun y(kg: Float) = plotT + (hi - kg) / (hi - lo) * (plotB - plotT)
+        // Out of view, the goal is named with the way to it. In view its ring says where it is
+        // and its figure is beside the plot.
+        val pointer = axes?.takeIf { !weights.goal }?.let {
+            val share = if (it.nameGoal) GOAL_SHARE else SCALE_SHARE
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.onSurface
+                textSize = it.figureDp(heightPx / density, share) * density
+                typeface = it.goalTypeface
+            }
+        }
+        val pointerText = axes?.let { Format.goalPointer(stats, it.unit) }.orEmpty()
+        val way = pointer?.let {
+            placePointer(frame, plotWith(dateRows), Size(it.measureText(pointerText), it.textSize * 1.2f), density)
+        }
+        val plot = way?.plot ?: plotWith(dateRows)
+        val (plotL, plotR) = plot.left to plot.right
+        val (plotT, plotB) = plot.top to plot.bottom
+        fun x(day: Float) = plot.x(day)
+        fun y(kg: Float) = plot.y(kg)
 
         if (axes != null) {
             // A hairline, as on the home screen, and in the same fainter grey. A
@@ -367,11 +359,23 @@ object WidgetPainter {
                 typeface = axes.typeface
                 textAlign = Paint.Align.RIGHT
             }
-            // Round weights in the display unit, exactly as the full chart labels them.
-            scale?.ticks?.forEach { tick ->
-                val gy = y(Units.fromDisplay(tick, axes.unit))
-                canvas.drawLine(plotL, gy, plotR, gy, gridPaint)
-                canvas.drawText(ChartScale.label(tick), plotL - 3f * density, gy + labelPx * 0.36f, labelPaint)
+            // Round weights in the display unit, and the goal's own figure, as on the full chart.
+            val goal = stats.targetKg.takeIf { weights.goal }
+            val rounds = ChartScale.labels(
+                Units.toDisplay(lo, axes.unit), Units.toDisplay(hi, axes.unit),
+                room = plot.height / labelPx,
+                goal = goal?.let { Units.toDisplay(it, axes.unit) },
+            )
+            fun figure(kg: Float, text: String) {
+                canvas.drawLine(plotL, y(kg), plotR, y(kg), gridPaint)
+                canvas.drawText(text, plotL - 3f * density, y(kg) + labelPx * 0.36f, labelPaint)
+            }
+            rounds.forEach { figure(Units.fromDisplay(it, axes.unit), ChartScale.label(it)) }
+            if (goal != null) {
+                labelPaint.color = palette.onSurface
+                labelPaint.typeface = axes.goalTypeface
+                figure(goal, Units.format(goal, axes.unit))
+                labelPaint.typeface = axes.typeface
             }
             // The axes themselves, over the gridlines rather than under them: the
             // lowest gridline now lies exactly along the X axis, and a pale rule
@@ -384,58 +388,29 @@ object WidgetPainter {
             }
             canvas.drawLine(plotL, plotT, plotL, plotB, axisPaint)
             canvas.drawLine(plotL, plotB, plotR, plotB, axisPaint)
-            // The dates under the axis, in two passes. The landings go first and take
-            // whichever row they fit — on a narrow widget the target and the projected
-            // finish are a fortnight apart and their labels are not, so the second
-            // drops to a row of its own rather than being dropped altogether. The
-            // calendar then fills in around whatever they left.
-            labelPaint.textAlign = Paint.Align.CENTER
-            val taken = Array(dateRows) { mutableListOf<Pair<Float, Float>>() }
-            // A landing blocks its column in every row, not just its own: a calendar
-            // tick three days from the target is no use stacked under it, and reads as
-            // clutter rather than as a scale.
-            val claimed = mutableListOf<Pair<Float, Float>>()
-            fun place(day: Float, text: String, color: Int, rows: IntRange, marked: Boolean, dot: Boolean) {
-                val half = labelPaint.measureText(text) / 2f
-                val centre = x(day).coerceIn(half, max(half, widthPx - half))
-                val l = centre - half
-                val r = centre + half
-                val gap = 3f * density
-                fun clashes(spans: List<Pair<Float, Float>>) =
-                    spans.any { (a, b) -> l < b + gap && a - gap < r }
-                if (!marked && clashes(claimed)) return
-                val row = rows.firstOrNull { i -> !clashes(taken[i]) } ?: return
-                taken[row].add(l to r)
-                if (marked) claimed.add(l to r)
-                val tick = if (marked) 4.5f * density else 2.5f * density
-                canvas.drawLine(
-                    x(day), plotB, x(day), plotB + tick,
-                    if (marked) Paint(gridPaint).apply { this.color = color } else gridPaint,
-                )
-                // Where the dotted line ends, on the goal's own level: the axis on a loss
-                // plan, the top of the plot on a gain plan.
-                if (dot) {
-                    canvas.drawCircle(
-                        x(day), y(plan.targetKg), dotR * 0.62f,
-                        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color },
-                    )
+            labelPaint.textAlign = Paint.Align.LEFT
+            val dates = dateLabels(frame, plot, dateRows, widthPx.toFloat(), dateGap, datePaint::measureText)
+            dates.forEach { date ->
+                val calendar = date.kind == DateKind.CALENDAR
+                labelPaint.color = when (date.kind) {
+                    DateKind.TODAY -> palette.accent
+                    DateKind.LANDING -> palette.trend
+                    DateKind.TARGET, DateKind.CALENDAR -> palette.muted
                 }
-                labelPaint.color = color
-                canvas.drawText(
-                    text, centre,
-                    plotB + ringRoom + labelPx * (1f + row * 1.2f),
-                    labelPaint,
+                val at = x(date.day.toFloat())
+                canvas.drawLine(
+                    at, plotB, at, plotB + (if (calendar) 2.5f else 4.5f) * density,
+                    if (calendar) gridPaint else Paint(gridPaint).apply { color = labelPaint.color },
                 )
-                labelPaint.color = palette.muted
+                canvas.drawText(date.text, date.left, plotB + ringRoom + labelPx * (1f + date.row * 1.2f), labelPaint)
             }
-            landings.forEach {
-                place(it.day, it.date.format(axisDate), it.color, 0 until dateRows, true, it.dot)
-            }
-            val dateBudget = ((plotR - plotL) / (labelPaint.measureText("00-00") * 1.7f))
-                .toInt().coerceIn(2, 8)
-            ChartScale.dateTicks(plan.startDate, win.x0, win.x1, dateBudget).forEach { date ->
-                val day = PlanMath.dayIndex(plan.startDate, date).toFloat()
-                place(day, date.format(axisDate), palette.muted, (dateRows - 1) until dateRows, false, false)
+            // Where the dotted line ends, on the goal's own level: the axis on a loss plan, the
+            // top of the plot on a gain plan. Without its date it would be a dot without a name.
+            frame.landingDay?.takeIf { day -> dates.any { it.day == day } }?.let { day ->
+                canvas.drawCircle(
+                    x(day.toFloat()), y(plan.targetKg), dotR * 0.62f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.trend },
+                )
             }
         }
 
@@ -445,20 +420,16 @@ object WidgetPainter {
         canvas.save()
         canvas.clipRect(plotL, 0f, widthPx.toFloat(), plotB)
 
-        if (stats.dated) {
-            val days = listOf(0f, span.toFloat(), max(win.x1, span.toFloat()))
-            val band = Path().apply {
-                days.forEachIndexed { i, day ->
-                    val top = y(PlanMath.planKgAt(plan, day) + PlanMath.TOLERANCE_KG)
-                    if (i == 0) moveTo(x(day), top) else lineTo(x(day), top)
-                }
-                days.asReversed().forEach { day ->
-                    lineTo(x(day), y(PlanMath.planKgAt(plan, day) - PlanMath.TOLERANCE_KG))
-                }
-                close()
+        fun path(points: List<Point>) = Path().apply {
+            points.forEachIndexed { i, (day, kg) ->
+                if (i == 0) moveTo(x(day), y(kg)) else lineTo(x(day), y(kg))
             }
+        }
+        val planLine = frame.planLine(win)
+        if (ChartLayer.BAND in layers) {
+            fun edge(kg: Float) = planLine.map { it.copy(kg = it.kg + kg) }
             canvas.drawPath(
-                band,
+                path(edge(PlanMath.TOLERANCE_KG) + edge(-PlanMath.TOLERANCE_KG).asReversed()).apply { close() },
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
                     color = palette.accent
@@ -471,10 +442,10 @@ object WidgetPainter {
         // is what makes the drawn half of the plan read as the past and the rest as
         // the plan, and on a widget that never moves it is the only mark that does.
         // Dashed and under the readings, so it is a marker rather than a series.
-        if (stats.daysSinceStart in win) {
+        if (ChartLayer.TODAY in layers) {
             canvas.drawLine(
-                x(stats.daysSinceStart.toFloat()), plotT,
-                x(stats.daysSinceStart.toFloat()), plotB,
+                x(frame.today.toFloat()), plotT,
+                x(frame.today.toFloat()), plotB,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 1.4f * density
@@ -485,40 +456,26 @@ object WidgetPainter {
             )
         }
 
-        // §5's plan function: sloped from the start weight to the target, then flat at
-        // the target for however much longer the window runs.
-        val planPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.4f * density
-            color = palette.muted
-            alpha = 217 // 85%
-            pathEffect = DashPathEffect(floatArrayOf(2.4f * density, 2.4f * density), 0f)
-        }
-        if (stats.dated) {
+        if (ChartLayer.PLAN in layers || ChartLayer.GOAL in layers) {
             canvas.drawPath(
-                Path().apply {
-                    moveTo(x(0f), y(plan.startKg))
-                    lineTo(x(span.toFloat()), y(plan.targetKg))
-                    if (win.x1 > span) lineTo(x(win.x1), y(plan.targetKg))
+                path(planLine),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.4f * density
+                    color = palette.muted
+                    alpha = 217 // 85%
+                    pathEffect = DashPathEffect(floatArrayOf(2.4f * density, 2.4f * density), 0f)
                 },
-                planPaint,
             )
-        } else if (weights.goal) {
-            canvas.drawLine(x(win.x0), y(plan.targetKg), x(win.x1), y(plan.targetKg), planPaint)
         }
 
         // §13's projection, in blue: never the status colour, and never mistakable for
         // the grey plan line it exists to be compared with. Clamped to the right edge,
         // as on the home screen: a landing too far out to be framed is one the dotted
         // line runs off the edge towards, at the slope it really has.
-        val last = frame.readings.lastOrNull()
-        if (stats.dated && finishDay > 0 && last != null) {
-            val from = last.first.toFloat()
-            val xEnd = min(finishDay.toFloat(), win.x1)
-            val f = if (finishDay > from) ((xEnd - from) / (finishDay - from)).coerceIn(0f, 1f) else 1f
-            val yEnd = stats.currentKg + (plan.targetKg - stats.currentKg) * f
-            canvas.drawLine(
-                x(from), y(stats.currentKg), x(xEnd), y(yEnd),
+        if (ChartLayer.TREND in layers) {
+            canvas.drawPath(
+                path(frame.trendLine(win)),
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 1.6f * density
@@ -530,13 +487,8 @@ object WidgetPainter {
 
         val line = frame.readingsAround(win)
         if (line.size >= 2) {
-            val path = Path()
-            line.forEachIndexed { index, (day, entry) ->
-                val px = x(day.toFloat())
-                if (index == 0) path.moveTo(px, y(entry.kg)) else path.lineTo(px, y(entry.kg))
-            }
             canvas.drawPath(
-                path,
+                path(line.map { (day, entry) -> Point(day.toFloat(), entry.kg) }),
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 2.2f * density
@@ -566,9 +518,9 @@ object WidgetPainter {
         }
 
         // The goal, hollow, where the plan reaches it.
-        if (stats.dated && span in win) {
+        frame.targetDay?.takeIf { it in win }?.let { day ->
             canvas.drawCircle(
-                x(span.toFloat()), y(plan.targetKg), 3.5f * density,
+                x(day.toFloat()), y(plan.targetKg), 3.5f * density,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 1.4f * density
@@ -581,30 +533,15 @@ object WidgetPainter {
             canvas.drawCircle(x(day.toFloat()), y(entry.kg), 4f * density, dotPaint)
         }
 
-        // Out of view, the goal is still named, with the way to it. In view its ring says
-        // where it is, and its figure is on the axis or in the widget's own header, or here.
-        val figure = axes?.let { Units.format(stats.targetKg, it.unit) }
-        val onAxis = scale?.ticks.orEmpty().any { ChartScale.label(it) == figure }
-        if (axes != null && (!weights.goal || axes.nameGoal && !onAxis)) {
-            val share = if (axes.nameGoal) GOAL_SHARE else SCALE_SHARE
-            val goalPx = axes.figureDp(heightPx / density, share) * density
-            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = palette.onSurface
-                textSize = goalPx
-                typeface = axes.typeface
-            }
-            val label =
-                if (weights.goal) Format.goalLabel(stats.targetKg, axes.unit)
-                else Format.goalPointer(stats, axes.unit)
+        if (pointer != null && way != null) {
             val pad = 3f * density
-            val width = text.measureText(label)
-            val left = if (frame.goalLabelRight) widthPx - padX - width else plotL + 2f * pad
-            val top = if (frame.goalLabelTop) plotT else plotB - pad - goalPx * 1.2f
+            val (left, top) = way.at
             canvas.drawRoundRect(
-                RectF(left - pad, top, left + width + pad, top + goalPx * 1.2f), pad, pad,
+                RectF(left - pad, top, left + pointer.measureText(pointerText) + pad, top + pointer.textSize * 1.2f),
+                pad, pad,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.background },
             )
-            canvas.drawText(label, left, top + goalPx * 0.95f, text)
+            canvas.drawText(pointerText, left, top + pointer.textSize * 0.95f, pointer)
         }
         canvas.restore()
         return bitmap

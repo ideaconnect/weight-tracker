@@ -482,15 +482,16 @@ private fun androidx.glance.layout.ColumnScope.Chart(
     val stats = data.stats!!
     val context = LocalContext.current
     val render = Render(widthDp, heightDp, pixelsPerDp())
+    val frame = chartFrame(context, stats, data)
     Picture(
         look,
-        description = spokenChart(stats, data),
+        description = spokenChart(frame, stats, data),
         modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
     ) { palette ->
         WidgetPainter.sparkline(
             widthPx = render.width,
             heightPx = render.height,
-            entries = data.entries,
+            frame = frame,
             stats = stats,
             palette = palette,
             density = render.scale,
@@ -499,6 +500,7 @@ private fun androidx.glance.layout.ColumnScope.Chart(
                 data.unit,
                 textSp = 9.5f,
                 typeface = WidgetPainter.mono(context),
+                goalTypeface = WidgetPainter.monoMedium(context),
                 nameGoal = nameGoal,
                 fontScale = context.resources.configuration.fontScale,
             ),

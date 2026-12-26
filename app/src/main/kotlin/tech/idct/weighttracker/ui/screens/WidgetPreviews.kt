@@ -32,20 +32,18 @@ internal fun WidgetKind.cell(fourColumns: Dp) = DpSize(fourColumns * columns / 4
 private val ROW = 84.dp
 
 /**
- * Where the pictures are composed: off the main thread, which has a screen to open, and on
- * one thread at a time. Composed on several, now and then a widget of Glance never comes.
- */
-private val composing = Dispatchers.Default.limitedParallelism(1)
-
-/**
  * The widget itself, composed for a launcher and shown in the app, so that the gallery cannot
  * show anything a home screen would not.
+ *
+ * On the main thread, as Glance composes the ones on a home screen. On another one it tells
+ * Compose of its changes from there, and that can meet an animation of this screen while the
+ * main thread is changing it, which ends the app.
  */
 @Composable
 internal fun WidgetPreview(kind: WidgetKind, data: WidgetData, cell: DpSize, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val views by produceState<RemoteViews?>(initialValue = null, context, kind, data, cell) {
-        value = withContext(composing) { kind.widget(data).compose(context, size = cell) }
+        value = withContext(Dispatchers.Main) { kind.widget(data).compose(context, size = cell) }
     }
     AndroidView(
         factory = ::WidgetPicture,

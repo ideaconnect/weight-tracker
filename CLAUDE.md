@@ -347,37 +347,44 @@ and not about the plan, on Home, the 4x2 and the 4x4.
 - The header of the 4x2 gives way to its chart, and not the other way round. A launcher
   that reports the bare 250x110 left the plot 18 dp under two lines of figures, 10 dp at
   1.3x text; it has 33 and 38 now. Under `MIN_CHART_DP` (60) the header is one line: the
-  weight, the week, and the goal where `textWidthDp` says it fits. One that does not fit is
-  written on the chart (`Axes.nameGoal`), unless the axis prints it, and is spoken with the week.
+  weight, the week, and the goal where `textWidthDp` says it fits. One that does not fit
+  is spoken with the week. The chart prints the goal's figure in bold beside the plot
+  whenever its level is in view, and `Axes.nameGoal` lets the pointer to a goal out of
+  view grow further with the reader's text.
 - The margins of the home chart are the prototype's shares of the box until the figures
   need more. The gutter is as wide as its widest weight and the strip below holds two
   rows of dates, both measured in the reader's text size: fixed at 34/331, the gutter
-  printed "83.0" as "33.0" at 2.0x. The gesture code lives in `pointerInput(Unit)`, so it
-  reads the gutter through `rememberUpdatedState` like everything else that can change.
-- A chart's floor is the lowest weight it draws, and that floor is its own lowest
-  label. `ChartScale.axis` returns the two together because they cannot be chosen
-  apart. The floor is that weight exactly, not the round number under it: rounding
-  it down put a 74.5 kg goal 0.5 kg above the axis while the projection's landing
-  dot — then drawn on the axis by construction — sat correctly on it, and
-  two marks of the same finish on two different lines is the chart being wrong
-  about its own subject. So a floor that is already round keeps the plain ladder it
-  always had, and one that is not is a label in its own right with the round
-  weights carrying the grid above it, the first of them dropped when it would sit
-  close enough to the floor's label to smudge it. Whatever lands on that floor is a
-  point — the goal ring, the dot on the lowest reading — and points are drawn under
-  a clip of their own that reaches a few dp past the axis. Both charts learned that
-  the same way: a clip stopping at the axis draws them as half moons. The goal
-  label sits to the right of the ring, or against the plot's edge where the window
-  keeps no room there, and always clear of every line that crosses its width
-  (`ChartFrame.lines`): beside the ring it covered the last readings in the week
-  before the goal. Neither `ChartFrame.weights` nor the widget
-  sparkline pads below that floor — padding there is what left the plan line
-  ending in mid-air — and the tolerance band, which reaches TOLERANCE_KG lower, is
-  clipped to the plot instead of being allowed to push the floor down. Both charts
-  therefore clip their data layers at the plot's bottom; without it the band paints
-  down into the strip the dates live in.
-  The step for the floor is picked for tightness and the label budget only thins
-  out which weights get printed — deriving the step from the budget instead is
+  printed "83.0" as "33.0" at 2.0x. How many weights are named follows from the plot's
+  height (`ChartScale.labels`).
+- The gestures live in `Modifier.chartGestures`, in `pointerInput(Unit)`, and outlive
+  every change of plan. What they read and what they write to therefore goes through
+  `rememberUpdatedState`: a pinch wrote to the window of the plan before, and the chart
+  stood still. Nothing is consumed before the first movement: one finger up or down
+  belongs to the page, sideways or a rest of 100 ms reads a day, two fingers zoom and
+  pan.
+- A chart's floor is the lowest weight it draws, and that floor is its own lowest label.
+  `ChartScale.axis` returns the two together because they cannot be chosen apart. The
+  floor is that weight exactly, not the round number under it: rounding it down put a
+  74.5 kg goal 0.5 kg above the axis while the projection's landing dot — then drawn on
+  the axis by construction — sat correctly on it, and two marks of the same finish on
+  two different lines is the chart being wrong about its own subject. So a floor that is
+  already round keeps the plain ladder it always had, and one that is not is a label in
+  its own right with the round weights carrying the grid above it, the first of them
+  dropped when it would sit close enough to the floor's label to smudge it. Whatever
+  lands on that floor is a point — the goal ring, the dot on the lowest reading — and
+  points are drawn under a clip of their own that reaches a few dp past the axis. Both
+  charts learned that the same way: a clip stopping at the axis draws them as half
+  moons. The goal's figure is in the gutter, in bold. Its name is on the plot only
+  within its own height of the ring (`goalLabel`), clear of every line that crosses its
+  width (`ChartFrame.lines`), or not at all. A goal without a date has no ring. The
+  pointer to a goal out of view (`placePointer`) takes a corner no line comes near, or a
+  row of its own above the plot. Neither `ChartFrame.weights` nor the widget sparkline
+  pads below that floor — padding there is what left the plan line ending in mid-air —
+  and the tolerance band, which reaches TOLERANCE_KG lower, is clipped to the plot
+  instead of being allowed to push the floor down. Both charts therefore clip their data
+  layers at the plot's bottom; without it the band paints down into the strip the dates
+  live in. The step for the floor is picked for tightness and the label budget only
+  thins out which weights get printed — deriving the step from the budget instead is
   what makes a three-label widget drop 74.4 all the way to 70.
 - A picture that has to match its box needs the rows around it to have imposed
   heights, not measured ones. Glance text comes out a few dp under what
@@ -527,10 +534,13 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   pictures from `Picture`, never from one palette. `PhoneLook.now` is what redraws a
   live widget for a new text size.
 - The gallery shows the real widgets (`WidgetPreview`), so there is no second drawing to
-  keep in step. It composes them on one thread: on several, Glance now and then never
-  answers. The pictures in the launcher's own list are painted by the widgets as well.
-  After a change to how a widget looks run `e2e/widget_previews.py`, or
-  `widget-previews` fails.
+  keep in step. It composes them on the main thread, where Glance composes the placed
+  ones too. On another one Glance tells Compose of its changes from there, and that can
+  meet an animation the main thread is just changing, which ends the app
+  ("IndexOutOfBounds" in `Transition`). It was seen once in all the runs there have
+  been, so `widget-gallery` holds the thread and not the crash. The pictures in the
+  launcher's own list are painted by the widgets as well. After a change to how a widget
+  looks run `e2e/widget_previews.py`, or `widget-previews` fails.
 - There is one overlay slot, so a dialog opened from a sheet *replaces* it, and
   dismissing that dialog therefore threw the sheet away too. Somebody who tapped the bin
   on the edit sheet, read what deleting would cost and decided against it lost the
@@ -595,22 +605,27 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   is a pan away rather than gone. That window is fixed, so the mark on today is the
   thing that moves. It opened on the road ahead once, today at the left edge, and the
   drawing was the same every morning because the window walked along with the day.
-- A chart opens on the whole plan only while the whole plan can be read. From 30 kg
-  away the 0.6 kg band is two pixels tall and the readings are a smear along the plan
-  line, so nobody could see whether they were ahead. `ChartFrame.opening` therefore
-  picks the plan up to `LEGIBLE_KG` (12 kg), and not in the first quarter of a plan
-  longer than half a year; otherwise the last 90 days, or 30 where 90 would cover more
-  than those 12 kg as well. A widget cannot be panned, so that window is the only one
-  it has. An undated goal has no day to be out of view on and is left off the scale by
-  weight instead. A dated goal is on the scale from its day onwards, not only while that day
-  is in view: the plan line runs on at the goal, and "further on" is wrong once it has gone
-  by. A window past that day has no ring, and names the goal in the gutter and not on the
-  plot. The trend is on the scale as far as it is drawn (`ChartFrame.trendAcross`), because
-  ahead of a loss plan it is the lowest line there is. `ChartWindowTest` pins the rule in
-  the figure it protects: whatever a plan opens on, the band is at least a fifteenth of the
-  plot's height.
-  `e2e/chart_matrix.py` draws 28 plans, from a week to two years, as the app and both
-  widgets would, on one sheet in under a minute. Look at it after any change to a chart.
+- A chart opens on the whole plan only while the whole plan can be read. From 30 kg away
+  the 0.6 kg band is two pixels tall and the readings are a smear along the plan line,
+  so nobody could see whether they were ahead. `ChartFrame.opening` therefore picks the
+  plan up to `LEGIBLE_KG` (12 kg), and not in the first quarter of a plan longer than
+  half a year; otherwise the last 90 days, or 30 where 90 would cover more than those 12
+  kg as well. Nor on more days than `readableDays` allows, one dp a day. The widgets are
+  given the phone's width for that and not their cell's, or the two would open on
+  different days. Once a plan is over its rate counts no more, only what the 90 days
+  hold. Every range reaches back to the last reading. `stats` is null without a plan:
+  day 0 is then the first reading and the scale at least 1 kg. A widget cannot be
+  panned, so that window is the only one it has. An undated goal has no day to be out of
+  view on and is left off the scale by weight instead. A dated goal is on the scale from
+  its day onwards, not only while that day is in view: the plan line runs on at the
+  goal, and "further on" is wrong once it has gone by. A window past that day has no
+  ring, and names the goal in the gutter and not on the plot. The trend is on the scale
+  as far as it is drawn (`ChartFrame.trendLine`), because ahead of a loss plan it is the
+  lowest line there is. `ChartWindowTest` pins the rule in the figure it protects:
+  whatever a plan opens on, the band is at least a fifteenth of the plot's height.
+  `e2e/chart_matrix.py` draws 43 histories, from one weight to three years, as the app
+  and both widgets would, on one sheet in under a minute. Look at it after any change to
+  a chart.
 - Neither chart draws a reading dated after today, and `ChartFrame.readings` is the
   only list they draw from. The home chart used to stop its window at today but keep
   the row, which pulled a line across the plot towards 2036.
@@ -639,15 +654,22 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   should have been dropped, dropped at 1.5x where it should have been kept. Multiply
   the dp figure by the bitmap's own scale (`render.scale`, not the display density,
   which `Render`'s pixel budget may undercut).
-- Under the axis there are two rows for dates: the landings take the first, the
-  calendar fills in below them — and takes the first itself when no landing is in
-  view, which is every 7d, 30d and 90d window and every undated plan. A row with no
-  room left below the axis is not offered at all: the widget's strip may only have room
-  for one, the figures in it are sp, and a Canvas does not clip. A day is named once,
-  on both charts: the trend can land on the target date, and the calendar can fall
-  on a landing, and each printed the same date twice in two colours, one row under
-  the other. The trend's landing goes first and is the label kept, because it
-  carries the dot that would otherwise sit on the axis unexplained.
+- Under the axis there are two rows for dates: the landings take the first and the
+  calendar the one below, or the only one when no landing is in view. Today is placed
+  before anything else, in the calendar's row, and is always named; then the trend's
+  landing, the target date, the calendar (`dateLabels`). A widget takes the second row
+  only when a day of the plan would lose its date without it. Over 330 days the dates
+  carry their year. A row with no room left below the axis is not offered at all: the
+  widget's strip may only have room for one, the figures in it are sp, and a Canvas does
+  not clip. A day is named once, on both charts: the trend can land on the target date,
+  and the calendar can fall on a landing, and each printed the same date twice in two
+  colours, one row under the other. The trend's landing goes first and is the label
+  kept, because it carries the dot that would otherwise sit on the axis unexplained.
+- What a chart shows is decided outside the drawing: `ChartFrame` has the days, the
+  lines and the scale, `ChartLabels.kt` the places of all texts, `Format.against` the
+  words and colour of the card over a held finger, `Format.actualLine` the legend.
+  `ChartPainter` places everything once per size and then only draws, so a finger on the
+  chart measures nothing again. The chosen range is `rememberSaveable`, a pinch is not.
 - Widgets is reached two ways and they are not the same navigation. From the Settings
   row it is a drill-down (`navigateSingle`), so back returns to Settings. From an
   intent — a widget's own tap, the paywall — it is a bar-carrying screen arriving

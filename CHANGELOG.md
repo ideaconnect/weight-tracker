@@ -1296,6 +1296,45 @@ Five things asked for after living with the app on a phone.
   a widget does not advise the tap that opened it, the unit stands on the line of the
   large weight, and the title of the Plan tab is as high as the others.
 
+- **Weights without a goal are a chart too.** Home showed no chart until a goal was set.
+  It draws the weights from the first one on now, with today marked and the ranges 7d,
+  30d, 90d and All.
+
+- **The page scrolls when a swipe starts on the chart.** The chart took every finger for
+  itself. Move sideways or rest a moment to read a day, swipe up or down to scroll, use
+  two fingers to zoom.
+
+- **The goal is named beside the chart and no longer covers it.** Its weight stands in
+  bold among the others whenever its height is in view. The pointer to a goal further on
+  keeps clear of every line, on the widgets as well.
+
+- **The card over a held finger says what the rest of the app says.** It could call a
+  day behind that Home called on plan, and it measured a reached goal against the old
+  plan. It uses the same words and colours now, says nothing about a plan before its
+  first day, and fits its text at every size.
+
+- **Long charts can be read.** A chart longer than about eleven months prints years, so
+  no date appears twice. A plan with more days than the screen can tell apart opens on
+  the last 90 days, in the app and on the widgets.
+
+- **A range is never empty.** 7d, 30d and 90d reach back to the last weight when it is
+  older than that.
+
+- **Today always has its date under the chart.** It was missing when the end of the plan
+  was close. The widgets print it as well.
+
+- **The legend names only what is drawn.** It listed a trend or a plan that was not in
+  view, and called a weight over a reached goal behind.
+
+- **The chosen range stays.** It was lost after a look at another screen or a turn of
+  the phone.
+
+- **The weights beside the chart no longer run into each other at large text.** How many
+  are printed follows from the chart's height.
+
+- **The widget gallery can no longer end the app.** It drew its previews on a thread of
+  its own, and in rare cases that met an animation of the screen that was just changing.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

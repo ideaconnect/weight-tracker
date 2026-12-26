@@ -1,7 +1,7 @@
 package tech.idct.weighttracker.domain
 
-import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -31,6 +31,41 @@ object ChartScale {
     /** Gridlines closer together than this are noise rather than a scale. */
     private const val GRID_LIMIT = 12
 
+    /** The most weights a plot names, however tall it is. */
+    private const val MOST_LABELS = 6
+
+    /** From one figure to the next, in heights of a figure: as they are counted, and at the least. */
+    private const val LABEL_PITCH = 1.6f
+    private const val LEAST_PITCH = 1.2f
+
+    /**
+     * The weights to print beside a plot from [lo] to [hi] that is as tall as [room] figures
+     * are, one on top of the other. The [goal] has a figure of its own, so a weight that it
+     * would touch is left to it. On a low plot that can be all of them, and one weight is no
+     * scale: then the weight on the grid that is furthest from the goal goes with it, if there
+     * is room.
+     */
+    fun labels(lo: Float, hi: Float, room: Float, goal: Float? = null): List<Float> {
+        val apart = (hi - lo) / room * LEAST_PITCH
+        val weights = axis(lo, hi, (room / LABEL_PITCH).toInt().coerceIn(2, MOST_LABELS), apart).ticks
+        if (goal == null) return weights
+        fun clear(kg: Float) = abs(kg - goal) >= apart
+        return weights.filter(::clear).ifEmpty {
+            listOfNotNull(axis(lo, hi, GRID_LIMIT).ticks.maxByOrNull { abs(it - goal) }?.takeIf(::clear))
+        }
+    }
+
+    /**
+     * The bottom of a plot whose lowest weight is [lo]. A weight that is one decimal in the
+     * display unit is snapped to it, so that a whole kilogram is recognised as one; a goal set
+     * in kilograms and read in pounds is not, and stays exactly where it is: floored to a
+     * tenth, the axis said 176.3 under a goal of 176.4.
+     */
+    fun bottom(lo: Float): Float {
+        val tenth = roundTo(lo, 0.1f)
+        return if (abs(tenth - lo) < 1e-3f) tenth else lo
+    }
+
     /**
      * The scale for a plot whose bottom edge is its axis.
      *
@@ -50,23 +85,20 @@ object ChartScale {
      * close to the bottom label that the two read as a smudge.
      *
      * The step is chosen for tightness — 74.4 stays 74.4 rather than becoming 70 —
-     * and [maxTicks] only thins out which of those weights get printed.
+     * and [maxTicks] only thins out which of those weights get printed. [apart] is the
+     * least there has to be between two of them.
      */
-    fun axis(lo: Float, hi: Float, maxTicks: Int): Axis {
+    fun axis(lo: Float, hi: Float, maxTicks: Int, apart: Float = 0f): Axis {
         if (hi <= lo || maxTicks < 1) return Axis(lo, emptyList())
         val step = WEIGHT_STEPS.firstOrNull { s ->
             countFrom(floorTo(lo, s), hi, s) in 2..GRID_LIMIT
         } ?: return Axis(lo, emptyList())
-        // The bottom is its own lowest label. A weight that is one decimal in the display
-        // unit is snapped to it, so that a whole kilogram is recognised as one; a goal set
-        // in kilograms and read in pounds is not, and stays exactly where it is: floored
-        // to a tenth, the axis said 176.3 under a goal of 176.4.
-        val tenth = roundTo(lo, 0.1f)
-        val bottom = if (abs(tenth - lo) < 1e-3f) tenth else lo
+        val bottom = bottom(lo)
         val count = countFrom(floorTo(bottom, step), hi, step)
         for (stride in 1..count) {
-            val ticks = ladder(bottom, hi, step, step * stride)
-            if (ticks.size <= maxTicks) return Axis(bottom, ticks)
+            val ticks = ladder(bottom, hi, step, step * stride, apart)
+            val roomy = ticks.zipWithNext { a, b -> b - a }.all { it >= apart - 1e-3f }
+            if (ticks.size <= maxTicks && roomy) return Axis(bottom, ticks)
         }
         return Axis(bottom, listOf(bottom))
     }
@@ -76,7 +108,7 @@ object ChartScale {
      * first, then the round weights above it. Anchored on the bottom when the bottom
      * is itself one of them, so an axis of whole kilograms stays whole kilograms.
      */
-    private fun ladder(bottom: Float, hi: Float, step: Float, grid: Float): List<Float> {
+    private fun ladder(bottom: Float, hi: Float, step: Float, grid: Float, apart: Float): List<Float> {
         val onGrid = abs(bottom / step - Math.round(bottom / step)) < 1e-3f
         val ticks = ArrayList<Float>()
         val first: Float
@@ -85,7 +117,7 @@ object ChartScale {
         } else {
             ticks.add(bottom)
             val above = ceilTo(bottom, grid)
-            first = if (above - bottom < grid * 0.5f) above + grid else above
+            first = if (above - bottom < max(grid * 0.5f, apart)) above + grid else above
         }
         var i = 0
         while (first + i * grid <= hi + grid * 1e-3f) {
@@ -149,38 +181,35 @@ object ChartScale {
      * Calendar-aligned date ticks for the window of day indices [x0, x1] relative
      * to [startDate]: every day, every other day, Mondays, alternate Mondays,
      * month starts, then coarser — the finest that fits [maxTicks] labels.
+     *
+     * The days of a window are counted and never listed: a pinch asks for this with every
+     * step, and three years of days are a thousand.
      */
     fun dateTicks(startDate: LocalDate, x0: Float, x1: Float, maxTicks: Int): List<LocalDate> {
         val from = startDate.plusDays(ceil(x0).toLong())
         val to = startDate.plusDays(floor(x1).toLong())
         if (to.isBefore(from) || maxTicks < 1) return emptyList()
-        val limit = max(1, maxTicks)
-        val days = daysBetween(from, to)
-        for (rule in RULES) {
-            val ticks = days.filter(rule)
-            if (ticks.size <= limit) return ticks
+        for ((every, anchor) in DAY_STEPS) {
+            val first = from.plusDays(Math.floorMod(anchor - from.toEpochDay(), every))
+            if (Math.floorDiv(to.toEpochDay() - first.toEpochDay(), every) < maxTicks) {
+                return upTo(to, first) { it.plusDays(every) }
+            }
+        }
+        val firsts = upTo(to, from.minusDays(1).with(TemporalAdjusters.firstDayOfNextMonth())) { it.plusMonths(1) }
+        for (every in MONTH_STEPS) {
+            val ticks = firsts.filter { (it.monthValue - 1) % every == 0 }
+            if (ticks.size <= maxTicks) return ticks
         }
         // Beyond a decade in one window: every Nth January.
-        val januaries = days.filter { it.dayOfMonth == 1 && it.monthValue == 1 }
-        val every = ceil(januaries.size / limit.toFloat()).toInt().coerceAtLeast(1)
+        val januaries = firsts.filter { it.monthValue == 1 }
+        val every = ceil(januaries.size / maxTicks.toFloat()).toInt()
         return januaries.filterIndexed { index, _ -> index % every == 0 }
     }
 
-    private fun daysBetween(from: LocalDate, to: LocalDate): List<LocalDate> =
-        generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList()
+    private fun upTo(last: LocalDate, first: LocalDate, next: (LocalDate) -> LocalDate): List<LocalDate> =
+        generateSequence(first, next).takeWhile { it <= last }.toList()
 
-    /** 1970-01-05 was a Monday, so weeks are counted from epoch day 4. */
-    private fun weekIndex(date: LocalDate): Long = Math.floorDiv(date.toEpochDay() - 4, 7L)
-
-    private val RULES: List<(LocalDate) -> Boolean> = listOf(
-        { true },
-        { it.toEpochDay() % 2 == 0L },
-        { it.dayOfWeek == DayOfWeek.MONDAY },
-        { it.dayOfWeek == DayOfWeek.MONDAY && weekIndex(it) % 2 == 0L },
-        { it.dayOfMonth == 1 },
-        { it.dayOfMonth == 1 && it.monthValue % 2 == 1 },
-        { it.dayOfMonth == 1 && it.monthValue in setOf(1, 4, 7, 10) },
-        { it.dayOfMonth == 1 && it.monthValue in setOf(1, 7) },
-        { it.dayOfMonth == 1 && it.monthValue == 1 },
-    )
+    /** A step in days, and a day it starts from: 1970-01-05 was a Monday, and epoch day 4. */
+    private val DAY_STEPS = listOf(1L to 0L, 2L to 0L, 7L to 4L, 14L to 4L)
+    private val MONTH_STEPS = listOf(1, 2, 3, 6, 12)
 }
