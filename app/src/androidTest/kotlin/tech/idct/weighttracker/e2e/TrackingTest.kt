@@ -1,7 +1,11 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -12,8 +16,11 @@ import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanState
 import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.Tone
 import java.time.LocalDate
+import kotlin.math.abs
 
 /** Logging, the plan verdicts, and the finish line. */
 class TrackingTest : E2eTestBase() {
@@ -82,6 +89,11 @@ class TrackingTest : E2eTestBase() {
         resetApp(seed = true, behind = true)
         launchApp()
         waitFor("behind", substring = true)
+        // A good week is green on a plan that is behind: the figure is about the week.
+        val stats = runBlocking { stats() }
+        assertEquals("the fixture's week", Tone.GOOD, Format.weekTone(stats, WeightUnit.KG))
+        assertEquals(colours.onTrack, colourOf(Format.weekChange(stats, WeightUnit.KG)))
+        assertEquals(colours.behind, colourOf(Format.aheadLine(stats, WeightUnit.KG)))
         screenshot("behind-home")
         tapTab("Plan")
         waitFor("Left to go")
@@ -228,7 +240,12 @@ class TrackingTest : E2eTestBase() {
         launchApp()
         waitFor("Time is up")
         waitFor("Target date passed")
+        assertFigures("STARTED AT" to "82.4", "LOST" to "6.7", "STILL TO GO" to "0.7")
         screenshot("time-is-up")
+        runBlocking { repo.updateSettings { it.copy(unit = WeightUnit.LB) } }
+        waitFor("165.3 lb", substring = true)
+        assertFigures("STARTED AT" to "181.7", "LOST" to "14.8", "STILL TO GO" to "1.5")
+        runBlocking { repo.updateSettings { it.copy(unit = WeightUnit.KG) } }
 
         val target = runBlocking { repo.plan()!!.targetKg }
         assertEquals(75.0f, target, 0.001f)
@@ -275,6 +292,9 @@ class TrackingTest : E2eTestBase() {
 
         waitFor("Target date passed")
         waitFor("New plan for 75.0 kg")
+        // What is left, and not a target for a today the plan does not have.
+        waitFor("To the goal")
+        assertNotVisible("Today's target")
         screenshot("missed-card-on-home")
         tapTab("Plan")
         waitFor("Target date passed")
@@ -441,6 +461,8 @@ class TrackingTest : E2eTestBase() {
         // §5's own worked example: 7.4 kg over 152 days. Nothing to warn about, and
         // the figure is the plan's own rate rather than Home's catch-up one.
         waitFor("a steady pace", substring = true)
+        waitFor("0.04 kg per day from today")
+        waitFor("The plan line runs at 0.34 kg a week", substring = true)
         screenshot("plan-draft-steady")
 
         // Down to a pace more than most guidance suggests, one 0.5 kg step at a time.
@@ -485,10 +507,215 @@ class TrackingTest : E2eTestBase() {
         tapByDescription("Log weight")
         logWeightViaKeypad("75.0")
         waitFor("You did it")
+        assertFigures("STARTED AT" to "82.4", "NOW" to "75.0", "DAYS" to "57")
         screenshot("trophy")
 
         tap("Keep tracking")
         waitFor("75.0", substring = true)
         screenshot("after-celebration")
+    }
+
+    /**
+     * The goal was met on day 57 by a reading that came in with a sync, and nobody opened
+     * the app until ten days later. The trophy counts to the day it was met. In pounds,
+     * and on to the next goal from the trophy's own button.
+     */
+    @Test
+    fun theTrophyCountsToTheDayTheGoalWasMet() {
+        resetApp(seed = false)
+        val today = LocalDate.now()
+        savePlan(startKg = 82.4f, targetKg = 75f, startedDaysAgo = 67)
+        runBlocking {
+            repo.saveManualEntry(today.minusDays(67), 82.4f)
+            repo.mergeHealthConnectEntries(
+                listOf(WeightEntry(today.minusDays(10), 75f, EntrySource.HEALTH_CONNECT, recordedAt = 1L))
+            )
+            repo.updateSettings { it.copy(unit = WeightUnit.LB) }
+        }
+        launchApp()
+        waitFor("You did it")
+        waitFor("165.3 lb", substring = true)
+        assertFigures("STARTED AT" to "181.7", "NOW" to "165.3", "DAYS" to "57")
+        screenshot("trophy-in-pounds")
+
+        compose.onNodeWithTag("success-new-goal").performClick()
+        waitFor("A new plan")
+        assertNotVisible("You did it")
+        screenshot("the-next-goal")
+        assertEquals("shown once", runBlocking { repo.plan()!!.key }, runBlocking { repo.settings().celebratedPlanKey })
+    }
+
+    /**
+     * Somebody else on the scale: 62.0 kg meets the goal, the trophy is closed and the day
+     * is corrected. The plan runs on, so its real finish is still to be celebrated.
+     */
+    @Test
+    fun aFinishThatWasTakenBackIsCelebratedWhenItComes() {
+        resetApp(seed = true)
+        launchApp()
+        waitForHome()
+        tapByDescription("Log weight")
+        logWeightViaKeypad("62.0")
+        waitFor("You did it")
+        tap("Keep tracking")
+        waitFor("Holding")
+
+        tapByDescription("Log weight")
+        logWeightViaKeypad("79.2")
+        waitFor("0.4 kg ahead")
+        assertNotVisible("You did it")
+        screenshot("running-again")
+
+        tapByDescription("Log weight")
+        logWeightViaKeypad("75.0")
+        waitFor("You did it")
+        assertFigures("NOW" to "75.0")
+        screenshot("the-real-finish")
+        tap("Keep tracking")
+        waitFor("Holding")
+
+        // Deleting the day takes it back too, and so does a sync that finds an earlier
+        // reading for a day it had filled.
+        runBlocking {
+            val today = LocalDate.now()
+            fun fromScale(kg: Float) = listOf(WeightEntry(today, kg, EntrySource.HEALTH_CONNECT, recordedAt = 1L))
+            val key = repo.plan()!!.key
+            assertEquals(key, repo.settings().celebratedPlanKey)
+            repo.deleteEntry(today)
+            assertEquals("deleted", null, repo.settings().celebratedPlanKey)
+
+            resetApp(seed = true, syncedToday = true)
+            repo.mergeHealthConnectEntries(fromScale(74.8f))
+            repo.updateSettings { it.copy(celebratedPlanKey = key) }
+            repo.mergeHealthConnectEntries(fromScale(74.9f))
+            assertEquals("still reached", key, repo.settings().celebratedPlanKey)
+            repo.mergeHealthConnectEntries(fromScale(79.2f))
+            assertEquals("synced over", null, repo.settings().celebratedPlanKey)
+        }
+    }
+
+    /** No date: no target for today, no rate and no line to be ahead of, until it is reached. */
+    @Test
+    fun aPlanWithoutADeadlineSaysWhatIsLeft() {
+        resetApp(seed = false)
+        val today = LocalDate.now()
+        savePlan(startKg = 82.4f, targetKg = 75f, startedDaysAgo = 57, days = null)
+        runBlocking {
+            repo.saveManualEntry(today.minusDays(57), 82.4f)
+            repo.saveManualEntry(today, 79.2f)
+        }
+        launchApp()
+        waitForHome()
+        waitFor("To the goal")
+        waitFor("4.2")
+        waitFor("No deadline set")
+        waitFor("Open-ended goal")
+        waitFor("Target 75.0 kg")
+        waitFor("No daily rate — no date set")
+        assertNotVisible("Today's target")
+        assertNotVisible("vs plan")
+        screenshot("no-deadline-home")
+        tapTab("Plan")
+        waitFor("no date")
+        waitFor("Without a date there is no daily rate", substring = true)
+        screenshot("no-deadline-plan")
+
+        tapByDescription("Log weight")
+        logWeightViaKeypad("75.0")
+        waitFor("You did it")
+        tap("Keep tracking")
+        waitFor("Against the goal")
+        waitFor("On target")
+        waitFor("You reached your goal of 75.0 kg on $today. You're holding it.", substring = true)
+        screenshot("no-deadline-reached-plan")
+        tapTab("Home")
+        waitFor("Holding")
+        screenshot("no-deadline-reached-home")
+    }
+
+    /**
+     * A plan to gain is the same maths the other way round, and every sign on screen is
+     * the weight's own: over the line is "+" and good, under the goal is "−" and not.
+     */
+    @Test
+    fun aPlanToGainReadsTheOtherWayRound() {
+        val today = LocalDate.now()
+        fun seed(vararg weights: Pair<Long, Float>, days: Long = 152) {
+            resetApp(seed = false)
+            savePlan(startKg = 60f, targetKg = 68f, startedDaysAgo = 57, days = days)
+            runBlocking { weights.forEach { (ago, kg) -> repo.saveManualEntry(today.minusDays(ago), kg) } }
+            launchApp()
+        }
+
+        seed(57L to 60f, 0L to 64f)
+        waitFor("+1.0 vs plan")
+        waitFor("1.0 kg ahead")
+        assertEquals("over the line is good", colours.onTrack, colourOf("+1.0 vs plan"))
+        // The card over a held finger says the same of the same day.
+        compose.onNodeWithTag("range-D30").performClick()
+        compose.onNodeWithTag("chart").performTouchInput {
+            down(Offset(width * 0.8f, height * 0.5f))
+            moveBy(Offset(width * 0.1f, 0f))
+        }
+        waitFor("+1.0")
+        screenshot("gain-home")
+        compose.onNodeWithTag("chart").performTouchInput { up() }
+        tapTab("Plan")
+        waitFor("Gained so far")
+        assertEquals(colours.onTrack, colourOf("4.0 kg"))
+        screenshot("gain-plan")
+
+        // Less than at the start: ground given back, and said in amber.
+        tapByDescription("Log weight")
+        logWeightViaKeypad("59.5")
+        waitFor("−0.5 kg")
+        assertEquals(colours.behind, colourOf("−0.5 kg"))
+
+        seed(57L to 60f, 1L to 68f, 0L to 67.6f)
+        waitFor("You did it")
+        assertFigures("STARTED AT" to "60.0", "NOW" to "67.6", "DAYS" to "56")
+        screenshot("gain-reached")
+        tap("Keep tracking")
+        waitFor("−0.4 vs goal")
+        waitFor("0.4 kg under")
+        assertEquals("slipping back is not", colours.behind, colourOf("0.4 kg under"))
+        screenshot("gain-under-the-goal")
+        tapTab("Plan")
+        waitFor("Against the goal")
+        waitFor("You're 0.4 kg under it today.", substring = true)
+
+        seed(57L to 60f, 8L to 67.5f, 0L to 67.5f, days = 50)
+        waitFor("Time is up")
+        assertFigures("STARTED AT" to "60.0", "GAINED" to "7.5", "STILL TO GO" to "0.5")
+        screenshot("gain-time-is-up")
+    }
+
+    private fun savePlan(startKg: Float, targetKg: Float, startedDaysAgo: Long, days: Long? = 152) = runBlocking {
+        val start = LocalDate.now().minusDays(startedDaysAgo)
+        repo.savePlan(
+            Plan(
+                startDate = start,
+                startKg = startKg,
+                targetKg = targetKg,
+                mode = if (days == null) PlanMode.NO_DEADLINE else PlanMode.BY_DATE,
+                targetDate = days?.let(start::plusDays),
+                ratePerWeek = null,
+            )
+        )
+    }
+
+    /** The figures across an ending, each looked for right under its own label. */
+    private fun assertFigures(vararg expected: Pair<String, String>) {
+        fun boxes(text: String) = compose.onAllNodes(hasText(text), useUnmergedTree = true)
+            .fetchSemanticsNodes().map { it.boundsInRoot }
+        val reach = with(compose.density) { 48.dp.toPx() }
+        expected.forEach { (label, figure) ->
+            waitFor(label)
+            val above = boxes(label).single()
+            assertTrue(
+                "$label is not $figure",
+                boxes(figure).any { it.top in above.top..above.top + reach && abs(it.center.x - above.center.x) < reach },
+            )
+        }
     }
 }

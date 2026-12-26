@@ -4,7 +4,10 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.SystemClock
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -14,8 +17,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -38,6 +43,10 @@ import tech.idct.weighttracker.data.account.SupabaseClient
 import tech.idct.weighttracker.data.ads.AdConsent
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.debug.SeedData
+import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.theme.DarkWtColors
+import tech.idct.weighttracker.ui.theme.LightWtColors
+import tech.idct.weighttracker.ui.theme.WtColors
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -335,10 +344,10 @@ abstract class E2eTestBase {
      *
      * "Today's target" was the marker, and it stopped being one: a plan that has
      * been reached has no target for today, it has a level to hold, so that card
-     * says "Holding" instead (PLAN/04). "Last 7 days" is the card beside it and
-     * says the same thing in both states.
+     * says "Holding" instead (PLAN/04). "vs last week" is the card beside it and
+     * says the same thing in every state.
      */
-    protected fun waitForHome() = waitFor("Last 7 days")
+    protected fun waitForHome() = waitFor(Format.VS_LAST_WEEK)
 
     protected fun foregroundApp() {
         app.startActivity(
@@ -354,6 +363,21 @@ abstract class E2eTestBase {
 
     protected fun node(text: String, substring: Boolean = false): SemanticsNodeInteraction =
         compose.onAllNodes(hasText(text, substring = substring)).onFirst()
+
+    /** The colour [text] is really drawn in, which nothing in the semantics says. */
+    protected fun colourOf(text: String): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onAllNodes(hasText(text), useUnmergedTree = true).onFirst()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.first().layoutInput.style.color
+    }
+
+    /** The palette the app is drawn in, for [colourOf]. */
+    protected val colours: WtColors
+        get() {
+            val night = app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            return if (night == Configuration.UI_MODE_NIGHT_YES) DarkWtColors else LightWtColors
+        }
 
     protected fun waitFor(text: String, substring: Boolean = false, timeoutMs: Long = 25_000) {
         compose.waitUntil(timeoutMs) {
