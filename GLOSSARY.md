@@ -25,7 +25,7 @@ The state of a plan whose reader has been outside the band, on the wrong side, f
 _Avoid_: failed, paused, lapsed
 
 **Reached**:
-The state of a plan whose goal has been met once, for good. What follows is holding the goal.
+The state of a plan whose goal has been met once, for good. What follows is holding the goal, for as long as the weight is no more than 0.6 kg over it.
 _Avoid_: completed, finished
 
 **Missed**:
