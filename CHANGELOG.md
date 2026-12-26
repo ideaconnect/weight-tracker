@@ -1266,6 +1266,36 @@ Five things asked for after living with the app on a phone.
   the app in the background, Plan said "No plan yet" and History "Nothing logged yet"
   for a moment, sometimes in the wrong theme.
 
+- **A day that was missed can be logged.** The app only took a weight for today,
+  although it told people to log a deleted day by hand. A tap on the date of the log
+  sheet opens a calendar, and any day up to today can be chosen.
+
+- **The log sheet says what a save will do.** It names the weight that would be
+  replaced, and says how far off a figure is that lies more than 5 kg from the weights
+  of two weeks around it. It can be saved all the same.
+
+- **The weeks of the history have their year.** The same dates came round again after a
+  year with nothing to tell them apart. A screen reader hears the week and its average
+  as a heading.
+
+- **A change in the history has no colour without a goal.** A loss was green and a gain
+  amber for somebody who had never set one. The change is also always the difference of
+  the two figures on screen, which it was not after a change of unit.
+
+- **"Keep it" keeps the changed weight.** Whoever corrected a weight, tapped the bin and
+  then decided against it found the old figure on the sheet.
+
+- **A sheet closes as it stood.** It emptied itself before it had slid away, and its
+  buttons could still be tapped on the way.
+
+- **"Widgets updated" is only said to people who have one.** The message at the bottom
+  also goes when a sheet or a question opens, because it lay over the keys and the
+  buttons.
+
+- **Four small things.** The first day no longer shows an empty grey box, the dialog of
+  a widget does not advise the tap that opened it, the unit stands on the line of the
+  large weight, and the title of the Plan tab is as high as the others.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

@@ -532,11 +532,13 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   After a change to how a widget looks run `e2e/widget_previews.py`, or
   `widget-previews` fails.
 - There is one overlay slot, so a dialog opened from a sheet *replaces* it, and
-  dismissing that dialog therefore threw the sheet away too. Somebody who tapped the
-  bin on the edit sheet, read what deleting would cost and decided against it lost
-  the screen they were on — a strange answer to "keep it". `AppViewModel.keepEntry`
-  reopens the sheet rather than clearing the slot; anything else that stacks an
-  overlay on an overlay needs the same, on the dialog's own buttons and on system back.
+  dismissing that dialog therefore threw the sheet away too. Somebody who tapped the bin
+  on the edit sheet, read what deleting would cost and decided against it lost the
+  screen they were on — a strange answer to "keep it". `AppViewModel.keepEntry` reopens
+  the sheet rather than clearing the slot, with the figure it stood at
+  (`ConfirmDeleteEntry.figureKg`); anything else that stacks an overlay on an overlay
+  needs the same. `back` in `AppNav` is the one way out for the button, the dark area
+  and system back.
 - A screen that is finished with is not left under the next one. The plan editor hands
   over to the Plan *tab*, and the Health Connect step is replaced by Background sync;
   pushed on top instead, back returned to a form that was already saved. The welcome
@@ -807,13 +809,27 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   version map puts it at API 34 with U extension 13, so an Android 14 phone with an
   updated module has it. The SDK check survives only as `backgroundReadLikely`, the
   guess used for the frame before the real answer arrives.
-- An overlay is dismissed on the write it was for, not after everything that
-  follows it. `saveWeight` used to write to Health Connect and redraw every widget
-  before closing the log sheet, so a tap on Save left the keypad standing, number
-  typed, for as long as Glance took — long enough to read as a tap that had not
-  landed, and long enough for two of the fifteen-day scenario's photographs to
-  catch it. Editing, deleting and starting a plan follow the same order. The toast
-  is the one thing that still waits, because it says the widgets are updated.
+- An overlay is dismissed on the write it was for, not after everything that follows it.
+  `saveWeight` used to write to Health Connect and redraw every widget before closing
+  the log sheet, so a tap on Save left the keypad standing, number typed, for as long as
+  Glance took — long enough to read as a tap that had not landed, and long enough for
+  two of the fifteen-day scenario's photographs to catch it. Editing, deleting and
+  starting a plan follow the same order. The message is the one thing that still waits,
+  because it can say the widgets are updated. It goes through `confirm`, which says
+  nothing once another sheet or question is open: it would lie on its buttons.
+- A sheet or dialog is given what is open (`OverScreen(open = …)`) and not a boolean: it
+  draws the last thing that was open until it is gone, and takes no taps on the way. In
+  `AppNav` the content reads `state` from `Shown`, not from outside, or the save that
+  closes a sheet rewrites its words first.
+- The day of the log sheet is null for today, so that a sheet open over midnight moves
+  on. It belongs to one opening of the sheet (`Overlay.LogSheet` is a new one each
+  time): the reminder tapped while the sheet stood on another day used to save this
+  morning's weight to that day. What a day has already and which figure looks like a
+  slip is `DayLog`; the sentence is `Format.logHint`. A past day never answers today's
+  reminder.
+- A control that reaches out of its line (`Modifier.onItsLine`) needs that room inside
+  its own row. Where it sticks out over the padding of a scrolling column,
+  `performScrollTo` in a test never ends.
 - A weight is typed or stepped in one place, `KeypadEntry` and `WeightInput`
   (`WeightPad.kt`), on the log sheet, the edit sheet, the plan editor and the start
   dialog. What they hand on is kilograms: `saveWeight(kg, date)` never sees the text.
