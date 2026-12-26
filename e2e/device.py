@@ -11,6 +11,7 @@ import functools
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -168,7 +169,11 @@ def build_and_install(targets, *options):
 def share_out(targets, jobs, work, fits=lambda device, job: True):
     """Runs `work(device, job)` for every job, each device taking the next one that `fits`
     it as it becomes free. Results come back in the order the jobs were given, without the
-    jobs that fit no device."""
+    jobs that fit no device.
+
+    A run that is told to stop ends the test on each device and then goes on to every
+    `finally`. Killed on the spot it left an emulator at 1.3x text, and the next run took
+    that for the phone's own setting."""
     waiting = list(enumerate(jobs))
     taking = threading.Lock()
     results = {}
@@ -192,11 +197,21 @@ def share_out(targets, jobs, work, fits=lambda device, job: True):
             except Exception as e:  # noqa: BLE001 - re-raised on the main thread
                 errors.append(e)
 
+    def stop(*_):
+        errors.append(SystemExit("stopped, and the devices are as they were"))
+        for device in targets:
+            device.shell("am", "force-stop", PKG)
+
     threads = [threading.Thread(target=serve, args=(d,)) for d in targets]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    was = {s: signal.signal(s, stop) for s in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        for s, handler in was.items():
+            signal.signal(s, handler)
     if errors:
         raise errors[0]
     return [results[i] for i in sorted(results)]
