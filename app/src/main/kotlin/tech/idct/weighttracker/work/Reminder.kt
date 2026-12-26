@@ -327,14 +327,18 @@ object Reminder {
     /**
      * Section 4 rule 6: with background sync granted, the reminder shows this
      * morning's weight — so it asks Health Connect first, briefly and best effort.
-     * Nothing here may delay or prevent the notification.
+     * Nothing here may delay or prevent the notification. The widgets are only asked to
+     * repaint: this runs on the clock of the alarm's broadcast.
      */
     suspend fun syncBeforePosting(context: Context) {
         val repo = WeightRepository.get(context)
         val settings = repo.settings()
         if (!settings.healthConnectEnabled || !settings.backgroundSyncEnabled) return
         withTimeoutOrNull(SYNC_BUDGET_MS) {
-            runCatching { SyncService(context, repo, HealthConnectManager(context)).syncNow() }
+            runCatching {
+                SyncService(context, repo, HealthConnectManager(context))
+                    .syncNow(repaint = WidgetUpdater::requestRefresh)
+            }
                 .onFailure { Log.w(TAG, "Sync before the reminder failed", it) }
         }
     }
