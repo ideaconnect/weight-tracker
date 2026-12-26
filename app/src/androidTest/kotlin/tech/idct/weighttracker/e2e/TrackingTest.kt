@@ -355,6 +355,7 @@ class TrackingTest : E2eTestBase() {
         tapTab("Settings")
         tapInScroll("Widgets", substring = true)
         waitFor("These show the suggested one.", substring = true)
+        galleryPictures()
         screenshot("stopped-gallery")
 
         tapTab("Home")
@@ -487,16 +488,16 @@ class TrackingTest : E2eTestBase() {
         // Down to a pace more than most guidance suggests, one 0.5 kg step at a time.
         repeat(26) { tap("−") }
         waitFor("more than most guidance suggests", substring = true)
-        assertNotVisible("Most likely impossible")
+        assertNotVisible("Out of reach")
         screenshot("plan-draft-steep")
 
         // And past what the app will put a number on at all.
         repeat(36) { tap("−") }
-        waitFor("Most likely impossible", substring = true)
+        waitFor("Out of reach", substring = true)
         waitFor("The soonest date that would work is", substring = true)
         screenshot("plan-draft-out-of-reach")
 
-        val said = compose.onNode(hasText("Most likely impossible", substring = true))
+        val said = compose.onNode(hasText("Out of reach", substring = true))
             .fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
         assertTrue("$said is read as symbols", said.none(Speech::readsAsSymbols))
 
@@ -510,7 +511,7 @@ class TrackingTest : E2eTestBase() {
 
         // Back inside the threshold, and it saves.
         repeat(36) { tap("+") }
-        assertNotVisible("Most likely impossible")
+        assertNotVisible("Out of reach")
         tapInScroll("Start this plan")
         waitFor("Lost so far")
         runBlocking {

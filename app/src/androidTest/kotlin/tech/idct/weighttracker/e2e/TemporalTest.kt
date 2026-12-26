@@ -818,7 +818,7 @@ class TemporalTest : ReminderTestBase() {
         // shared fortnight leaves the last morning to the caller because on the
         // other plan it ends under a trophy; here it is the most extreme picture of
         // the whole run, and it was going unphotographed.
-        waitFor("Most likely impossible")
+        waitFor("Out of reach")
         screenshot("day-13-2026-07-14-app-chart-deadline")
         shootWidget("day-13-2026-07-14-widget-chart-deadline")
         shootPlan("day-13-2026-07-14-plan-deadline")
@@ -938,7 +938,7 @@ class TemporalTest : ReminderTestBase() {
         // The deadline morning: logged and behind. 0.6 kg in no days is a rate nobody can
         // act on, and it is also what a body moves overnight, so there is no energy line.
         waitFor("0.6 kg behind")
-        assertNotVisible("Most likely impossible")
+        assertNotVisible("Out of reach")
         assertNotVisible("kcal")
         screenshot("day-07-2026-07-08-app-chart-deadline")
         shootWidget("day-07-2026-07-08-widget-chart-deadline")

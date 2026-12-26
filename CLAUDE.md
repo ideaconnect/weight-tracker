@@ -88,12 +88,13 @@ band pick the plan up again.
 
 What a stopped plan shows is not a chart. The line has been out of reach for a week and
 drawing it squeezes the readings flat, so `StoppedPlanCard` stands in the chart's place
-on Home and heads the Plan screen, and every widget shows `StoppedState`. All of them
-print the one plan `PlanMath.suggest` works out: the same goal, from today's weight, at
-the reader's own fitted pace, held between 0.25 kg a week and the slower of the old
-plan's pace and `STEEP_KCAL`. "Change it" opens the editor on those figures. Without a
-weight from today or yesterday (`PlanStats.weighedLately`) the card names the last one
-and its date, and "Log today's weight" comes before the suggested plan.
+on Home and heads the Plan screen, and every widget shows `OverState`, which is also
+what a missed plan gets. All of them print the one plan `PlanMath.suggest` works out:
+the same goal, from today's weight, at the reader's own fitted pace, held between 0.25
+kg a week and the slower of the old plan's pace and `STEEP_KCAL`. "Change it" opens the
+editor on those figures. Without a weight from today or yesterday
+(`PlanStats.weighedLately`) the card names the last one and its date, and "Log today's
+weight" comes before the suggested plan.
 
 Reaching a goal is something that **happened**, and it is read off the plan's own
 history — the first reading since `startDate` that met the target — not off today's
@@ -138,8 +139,9 @@ morning, and in the last stretch it diverges — 1.0 kg with three days to go is
 day, which is 2800 kcal. `PlanStats.kcalOutOfReach` is the one rule that says the figure
 has stopped being advice (over `PlanMath.MAX_ACTIONABLE_KCAL`, 2000), and every surface
 then prints `Format.OUT_OF_REACH` in amber instead. The weight figure is deliberately
-left alone: it is still on the plan card beside the sentence, so "Most likely
-impossible" never appears without the number that explains it. With 0.6 kg or less left
+left alone: it is still on the plan card beside the sentence, so "Out of reach" never
+appears without the number that explains it. The words are no longer than the figure
+they replace, because a widget has no more room for them. With 0.6 kg or less left
 nothing is said at all: that much comes and goes overnight (`hasKcal`).
 
 The amber here is `colors.behind` / `palette.behindColor` used as a warning, not
@@ -282,7 +284,7 @@ button, primary buttons. Reaching for `accent` on a control is almost always
 wrong.
 
 The weekly change is not on that list. Its colour is `Format.weekTone`, about the week
-and not about the plan, on Home, the 4x2 and the gallery.
+and not about the plan, on Home, the 4x2 and the 4x4.
 
 ## Things that bit once already
 
@@ -332,13 +334,13 @@ and not about the plan, on Home, the 4x2 and the gallery.
   squashed axis figures, on every device, in exchange for one launcher's fault.
   `Exact` is right for the same reason: where the launcher is honest the pictures
   are drawn at the size they are put in and nothing is scaled at all.
-- The widget sparkline and the home screen's chart are meant to be the same
-  drawing, and drift between them is a bug. `WidgetPainter` takes its face from
-  `WidgetPainter.mono(context)` — the bundled Roboto Mono, not
-  `Typeface.MONOSPACE` — and keeps the app's stroke weights, dashes, grid colour
-  and 9% band. Axis figures are a flat 9.5 sp in both: scaling them with the cell
-  is what made the widget look like a different product, and it starves the plot
-  of the room to carry its scales.
+- The widget sparkline and the home screen's chart are meant to be the same drawing, and
+  drift between them is a bug. `WidgetPainter` takes its face from
+  `WidgetPainter.mono(context)` — the bundled Roboto Mono, not `Typeface.MONOSPACE` —
+  and keeps the app's stroke weights, dashes, grid colour and 9% band. Axis figures are
+  9.5 sp in both and follow the reader's text size, on a widget up to a share of the
+  chart's height (`Axes.figureDp`). They never follow the cell: that is what made the
+  widget look like a different product.
 - The header of the 4x2 gives way to its chart, and not the other way round. A launcher
   that reports the bare 250x110 left the plot 18 dp under two lines of figures, 10 dp at
   1.3x text; it has 33 and 38 now. Under `MIN_CHART_DP` (60) the header is one line: the
@@ -384,15 +386,17 @@ and not about the plan, on Home, the 4x2 and the gallery.
   `FillBounds` for what is left: where a launcher does understate its cell, Fit
   spends the difference on a band above and below rather than on stretching the
   axis figures, and a chart with a margin still reads as a chart.
-- A widget cannot ask how wide a label is, so every "does this fit across the
-  row" decision is made before the layout runs — and each time one was written as
-  a dp budget it was wrong twice over. It cannot see the reader's text setting
-  (type is asked for in sp, which the host multiplies before laying it out, so a
-  row overruns by exactly that factor at 1.3x), and a budget phrased in the
-  design's own terms can be degenerate: `c.width >= c.text(190f)` is an identity
-  wherever the width is what limits `Cell.scale`. `WidgetPainter.textWidthDp`
-  measures the face Glance actually lays out, at the size it will really be; use
-  it, and subtract `GLANCE_TEXT_SLACK` for what Glance's own wrappers take.
+- A widget cannot ask how wide a label is, so every "does this fit across the row"
+  decision is made before the layout runs — and each time one was written as a dp budget
+  it was wrong twice over. It cannot see the reader's text setting (type is asked for in
+  sp, which the host multiplies before laying it out, so a row overruns by exactly that
+  factor at 1.3x), and a budget phrased in the design's own terms can be degenerate:
+  `c.width >= c.text(190f)` is an identity wherever the width is what limits
+  `Cell.scale`. Every line of a widget therefore goes through `Type.fit`
+  (`widget/Line.kt`), which measures the face Glance lays out at its real size. It
+  shrinks the line a little, then says its parts shorter, then leaves out the least
+  important. Give it `Cell.lineWidth` as its room. `shrinkInto` asks again at each size,
+  because from Android 14 on type is not half as wide at half its sp.
 - The 2x1 strip is the one widget whose type size is decided by width rather than
   height: the caption sits in what the ring leaves, and a taller cell grows the
   type without growing that column.
@@ -431,10 +435,11 @@ and not about the plan, on Home, the 4x2 and the gallery.
   (`as_installed`), because a grant outlives the scenario that asked for it. Taking one
   back ends the app, so a test cannot do it for itself, and `reminder-permission` only
   runs through `run.py`.
-- `e2e/widget_sizing.py` is the harness for all of this — every running
-  emulator, several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
-  A bug that appears at 420 dpi and not at 480 is invisible to any number of
-  looks at one screen, and two have now been that shape.
+- `e2e/widget_sizing.py` is the harness for all of this — every running emulator,
+  several densities, 1.0x to 2.0x text. The scenario `widget-fit` fails by itself on a
+  text that is cut, covered or ends in dots. Run it after touching a widget layout. A
+  bug that appears at 420 dpi and not at 480 is invisible to any number of looks at one
+  screen, and two have now been that shape.
 - Repainting the widgets is not something a broadcast may do. It is six Glance sessions
   to start, each painting a chart or a ring into a bitmap at the cell's real pixel size.
   A starved emulator turned that into the system killing the app outright — "Reason:
@@ -510,6 +515,16 @@ and not about the plan, on Home, the 4x2 and the gallery.
   Format.aheadChip" and drifted the moment a reached plan started being measured
   against its goal: the app read "+0.3 vs goal" and the 4x4 read "+0.3 vs plan"
   about the same morning. The widget calls `Format.aheadChip` now.
+- With the theme on System a widget is sent in light and dark together (`WidgetLook`),
+  from Android 12 on, because the app is usually closed when the phone turns dark. Text,
+  backgrounds and pictures all have to be pairs: take colours from `look.colour { }` and
+  pictures from `Picture`, never from one palette. `PhoneLook.now` is what redraws a
+  live widget for a new text size.
+- The gallery shows the real widgets (`WidgetPreview`), so there is no second drawing to
+  keep in step. It composes them on one thread: on several, Glance now and then never
+  answers. The pictures in the launcher's own list are painted by the widgets as well.
+  After a change to how a widget looks run `e2e/widget_previews.py`, or
+  `widget-previews` fails.
 - There is one overlay slot, so a dialog opened from a sheet *replaces* it, and
   dismissing that dialog therefore threw the sheet away too. Somebody who tapped the
   bin on the edit sheet, read what deleting would cost and decided against it lost
@@ -555,15 +570,10 @@ and not about the plan, on Home, the 4x2 and the gallery.
   nothing §8 sells and no status colour, because §6's amber belongs to a plan being
   tracked rather than to an advertisement. `widgets-locked` reads that off the
   launcher's own pixels.
-- `LockedState` picks its type against a *generous* line budget and then decides
-  whether two lines survive against the real one. Sizing and deciding on the same
-  estimate is what clipped the descenders off "Unlock for the glance" on both
-  lock-screen strips: the shrink is `height / need` by construction, so `need × k` is
-  exactly the height available and any error at all overruns it. Where two lines will
-  not fit — a 110x40 dp strip at 1.3x has 32 dp for them — the weight and the note
-  share one row, as two `Text`s with a spacer rather than "79.2 kg · Unlock", because
-  that separator is one of the glyphs `Speech.readsAsSymbols` refuses to let a reader
-  hear spelled out.
+- Locked, no plan and plan over are one layout, `BriefLayout`, in the type sizes of the
+  widget they stand in for (`BriefDesign`). Where two lines will not fit, the weight and
+  the note share one row, as two `Text`s and not as "79.2 kg · Unlock", because that
+  separator is one of the glyphs `Speech.readsAsSymbols` refuses.
 - Bottom-bar tabs do not save and restore a back stack each. `popUpTo(start) {
   saveState = true }` with `restoreState = true` is the standard recipe and the
   wrong one here: Widgets is pushed on top of Settings, so popping to Home saved

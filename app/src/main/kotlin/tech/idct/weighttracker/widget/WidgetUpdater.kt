@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -34,15 +35,6 @@ object WidgetUpdater {
     /** How long an unchanged picture may be taken on trust. See [canSkip]. */
     private const val SKIP_WINDOW_MS = 10_000L
 
-    private val widgets = listOf(
-        RingWidget(),
-        BarWidget(),
-        ChartWidget(),
-        BigWidget(),
-        GlanceWidget(),
-        GlanceCompactWidget(),
-    )
-
     /**
      * Start a repaint of every placed widget.
      *
@@ -62,8 +54,8 @@ object WidgetUpdater {
             Log.d(TAG, "Widget refresh skipped: same data, same day, ${SKIP_WINDOW_MS} ms window")
             return@withContext
         }
-        widgets.forEach { widget ->
-            runCatching { widget.updateAll(context) }
+        WidgetKind.entries.forEach { kind ->
+            runCatching { kind.widget(null).updateAll(context) }
                 .onFailure { Log.w(TAG, "Widget refresh failed", it) }
         }
         if (fingerprint != null) {
@@ -90,6 +82,19 @@ object WidgetUpdater {
             .onFailure {
                 Log.w(TAG, "Could not enqueue a widget refresh", it)
             }
+    }
+
+    /**
+     * The phone went dark or its text size changed. Neither asks anything of the app, so
+     * the widgets have to be told. Android says it at once only to an app that is in use:
+     * one that is closed in the background hears it when it is next woken, and until then
+     * [WidgetLook] is what turns a widget dark.
+     */
+    fun onPhoneChanged(context: Context, config: Configuration) {
+        val look = PhoneLook.of(config)
+        if (PhoneLook.now.value == look) return
+        PhoneLook.now.value = look
+        requestRefresh(context)
     }
 
     /**
@@ -137,22 +142,4 @@ object WidgetUpdater {
         )
         return runCatching { manager.requestPinAppWidget(provider, null, callback) }.getOrDefault(false)
     }
-}
-
-/** The sizes, in the order the widget gallery lists them. */
-enum class WidgetKind(
-    val title: String,
-    val sizeLabel: String,
-    val receiver: Class<*>,
-) {
-    RING("2×2 progress ring", "2×2 · Progress ring", RingWidgetReceiver::class.java),
-    BAR("4×2 progress bar", "4×2 · Progress bar", BarWidgetReceiver::class.java),
-    CHART("4×2 chart", "4×2 · Chart", ChartWidgetReceiver::class.java),
-    BIG("4×4 chart + stats", "4×4 · Chart + stats", BigWidgetReceiver::class.java),
-    GLANCE("wide lock screen glance", "Lock screen · glance, 4×1", GlanceWidgetReceiver::class.java),
-    GLANCE_COMPACT(
-        "compact lock screen glance",
-        "Lock screen · glance, 2×1",
-        GlanceCompactWidgetReceiver::class.java,
-    ),
 }

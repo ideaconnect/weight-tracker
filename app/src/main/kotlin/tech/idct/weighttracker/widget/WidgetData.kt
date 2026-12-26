@@ -1,7 +1,6 @@
 package tech.idct.weighttracker.widget
 
 import android.content.Context
-import android.content.res.Configuration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import tech.idct.weighttracker.data.repo.WeightRepository
@@ -24,6 +23,10 @@ data class WidgetData(
     val unlocked: Boolean,
     val unit: WeightUnit,
     val dark: Boolean,
+    /** The theme is on System, so [dark] is only what the phone is in right now. */
+    val followsSystem: Boolean = false,
+    /** The reader's text size, which every row of a widget is measured at. */
+    val fontScale: Float = 1f,
     val plan: Plan?,
     val stats: PlanStats?,
     val entries: List<WeightEntry>,
@@ -42,6 +45,10 @@ data class WidgetData(
     val latestKg: Float? get() = entries.lastOrNull { !it.date.isAfter(today) }?.kg
     val behind: Boolean get() = stats?.behind == true
 
+    /** The plan ended without its goal: it stopped, or its date has gone by. */
+    val overWithoutGoal: Boolean
+        get() = stats?.let { it.stopped || it.targetDatePassed && !it.reached } == true
+
     /**
      * Everything a widget draws, as one string, so two snapshots can be compared
      * without comparing two months of weights.
@@ -58,7 +65,7 @@ data class WidgetData(
     fun fingerprint(): String {
         val last = entries.lastOrNull()
         return listOf(
-            unlocked, unit, dark, today,
+            unlocked, unit, dark, followsSystem, fontScale, today,
             plan?.startDate, plan?.startKg, plan?.targetKg, plan?.targetDate, plan?.mode,
             entries.size, last?.date, last?.kg, last?.source,
             stats?.aheadKg, stats?.behind, stats?.progress, stats?.state,
@@ -96,17 +103,25 @@ data class WidgetData(
                 repo.observePlan(),
                 repo.observeSettings(),
                 repo.observeUnlocked(),
-                // The fifth source is the calendar. Every number below hangs off
+                // The fifth source is what no table knows. Every number below hangs off
                 // "today", and none of the four above emits merely because the day
                 // turned — so without this a session that outlived midnight
                 // recomposed yesterday's snapshot however often it was asked to
-                // redraw. [DayChange.today] says when the day really moved; the
-                // date itself is read from the clock in [build], which is correct
-                // whichever source woke the combine up.
-                DayChange.today,
+                // redraw. [DayChange.today] says when the day really moved, and
+                // [PhoneLook.now] when the phone went dark or changed its text size;
+                // both are read again in [build], which is correct whichever source
+                // woke the combine up.
+                combine(DayChange.today, PhoneLook.now) { _, _ -> },
             ) { entries, plan, settings, unlocked, _ ->
                 build(context, entries, plan, settings, unlocked)
             }
+        }
+
+        /** Section 8: widgets follow the app's theme setting, not only the phone's. */
+        internal fun isDark(theme: ThemeChoice, night: Boolean): Boolean = when (theme) {
+            ThemeChoice.DARK -> true
+            ThemeChoice.LIGHT -> false
+            ThemeChoice.SYSTEM -> night
         }
 
         private fun build(
@@ -119,19 +134,13 @@ data class WidgetData(
             val today = LocalDate.now()
             val stats = plan?.let { PlanMath.stats(it, entries, today) }
 
-            // Section 8: widgets follow the app's theme setting, not only the system one.
-            val systemDark = (context.resources.configuration.uiMode and
-                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            val dark = when (settings.theme) {
-                ThemeChoice.DARK -> true
-                ThemeChoice.LIGHT -> false
-                ThemeChoice.SYSTEM -> systemDark
-            }
-
+            val phone = PhoneLook.of(context.resources.configuration)
             return WidgetData(
                 unlocked = unlocked,
                 unit = settings.unit,
-                dark = dark,
+                dark = isDark(settings.theme, phone.night),
+                followsSystem = settings.theme == ThemeChoice.SYSTEM,
+                fontScale = phone.fontScale,
                 plan = plan,
                 stats = stats,
                 entries = entries,

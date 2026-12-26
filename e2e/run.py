@@ -242,7 +242,7 @@ SCENARIOS = [
     ("first-unit", "FirstUnitTest",
      "A new install on an American phone starts in pounds, and keeps what is chosen in Settings after that."),
     ("widgets", "WidgetsTest#multipleWidgets",
-     "Place the ring, the bar and both lock-screen glances from the gallery; all four end up on the launcher."),
+     "Place the ring, the bar and both glances from the gallery; all four end up on the launcher."),
     ("widgets-behind", "WidgetsTest#widgetsBehindPlan",
      "The ring and the bar over the behind fixture: amber, and nothing on the launcher still green, "
      "read off its own pixels."),
@@ -253,6 +253,23 @@ SCENARIOS = [
      "status colour."),
     ("widget-charts", "WidgetsTest#chartWidgets",
      "The 4×2 chart and the 4×4 on an empty launcher: both sparklines carry round weights and calendar dates."),
+    ("widget-tap", "WidgetsTest#aTapOpensTheAppOrTheUnlock",
+     "A tap on a widget on the launcher opens Home; on a locked one it opens the purchase, and after "
+     "the purchase it opens Home again."),
+    ("widget-phone-settings", "WidgetsTest#widgetsFollowThePhonesDarkModeAndTextSize",
+     "Dark mode and the text size are changed in the phone's settings: the widget turns dark and back, and at "
+     "twice the text size leaves out what no longer fits, read off the launcher."),
+    ("widget-gallery", "WidgetGalleryTest",
+     "The gallery shows the widgets themselves, for every kind of plan; without a plan it shows a sample "
+     "and leads to the plan editor, and before the unlock a preview leads to the purchase."),
+    ("widget-previews", "WidgetPreviewArtTest",
+     "The launcher's own list of widgets shows what the widgets draw, by day and by night."),
+    ("widget-look", "WidgetLookTest",
+     "One widget is light by day and dark by night, the ring and the bar are as long as the plan is done, "
+     "and the figures on a chart follow the text size."),
+    ("widget-fit", "WidgetSizingTest",
+     "Every widget in four cells, three text sizes, both units and every state a plan has: no text is cut, ends "
+     "in dots, lies over another or stands outside the widget."),
     ("a11y-framework", "AccessibilityChecksTest",
      "Google's Accessibility Test Framework, attached to the Compose rule and run from the "
      "root of the tree on every tap of a walk through every screen: what the app's own rules "

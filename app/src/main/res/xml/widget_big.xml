@@ -10,5 +10,6 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:description="@string/widget_big_desc"
+    android:previewImage="@drawable/widget_preview_big"
     android:previewLayout="@layout/widget_preview_big"
     android:initialLayout="@layout/glance_default_loading_layout" />

@@ -48,6 +48,7 @@ class SettingsTest : E2eTestBase() {
         assertEquals("the launch window follows", ThemeChoice.DARK, ThemePrefs.read(app))
         device.pressHome()
         pollUntil { statusPixels().onTrack > 200 }
+        assertTrue("the widget is in pounds too", onLauncher("9.3 lb left"))
         screenshot("widget-in-the-dark")
 
         // A new start of the app, not a return to it.
