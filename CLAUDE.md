@@ -506,6 +506,9 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   to ask" may have been said in another country.
   It is yes after a refusal too, and the banner stays: Google serves limited ads at most after
   a full one. That is the owner's decision and what the privacy policy says, so do not hide it.
+- Google draws nothing in a place narrower than the 320 dp of its banner, and on a 320 dp
+  phone the padding left it 288. `AdBanner` therefore takes its own width
+  (`requiredSize`), and Home offers no place at all in a window narrower than the banner.
 - The banner asks for 320x50, as §10 has it, and which picture comes back is Google's
   choice. The test creative names its own size, and it has said "468x60" both before and
   after `AdView` was given `WRAP_CONTENT`: Compose hands the view its exact 320x50 box
@@ -860,6 +863,12 @@ Taking a permission back kills the app, and the test with it. `as_installed` in
 "permission gone" is tested as one that is not there. The Compose rule drives the app's
 frame clock: while a test waits on UiAutomator alone no `LaunchedEffect` runs, so pump
 Compose in the wait.
+
+A scenario runs in the app's process and ends with it. What must survive the end of the
+process, a restart of the phone or R8 is tested from outside: the module `outside/`, run
+by `e2e/outside.py`. It sees texts and descriptions only, and no test tags. A new screen
+or anything read by reflection belongs in its `FirstDayTest`, because a class that R8
+takes away is missing in no other build.
 
 ## Configuration
 

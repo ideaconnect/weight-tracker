@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Weight Tracker"
-include(":app")
+include(":app", ":outside")
