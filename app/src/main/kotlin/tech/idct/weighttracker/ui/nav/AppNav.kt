@@ -1,11 +1,9 @@
 package tech.idct.weighttracker.ui.nav
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -73,7 +71,6 @@ import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import tech.idct.weighttracker.data.ads.AdBanner
 import tech.idct.weighttracker.data.export.CsvExport
-import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.StartWeightNeed
@@ -81,17 +78,16 @@ import tech.idct.weighttracker.ui.AppViewModel
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.Overlay
 import tech.idct.weighttracker.ui.PlanDraft
+import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.toDraft
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.screens.AccountScreen
-import tech.idct.weighttracker.ui.screens.BackgroundSyncScreen
 import tech.idct.weighttracker.ui.screens.BottomSheetScaffold
 import tech.idct.weighttracker.ui.screens.ConfirmDeleteDialog
 import tech.idct.weighttracker.ui.screens.ConfirmDeleteEntryDialog
 import tech.idct.weighttracker.ui.screens.DialogScaffold
 import tech.idct.weighttracker.ui.screens.EditEntrySheet
 import tech.idct.weighttracker.ui.screens.EmptyHomeScreen
-import tech.idct.weighttracker.ui.screens.HealthConnectScreen
 import tech.idct.weighttracker.ui.screens.HistoryScreen
 import tech.idct.weighttracker.ui.screens.HomeScreen
 import tech.idct.weighttracker.ui.screens.LogSheet
@@ -142,7 +138,6 @@ object Routes {
     val withBottomBar = setOf(HOME, HISTORY, PLAN, SETTINGS, WIDGETS)
 }
 
-@SuppressLint("BatteryLife")
 @Composable
 fun WeightTrackerApp(
     viewModel: AppViewModel,
@@ -197,33 +192,6 @@ fun WeightTrackerApp(
         val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
 
         // ---- permission and document launchers ---------------------------
-
-        val healthPermissionLauncher = rememberLauncherForActivityResult(
-            contract = viewModel.health.permissionContract(),
-        ) { granted ->
-            viewModel.onHealthPermissionResult(granted)
-            // Without the read grant there is nothing to do in the background, and this
-            // screen still offers both answers. With it, the next one takes its place,
-            // unless its question is answered already.
-            if (HealthConnectManager.READ_PERMISSION in granted && !state.settings.backgroundSyncEnabled) {
-                navController.navigate(Routes.BACKGROUND_SYNC) {
-                    popUpTo(Routes.HEALTH_CONNECT) { inclusive = true }
-                }
-            }
-        }
-
-        val backgroundPermissionLauncher = rememberLauncherForActivityResult(
-            contract = viewModel.health.permissionContract(),
-        ) { granted ->
-            viewModel.onBackgroundPermissionResult(granted)
-            // Section 2: the battery-optimisation exemption is asked for alongside
-            // background sync so the daily job is not deferred indefinitely.
-            if (HealthConnectManager.PERMISSION_READ_BACKGROUND in granted) {
-                requestBatteryExemption(context)
-            }
-            if (navController.pastWelcome()) navController.leave(Routes.BACKGROUND_SYNC)
-            else navController.navigateSingle(Routes.HOME, clearFlow = true)
-        }
 
         var notificationAskRefused by remember { mutableStateOf(false) }
         val notificationLauncher = rememberLauncherForActivityResult(
@@ -340,12 +308,8 @@ fun WeightTrackerApp(
         // After the welcome comes Health Connect, on a phone that has it. One that has not
         // goes straight in: a step whose only answer is "no" is not a step.
         val afterWelcome = {
-            if (healthState.available) {
-                navController.navigateSingle(Routes.HEALTH_CONNECT)
-            } else {
-                viewModel.setOnboardingComplete()
-                navController.navigateSingle(Routes.HOME, clearFlow = true)
-            }
+            if (healthState.available) navController.navigateSingle(Routes.HEALTH_CONNECT)
+            else navController.finishWelcome(viewModel)
         }
 
         // A plan started or saved in the editor leads to the Plan screen, and as a tab: the
@@ -390,64 +354,11 @@ fun WeightTrackerApp(
                         }
 
                         composable(Routes.HEALTH_CONNECT) {
-                            // During onboarding this is a step with a decline. Reached
-                            // later from Settings it is a settings screen: it gets a back
-                            // arrow, and leaving it must not silently switch off a
-                            // connection the user already has.
-                            val duringOnboarding = !state.settings.onboardingComplete
-                            val connect = {
-                                healthPermissionLauncher.launch(HealthConnectManager.FOREGROUND_PERMISSIONS)
-                            }
-                            val review = {
-                                runCatching { context.startActivity(viewModel.health.settingsIntent()) }
-                                    .onFailure { viewModel.showToast("Health Connect could not be opened") }
-                                Unit
-                            }
-                            HealthConnectScreen(
-                                available = healthState.available,
-                                connected = state.settings.healthConnectEnabled && healthState.readGranted,
-                                onBack = if (duringOnboarding) null else ({ navController.leave(Routes.HEALTH_CONNECT) }),
-                                onConnect = connect,
-                                // A step of the welcome still has to lead on to the next one.
-                                onReview = if (duringOnboarding) connect else review,
-                                onSkip = {
-                                    if (duringOnboarding) {
-                                        viewModel.setHealthConnectEnabled(false)
-                                        viewModel.setOnboardingComplete()
-                                        navController.navigateSingle(Routes.HOME, clearFlow = true)
-                                    } else {
-                                        viewModel.setHealthConnectEnabled(false)
-                                        navController.leave(Routes.HEALTH_CONNECT)
-                                    }
-                                },
-                                skipLabel = if (duringOnboarding) {
-                                    "Not now, I'll log by hand"
-                                } else {
-                                    "Turn Health Connect off"
-                                },
-                            )
+                            HealthConnectRoute(navController, viewModel, state.settings, healthState)
                         }
 
                         composable(Routes.BACKGROUND_SYNC) {
-                            BackgroundSyncScreen(
-                                supported = healthState.backgroundSupported && healthState.available,
-                                onBack = if (navController.pastWelcome()) ({ navController.leave(Routes.BACKGROUND_SYNC) }) else null,
-                                onAllow = {
-                                    viewModel.setOnboardingComplete()
-                                    backgroundPermissionLauncher.launch(
-                                        HealthConnectManager.BACKGROUND_PERMISSIONS
-                                    )
-                                },
-                                onDecline = {
-                                    viewModel.setBackgroundSyncEnabled(false)
-                                    if (navController.pastWelcome()) {
-                                        navController.leave(Routes.BACKGROUND_SYNC)
-                                    } else {
-                                        viewModel.setOnboardingComplete()
-                                        navController.navigateSingle(Routes.HOME, clearFlow = true)
-                                    }
-                                },
-                            )
+                            BackgroundSyncRoute(navController, viewModel, state.settings, healthState)
                         }
 
                         composable(Routes.HOME) {
@@ -464,7 +375,7 @@ fun WeightTrackerApp(
                                     onPlanEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
                                     onNewPlan = { navController.navigateSingle(Routes.PLAN_RESTART) },
                                     onStartSuggested = { startDraft(it.toDraft()) },
-                                    healthAvailable = healthState.available,
+                                    health = healthState,
                                     onHealthConnect = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
                                     onLog = { viewModel.openOverlay(Overlay.LogSheet) },
                                     onSyncNow = { viewModel.syncNow() },
@@ -530,7 +441,9 @@ fun WeightTrackerApp(
                                 onUnit = viewModel::setUnit,
                                 onTheme = viewModel::setTheme,
                                 onHealthConnect = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
-                                onBackgroundSync = { navController.navigateSingle(Routes.BACKGROUND_SYNC) },
+                                onBackgroundSync = {
+                                    navController.navigateSingle(backgroundSyncPage(healthState, state.settings))
+                                },
                                 onReminder = { navController.navigateSingle(Routes.REMINDER) },
                                 onAccount = { navController.navigateSingle(Routes.ACCOUNT) },
                                 onExportCsv = { csvLauncher.launch(CsvExport.filename(state.today)) },
@@ -765,8 +678,7 @@ fun WeightTrackerApp(
                             lastKnownKg = state.currentKg,
                             unit = state.settings.unit,
                             today = state.today,
-                            healthConnected = state.settings.healthConnectEnabled &&
-                                healthState.readGranted,
+                            healthConnected = healthState.syncOnOpen(state.settings) == SyncState.ON,
                             syncing = viewModel.syncing,
                             onSyncNow = { viewModel.syncNow() },
                             onConfirm = { kg ->
@@ -945,7 +857,7 @@ private fun NavItem(
  * this is the question "is there anywhere to go back to". The setting cannot answer it: it is
  * written before the last step's permission dialog opens.
  */
-private fun NavHostController.pastWelcome(): Boolean =
+internal fun NavHostController.pastWelcome(): Boolean =
     runCatching { getBackStackEntry(Routes.HOME) }.isSuccess
 
 /**
@@ -953,8 +865,14 @@ private fun NavHostController.pastWelcome(): Boolean =
  * it fades out, and a second pop took the screen underneath it too: Home, or the welcome,
  * which left nothing on screen at all.
  */
-private fun NavHostController.leave(route: String) {
+internal fun NavHostController.leave(route: String) {
     popBackStack(route, inclusive = true)
+}
+
+/** The welcome is answered: it is not shown again, and nothing of it stays under Home. */
+internal fun NavHostController.finishWelcome(viewModel: AppViewModel) {
+    viewModel.setOnboardingComplete()
+    navigateSingle(Routes.HOME, clearFlow = true)
 }
 
 /**
@@ -1009,19 +927,6 @@ private fun openExactAlarmSettings(context: android.content.Context) {
         context.startActivity(
             Intent(
                 Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                Uri.parse("package:${context.packageName}"),
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-}
-
-private fun requestBatteryExemption(context: android.content.Context) {
-    val power = context.getSystemService(PowerManager::class.java) ?: return
-    if (power.isIgnoringBatteryOptimizations(context.packageName)) return
-    runCatching {
-        context.startActivity(
-            Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                 Uri.parse("package:${context.packageName}"),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )

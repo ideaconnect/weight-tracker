@@ -141,11 +141,14 @@ class WeightRepository(private val db: AppDatabase) {
         db.entries().upsertAll(toStore.map { it.toRow() })
         toStore.lastOrNull()?.let { repinPlanStartIfToday(it.date, it.kg) }
         forgetEndingsUndone()
-        Merged(newDays = toStore.count { it.date !in stored }, changed = toStore.isNotEmpty())
+        val added = toStore.count { it.date !in stored }
+        Merged(added = added, updated = toStore.size - added)
     }
 
-    /** [changed] is true as well where a day that was here before has another weight now. */
-    data class Merged(val newDays: Int, val changed: Boolean)
+    /** Days that had no weight before, and days that have another one now. */
+    data class Merged(val added: Int, val updated: Int) {
+        val changed: Boolean get() = added + updated > 0
+    }
 
     // ---- plan --------------------------------------------------------------
 

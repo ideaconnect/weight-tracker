@@ -33,15 +33,13 @@ class HealthSyncWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val repo = WeightRepository.get(applicationContext)
-        val settings = repo.settings()
-        if (!settings.backgroundSyncEnabled) {
-            // The grant was withdrawn since this job was queued; stop rescheduling.
+        // Nobody tells the app that its permission was taken back, so every run asks.
+        if (!hasWork(applicationContext)) {
             cancel(applicationContext)
             return Result.success()
         }
-        val health = HealthConnectManager(applicationContext)
-        SyncService(applicationContext, repo, health).syncNow()
+        val repo = WeightRepository.get(applicationContext)
+        SyncService(applicationContext, repo, HealthConnectManager(applicationContext)).syncNow()
         WidgetUpdater.updateAll(applicationContext)
         Reminder.refreshIfShowing(applicationContext)
         return Result.success()
@@ -60,6 +58,18 @@ class HealthSyncWorker(
 
         /** Minutes between background syncs. */
         const val INTERVAL_MINUTES = 30L
+
+        /**
+         * Queues the job, or cancels it, as the switches and Health Connect's permissions say.
+         * Called at every start of the process and wherever one of them may have changed.
+         */
+        suspend fun reconcile(context: Context) =
+            if (hasWork(context)) enable(context) else cancel(context)
+
+        /** Health Connect not answering is no reason to stop: the next run asks again. */
+        private suspend fun hasWork(context: Context): Boolean =
+            WeightRepository.get(context).settings().wantsBackgroundSync &&
+                runCatching { HealthConnectManager(context).canReadInBackground() }.getOrDefault(true)
 
         fun enable(context: Context) {
             val request = PeriodicWorkRequestBuilder<HealthSyncWorker>(

@@ -483,20 +483,51 @@ object Format {
         return "$sign${stats.neededKcalRounded} kcal / day"
     }
 
+    // ---- Health Connect --------------------------------------------------------
+
     /**
-     * Section 4: home shows the sync state as one line, with a manual "Sync now"
-     * beside it.
+     * Section 4: home shows the sync state as one line, with a manual "Sync now" beside it.
+     * A time alone is taken for today's, so an older sync is named by its day.
      */
-    fun syncLine(settings: AppSettings): String {
-        if (!settings.healthConnectEnabled) return "Manual entries only"
+    fun syncLine(settings: AppSettings, health: HealthState, today: LocalDate): String {
+        when (health.syncOnOpen(settings)) {
+            SyncState.UNSUPPORTED, SyncState.OFF -> return "Manual entries only"
+            SyncState.NEEDS_PERMISSION -> return "Health Connect needs permission"
+            SyncState.ON -> Unit
+        }
         val at = settings.lastSyncAt ?: return "Health Connect · not synced yet"
-        val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalTime().format(clock)
-        return if (settings.backgroundSyncEnabled) {
-            "Health Connect · background sync $time"
+        val last = if (day(at) == today) time(at) else day(at).format(isoDate)
+        return if (health.syncInBackground(settings) == SyncState.ON) {
+            "Health Connect · background sync $last"
         } else {
-            "Health Connect · synced on open, $time"
+            "Health Connect · synced on open, $last"
         }
     }
+
+    private const val NEEDS_PERMISSION = "Needs a permission in Health Connect"
+
+    /** What stands under "Health Connect" in Settings. */
+    fun healthRow(onOpen: SyncState): String =
+        if (onOpen == SyncState.NEEDS_PERMISSION) NEEDS_PERMISSION else "Autosync on app open"
+
+    /** And under "Background sync", which is nothing without the other. */
+    fun backgroundRow(onOpen: SyncState, inBackground: SyncState): String = when {
+        onOpen != SyncState.ON -> "Off while Health Connect is off"
+        inBackground == SyncState.UNSUPPORTED -> "Health Connect here can't read in the background"
+        inBackground == SyncState.NEEDS_PERMISSION -> NEEDS_PERMISSION
+        inBackground == SyncState.ON -> "Every 30 minutes, app closed"
+        else -> "Off — syncs on app open"
+    }
+
+    /** What a sync changed in the history, or null where that is nothing. */
+    fun syncChanges(added: Int, updated: Int): String? = when {
+        added == 0 && updated == 0 -> null
+        updated == 0 -> "$added new ${entries(added)}"
+        added == 0 -> "$updated ${entries(updated)} updated"
+        else -> "$added new ${entries(added)}, $updated updated"
+    }
+
+    private fun entries(count: Int) = if (count == 1) "entry" else "entries"
 
     /** The reminder's row in Settings: its time, and whether Android lets it be seen. */
     fun reminderLine(settings: AppSettings, blocked: Boolean): String {
@@ -538,6 +569,8 @@ object Format {
     }
 
     private fun day(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+
+    private fun time(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(clock)
 
     /**
      * The two copies of a backup conflict, each by its size and its last weight. Neither is

@@ -3,6 +3,7 @@ package tech.idct.weighttracker.ui
 import android.app.Activity
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -95,14 +96,6 @@ sealed interface Overlay {
     /** [turned] once today's weight has turned the plan round, and the dialog says so. */
     data class StartPlan(val draft: PlanDraft, val turned: Boolean = false) : Overlay
 }
-
-data class HealthState(
-    val available: Boolean = false,
-    val readGranted: Boolean = false,
-    val writeGranted: Boolean = false,
-    val backgroundGranted: Boolean = false,
-    val backgroundSupported: Boolean = HealthConnectManager.backgroundReadLikely,
-)
 
 data class AppUiState(
     val loading: Boolean = true,
@@ -408,7 +401,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         billing.connect()
         viewModelScope.launch {
             val settings = repo.settings()
-            if (settings.healthConnectEnabled) syncService.syncNow()
+            if (settings.healthConnectEnabled && !syncing) syncService.syncNow()
             noteBackupResult(backup.backupIfOn(), successMessage = null)
             WidgetUpdater.updateAll(getApplication())
         }
@@ -416,18 +409,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshHealthState() {
         viewModelScope.launch {
-            val available = health.isAvailable
-            _healthState.value = HealthState(
-                available = available,
-                readGranted = available && runCatching { health.hasReadPermission() }.getOrDefault(false),
-                writeGranted = available && runCatching { health.hasWritePermission() }.getOrDefault(false),
-                backgroundGranted = available && runCatching { health.hasBackgroundPermission() }.getOrDefault(false),
-                // Asked of Health Connect itself: the feature travels in its module,
-                // not in the platform, so an Android 14 phone may have it.
-                backgroundSupported = available &&
-                    runCatching { health.backgroundReadSupported }
-                        .getOrDefault(HealthConnectManager.backgroundReadLikely),
+            val phone = _healthState.value.copy(
+                available = health.isAvailable,
+                backgroundSupported = health.backgroundReadSupported,
             )
+            _healthState.value = phone
+            // Without an answer no permission has changed: Health Connect being updated is no refusal.
+            val granted = runCatching { health.granted() }
+                .onFailure { Log.w("AppViewModel", "Health Connect did not answer", it) }
+                .getOrNull() ?: return@launch
+            val now = phone.copy(
+                readGranted = HealthConnectManager.READ_PERMISSION in granted,
+                writeGranted = HealthConnectManager.WRITE_PERMISSION in granted,
+                backgroundGranted = HealthConnectManager.PERMISSION_READ_BACKGROUND in granted,
+                answered = true,
+            )
+            _healthState.value = now
+            // Given in Health Connect's own pages, a permission brings the job back.
+            val changed = now.readGranted != phone.readGranted ||
+                now.backgroundGranted != phone.backgroundGranted
+            if (changed) HealthSyncWorker.reconcile(getApplication())
         }
     }
 
@@ -638,19 +639,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Reminder.refreshIfShowing(getApplication())
     }
 
-    fun setHealthConnectEnabled(enabled: Boolean) {
-        mutateSettings({ it.copy(healthConnectEnabled = enabled) }) {
-            refreshHealthState()
-            if (enabled) viewModelScope.launch { syncService.syncNow() }
-        }
+    /** On again only through Android's own question: see [onHealthPermissionResult]. */
+    fun turnHealthConnectOff() = mutateSettings({ it.copy(healthConnectEnabled = false) }) {
+        HealthSyncWorker.reconcile(getApplication())
     }
 
-    fun setBackgroundSyncEnabled(enabled: Boolean) {
+    fun setBackgroundSyncEnabled(enabled: Boolean) =
         mutateSettings({ it.copy(backgroundSyncEnabled = enabled) }) {
-            if (enabled) HealthSyncWorker.enable(getApplication())
-            else HealthSyncWorker.cancel(getApplication())
+            HealthSyncWorker.reconcile(getApplication())
         }
-    }
 
     fun setOnboardingComplete() = mutateSettings({ it.copy(onboardingComplete = true) })
 
@@ -672,44 +669,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun syncNow() {
         if (syncing) return
         viewModelScope.launch {
-            syncing = true
-            val result = syncService.syncNow()
-            syncing = false
+            val result = syncAloud()
             refreshHealthState()
-            showToast(
-                when {
-                    !result.ran -> result.reason ?: "Nothing to sync"
-                    result.imported == 0 -> "Synced · nothing new"
-                    result.imported == 1 -> "Synced · 1 new entry"
-                    else -> "Synced · ${result.imported} new entries"
-                }
-            )
+            showToast(result.reason ?: "Synced · ${changes(result) ?: "nothing new"}")
         }
     }
 
-    /** Called after the Health Connect grant sheet returns. */
+    /**
+     * A sync that ends in a message. The silent one on opening the app stands back from the
+     * start of [first], or it would bring the new weights and leave none to count here.
+     */
+    private suspend fun syncAloud(first: suspend () -> Unit = {}): SyncService.Result {
+        syncing = true
+        return try {
+            first()
+            syncService.syncNow()
+        } finally {
+            syncing = false
+        }
+    }
+
+    private fun changes(result: SyncService.Result): String? =
+        result.merged?.let { Format.syncChanges(it.added, it.updated) }
+
+    /**
+     * Called after the Health Connect grant sheet returns. A refusal changes no switch: the
+     * page says what is missing, and allowing it later is enough.
+     */
     fun onHealthPermissionResult(granted: Set<String>) {
         viewModelScope.launch {
-            val read = HealthConnectManager.READ_PERMISSION in granted
-            repo.updateSettings { it.copy(healthConnectEnabled = read) }
-            refreshHealthState()
-            if (read) {
-                val result = syncService.syncNow()
-                showToast(
-                    when (result.imported) {
-                        0 -> "Health Connect linked"
-                        1 -> "Health Connect linked · 1 record imported"
-                        else -> "Health Connect linked · ${result.imported} records imported"
-                    }
-                )
+            if (HealthConnectManager.READ_PERMISSION !in granted) return@launch refreshHealthState()
+            val result = syncAloud {
+                repo.updateSettings { it.copy(healthConnectEnabled = true) }
+                refreshHealthState()
             }
+            HealthSyncWorker.reconcile(getApplication())
+            showToast(result.reason ?: listOfNotNull("Health Connect linked", changes(result)).joinToString(" · "))
         }
     }
 
     fun onBackgroundPermissionResult(granted: Set<String>) {
-        val ok = HealthConnectManager.PERMISSION_READ_BACKGROUND in granted
-        setBackgroundSyncEnabled(ok)
-        if (ok) showToast("Background sync on · checks every 30 minutes")
+        refreshHealthState()
+        if (HealthConnectManager.PERMISSION_READ_BACKGROUND !in granted) return
+        setBackgroundSyncEnabled(true)
+        showToast("Background sync on · checks every 30 minutes")
     }
 
     // ---- account -----------------------------------------------------------

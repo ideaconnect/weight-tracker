@@ -31,11 +31,6 @@ class WeightTrackerApp : Application() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO + handler).launch {
             val settings = WeightRepository.get(this@WeightTrackerApp).settings()
             ThemePrefs.write(this@WeightTrackerApp, settings.theme)
-            if (settings.backgroundSyncEnabled) {
-                HealthSyncWorker.enable(this@WeightTrackerApp)
-            } else {
-                HealthSyncWorker.cancel(this@WeightTrackerApp)
-            }
             // Needs no grant of any kind, so it is not behind a setting: what it
             // refreshes is the app's own arithmetic against today's date.
             PlanRefreshWorker.enable(this@WeightTrackerApp)
@@ -46,6 +41,8 @@ class WeightTrackerApp : Application() {
             // long to finish starting — which is exactly what painting six widgets
             // on a struggling phone does. See WidgetRefreshWorker.
             WidgetUpdater.requestRefresh(this@WeightTrackerApp)
+            // Last, because it asks Health Connect, and nothing above should wait for that.
+            HealthSyncWorker.reconcile(this@WeightTrackerApp)
         }
     }
 }
