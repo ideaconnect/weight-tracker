@@ -41,12 +41,18 @@ object ChartScale {
     /**
      * The weights to print beside a plot from [lo] to [hi] that is as tall as [room] figures
      * are, one on top of the other. The [goal] has a figure of its own, so a weight that it
-     * would touch is left to it.
+     * would touch is left to it. On a low plot that can be all of them, and one weight is no
+     * scale: then the weight on the grid that is furthest from the goal goes with it, if there
+     * is room.
      */
     fun labels(lo: Float, hi: Float, room: Float, goal: Float? = null): List<Float> {
         val apart = (hi - lo) / room * LEAST_PITCH
-        return axis(lo, hi, (room / LABEL_PITCH).toInt().coerceIn(2, MOST_LABELS), apart).ticks
-            .filter { goal == null || abs(it - goal) >= apart }
+        val weights = axis(lo, hi, (room / LABEL_PITCH).toInt().coerceIn(2, MOST_LABELS), apart).ticks
+        if (goal == null) return weights
+        fun clear(kg: Float) = abs(kg - goal) >= apart
+        return weights.filter(::clear).ifEmpty {
+            listOfNotNull(axis(lo, hi, GRID_LIMIT).ticks.maxByOrNull { abs(it - goal) }?.takeIf(::clear))
+        }
     }
 
     /**

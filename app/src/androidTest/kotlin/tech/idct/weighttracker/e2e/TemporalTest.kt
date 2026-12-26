@@ -548,7 +548,13 @@ class TemporalTest : ReminderTestBase() {
                 repo.saveManualEntry(day(d), Units.asShown(PlanMath.planKgAt(plan, d.toInt()) + 0.3f, WeightUnit.KG))
             }
         }
-        travelAndResume(day(160))
+        backgroundApp()
+        clock.travelTo(day(160))
+        foregroundApp()
+        // The ending takes the whole screen, and what is behind it is not there to tap.
+        waitFor("Time is up")
+        tap("Keep tracking")
+        waitUntilGone("Time is up")
         val late = chartFrame()
         assertEquals("the plan still starts where it started", early.from, late.from)
         assertTrue("the frame now reaches past the deadline", late.to.isAfter(early.to))
@@ -746,8 +752,15 @@ class TemporalTest : ReminderTestBase() {
         waitFor("79.2", substring = true)
         assertEquals("before midnight", day(57), chartFrame().today)
 
-        pollUntil(timeoutMs = 120_000, intervalMs = 500) { chartFrame().today == day(58) }
+        // The sheet to log on goes along: what is saved is for the day it names.
+        tapByDescription("Log weight")
+        waitFor("${day(57)} · 23:5", substring = true)
+        waitFor("${day(58)} · 00:0", substring = true, timeoutMs = 120_000)
         assertTrue("before the midnight alarm", LocalTime.now() < LocalTime.of(0, 1))
+        waitFor("Yesterday you were 79.2 kg")
+        device.pressBack()
+        waitUntilGone("Save")
+        assertEquals(day(58), chartFrame().today)
         screenshot("day-58-2026-08-28-a-minute-after-midnight")
     }
 
@@ -986,7 +999,6 @@ class TemporalTest : ReminderTestBase() {
         /** Every how many mornings the launcher and the Plan screen are photographed. */
         every: Int = 5,
     ) {
-        goalLabel = "${Units.format(targetKg, WeightUnit.KG)} goal"
         grantReminders()
         clock.travelTo(day(0))
         resetApp(seed = false)
@@ -1099,15 +1111,15 @@ class TemporalTest : ReminderTestBase() {
      * widget is the only thing on a cleared launcher, so Home returns to it; the
      * wait is for the widget's own rendered words rather than a blind sleep.
      */
-    /** The 4x2's own header line for the goal the arc is living on, set by liveThrough. */
-    private var goalLabel = "80.0 goal"
-
     private fun shootWidget(name: String) {
+        val today = LocalDate.now()
+        val weight = runBlocking { repo.entries() }.last { it.date <= today }.kg
         device.pressHome()
         SystemClock.sleep(2_000)
-        // The start of it: where there is room the energy figure follows on the same line.
+        // The weight and not the goal: which of the two widgets is on the page that Home
+        // returns to is the launcher's choice, and the 4x4 writes its goal into the picture.
         pollUntil(timeoutMs = 30_000, intervalMs = 1_000) {
-            device.wait(Until.hasObject(By.textStartsWith(goalLabel)), 10_000) == true
+            device.wait(Until.hasObject(By.textStartsWith(Units.format(weight, WeightUnit.KG))), 10_000) == true
         }
         screenshot(name)
         foregroundApp()

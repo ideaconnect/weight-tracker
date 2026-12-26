@@ -241,6 +241,9 @@ class HealthConnectTest : HealthTestBase() {
         tap("Set a goal")
         waitFor("Target weight")
         tapInScroll("Start this plan")
+        // Nothing is there yet, and that is no answer: the question stays.
+        tap("Take today's from Health Connect")
+        waitFor("Synced · nothing new")
         waitFor("Take today's from Health Connect")
         weighed(79.6, ZonedDateTime.now().minusMinutes(1))
         tap("Take today's from Health Connect")
@@ -276,9 +279,23 @@ class HealthConnectTest : HealthTestBase() {
         runBlocking { repo.updateSettings { it.copy(healthConnectEnabled = true) } }
         correct("79.8")
         pollUntil(timeoutMs = 40_000) { ownRecordOf(day) != null }
+        assertStampedInTheMorning(day, 79.8)
+
+        // The same for a day that is logged late, from the calendar of the log sheet.
+        val missed = today.minusDays(2)
+        runBlocking { repo.deleteEntry(missed) }
+        tapByDescription("Log weight")
+        chooseDay(missed)
+        logWeightViaKeypad("80.3")
+        waitFor("Logged 80.3 kg for $missed", substring = true)
+        pollUntil(timeoutMs = 40_000) { ownRecordOf(missed) != null }
+        assertStampedInTheMorning(missed, 80.3)
+    }
+
+    private fun assertStampedInTheMorning(day: LocalDate, kg: Double) {
         val record = ownRecordOf(day)!!
         assertEquals(day.atTime(8, 0), record.time.atZone(ZoneId.systemDefault()).toLocalDateTime())
-        assertEquals(79.8, record.weight.inKilograms, 0.01)
+        assertEquals(kg, record.weight.inKilograms, 0.01)
     }
 
     private fun ownRecordOf(day: LocalDate) =

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.data.ads.BANNER_WIDTH
 import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.AppUiState
@@ -46,6 +48,7 @@ import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.WtProgressBar
 import tech.idct.weighttracker.ui.components.page
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -103,9 +106,10 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(
                             state.currentKg?.let { Units.format(it, unit) } ?: "—",
+                            modifier = Modifier.alignByBaseline(),
                             style = TextStyle(
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Medium,
@@ -113,7 +117,7 @@ fun HomeScreen(
                             ),
                             color = colors.onSurface,
                         )
-                        Text(unit.label, style = TextStyle(fontSize = 13.sp), color = colors.muted)
+                        Text(unit.label, Modifier.alignByBaseline(), colors.muted, style = TextStyle(fontSize = 13.sp))
                     }
                     if (stats != null && stats.scheduleStarted) {
                         Box(
@@ -172,13 +176,14 @@ fun HomeScreen(
                     val (label, figure) = Format.targetCard(stats, unit)
                     Text(label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             figure,
+                            modifier = Modifier.alignByBaseline(),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = colors.onSurface,
                         )
-                        Text(unit.label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                        Text(unit.label, Modifier.alignByBaseline(), colors.muted, style = TextStyle(fontSize = 11.5.sp))
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
@@ -190,18 +195,18 @@ fun HomeScreen(
                 WtCard(contentPadding = 13.dp) {
                     Text(Format.VS_LAST_WEEK, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             Format.weekChange(stats, unit),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = colors.of(Format.weekTone(stats, unit)),
                             // The figure and its unit are two nodes, and the figure
                             // carries a true minus sign.
-                            modifier = Modifier.semantics {
+                            modifier = Modifier.alignByBaseline().semantics {
                                 contentDescription = Format.spokenWeekChange(stats, unit)
                             },
                         )
-                        Text(unit.label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                        Text(unit.label, Modifier.alignByBaseline(), colors.muted, style = TextStyle(fontSize = 11.5.sp))
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
@@ -267,9 +272,7 @@ fun HomeScreen(
                     line,
                     style = TextStyle(fontSize = 11.5.sp),
                     color = colors.muted,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .semantics { contentDescription = line.replace(" · ", ", ") },
+                    modifier = Modifier.weight(1f, fill = false).readAloud(line),
                 )
                 Row(
                     modifier = Modifier
@@ -292,9 +295,12 @@ fun HomeScreen(
             }
         }
 
-        // Section 10: one banner, home screen only, never over the chart.
+        // Section 10: one banner, home screen only, never over the chart. On a narrow phone it
+        // reaches into the padding, and a window narrower still has no place for one.
         if (!state.unlocked) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { adSlot() }
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (maxWidth + WtDimens.screenPadding * 2 >= BANNER_WIDTH) adSlot()
+            }
         }
 
         Spacer(Modifier.height(4.dp))
@@ -390,13 +396,7 @@ fun EmptyHomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(132.dp)
-                    .height(62.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.surfaceAlt)
-            )
+            IconTile(WtIcons.Scale, colors.onTrack)
             Text("No weight yet", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
             Text(
                 "Log today's weight and the chart starts drawing itself. One number is enough to begin.",

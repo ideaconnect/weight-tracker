@@ -11,17 +11,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +59,8 @@ import tech.idct.weighttracker.ui.theme.WtTheme
 class WeightInput(kg: Float, private val unit: WeightUnit, typed: String? = null) {
 
     /** The weight without the keypad: what the steps have made of it, or what was typed before. */
-    private var settledKg by mutableFloatStateOf(kg)
+    var settledKg by mutableFloatStateOf(kg)
+        private set
 
     /** What is being typed, or null while the weight is only stepped. */
     var entry by mutableStateOf(typed?.let { KeypadEntry(it, unit) })
@@ -64,6 +70,9 @@ class WeightInput(kg: Float, private val unit: WeightUnit, typed: String? = null
 
     /** Null while what is typed is no weight yet, and then there is nothing to save. */
     val kg: Float? get() = typed.let { if (it == null) settledKg else it.kg }
+
+    /** The weight it comes to with the keypad put away: what is typed, as far as that is one. */
+    val settled: Float get() = kg ?: settledKg
 
     /** The figure on screen. Before the first key it is the weight there was. */
     val figure: String get() = typed?.text ?: Units.format(settledKg, unit)
@@ -75,7 +84,7 @@ class WeightInput(kg: Float, private val unit: WeightUnit, typed: String? = null
     fun step(steps: Float) = change { Units.stepped(it, steps, unit) }
 
     fun change(to: (Float) -> Float) {
-        settledKg = to(kg ?: settledKg)
+        settledKg = to(settled)
         entry = null
     }
 
@@ -139,7 +148,10 @@ fun SteppedWeight(
     }
 }
 
-/** Under a [SteppedWeight]: how to type it, or the keypad and what is wrong with the figure. */
+/**
+ * Under a [SteppedWeight]: how to type it, or the keypad and what is wrong with the figure. On a
+ * small phone the keypad opens below what is in sight, so it scrolls itself into it.
+ */
 @Composable
 fun WeightKeypad(input: WeightInput, unit: WeightUnit, modifier: Modifier = Modifier) {
     val entry = input.entry
@@ -158,7 +170,15 @@ fun WeightKeypad(input: WeightInput, unit: WeightUnit, modifier: Modifier = Modi
                 .fillMaxWidth()
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
-        if (entry != null) Keypad(onKey = input::press)
+        if (entry != null) {
+            val keys = remember { BringIntoViewRequester() }
+            LaunchedEffect(Unit) {
+                // Only from the next frame on is it known where they are.
+                withFrameNanos { }
+                keys.bringIntoView()
+            }
+            Box(Modifier.bringIntoViewRequester(keys)) { Keypad(onKey = input::press) }
+        }
     }
 }
 

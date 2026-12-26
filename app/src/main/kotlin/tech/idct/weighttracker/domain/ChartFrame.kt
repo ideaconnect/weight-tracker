@@ -107,16 +107,19 @@ class ChartFrame(
     val opening: ChartRange = run {
         val startKg = stats?.startKg ?: readings.firstOrNull()?.second?.kg ?: lastKg
         val planKg = abs(startKg - if (dated) stats!!.targetKg else lastKg)
-        val perDay = when {
-            dated -> stats!!.planRatePerDay
-            today > 0 -> planKg / today
+        val d90 = ChartRange.D90.days!!
+        val kgIn90 = when {
+            // The plan is over, and how fast it once was says nothing about a goal held since.
+            dated && today > span -> weights(window(ChartRange.D90)).run { hi - lo }
+            dated -> stats!!.planRatePerDay * d90
+            today > 0 -> planKg / today * d90
             else -> 0f
         }
         val barelyBegun = span > HALF_YEAR && today < span / 4
         val crowded = window(ChartRange.PLAN).width > readableDays
         when {
             planKg <= LEGIBLE_KG && !barelyBegun && !crowded -> ChartRange.PLAN
-            perDay * ChartRange.D90.days!! <= LEGIBLE_KG -> ChartRange.D90
+            kgIn90 <= LEGIBLE_KG -> ChartRange.D90
             else -> ChartRange.D30
         }
     }

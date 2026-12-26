@@ -70,6 +70,10 @@ class SettingsTest : E2eTestBase() {
             assertEquals(WeightUnit.KG, repo.settings().unit)
             assertEquals(ThemeChoice.LIGHT, repo.settings().theme)
         }
+        // Where there is a widget, what is said about a saved weight mentions it.
+        tapByDescription("Log weight")
+        logWeightViaKeypad("79.1")
+        waitFor("Logged 79.1 kg · widgets updated")
         emptyLauncher()
     }
 

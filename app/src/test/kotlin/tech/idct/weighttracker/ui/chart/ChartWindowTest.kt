@@ -148,8 +148,9 @@ class ChartWindowTest {
      */
     @Test
     fun `a chart does not open on more days than it can tell apart`() {
-        val held = frameOf(today = 425, span = 60, startKg = 78f, targetKg = 75f, readings = (0..425).map {
-            it to maxOf(75f, 78f - it * 0.05f)
+        // Fast enough that ninety days of it would be 15 kg, if it had gone on.
+        val held = frameOf(today = 425, span = 60, startKg = 85f, targetKg = 75f, readings = (0..425).map {
+            it to maxOf(75f, 85f - it / 6f)
         })
         mapOf(
             "no deadline, two years on" to undated(730, 90f, 80f, perDay = 6f / 730),
@@ -170,6 +171,7 @@ class ChartWindowTest {
         assertEquals(ChartRange.D90, on(320f))
         assertEquals(ChartRange.PLAN, on(411f))
         assertEquals("a dp a day", 313, readableDays(411f))
+        assertEquals("a widget is told 411 dp of the same phone", readableDays(411f), readableDays(1080 / 2.625f))
         assertEquals(235, readableDays(320f))
         assertEquals("the page stops growing at 600 dp", readableDays(600f), readableDays(1280f))
     }

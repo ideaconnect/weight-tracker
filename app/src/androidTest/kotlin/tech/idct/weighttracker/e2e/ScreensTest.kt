@@ -20,11 +20,13 @@ import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.screens.DialogScaffold
 import tech.idct.weighttracker.ui.screens.MissedScreen
 import tech.idct.weighttracker.ui.screens.StartWeightDialog
 import tech.idct.weighttracker.ui.screens.SuccessScreen
+import tech.idct.weighttracker.ui.startFrom
 import java.time.LocalDate
 import kotlin.math.sin
 
@@ -189,7 +191,11 @@ class ScreensTest : E2eTestBase() {
                 StartWeightDialog(
                     need = StartWeightNeed.CONFIRM_SYNCED, syncedKg = 141.7f, lastKnownKg = 142.4f,
                     unit = WeightUnit.LB, today = today, healthConnected = true, syncing = false,
-                    onSyncNow = {}, onConfirm = {}, onDismiss = {}, turnedTowardsKg = 150f,
+                    startFrom = {
+                        PlanDraft(150f, PlanMode.NO_DEADLINE, null, null, fromKg = 151f)
+                            .startFrom(it, null, emptyList(), today)
+                    },
+                    onSyncNow = {}, onConfirm = {}, onDismiss = {},
                 )
             }
         }

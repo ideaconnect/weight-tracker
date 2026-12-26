@@ -230,6 +230,12 @@ class ChartTest : E2eTestBase() {
         choose(ChartRange.PLAN)
         assertTrue("all of them again", chartWindow().first <= first)
         screenshot("chart-no-goal")
+
+        // The first day is another one now, and the fingers still move the chart they began on.
+        val all = width(chartWindow())
+        onChart { pinch(start0 = at(0.4f), end0 = at(0.2f), start1 = at(0.6f), end1 = at(0.8f)) }
+        waitFor("tap a range to reset", substring = true)
+        assertTrue("pinched: ${chartWindow()}", width(chartWindow()) < all)
     }
 
     /** The legend said "behind" of a goal that was reached, and named lines that were not there. */

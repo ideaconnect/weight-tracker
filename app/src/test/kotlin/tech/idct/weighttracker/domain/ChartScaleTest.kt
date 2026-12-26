@@ -155,6 +155,13 @@ class ChartScaleTest {
         assertTrue("on the floor as well", 75f !in ChartScale.labels(75f, 83f, room = 15f, goal = 75f))
     }
 
+    /** A goal being held on a low 4x2 with large text: "89.0" stood there alone. */
+    @Test
+    fun `beside a goal there is a second weight wherever one fits`() {
+        assertEquals(listOf(89.8f), ChartScale.labels(88.6f, 89.8f, room = 3.2f, goal = 89f))
+        assertEquals("and none on top of it", emptyList<Float>(), ChartScale.labels(88.6f, 89.8f, room = 1.5f, goal = 89f))
+    }
+
     @Test
     fun `an empty range has no ticks`() {
         assertTrue(ChartScale.axis(80f, 80f, 6).ticks.isEmpty())

@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
@@ -22,6 +23,7 @@ import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Mass
+import androidx.room.withTransaction
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
@@ -29,6 +31,9 @@ import androidx.test.uiautomator.Until
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -467,6 +472,87 @@ class ReminderTest : ReminderTestBase() {
 
         runBlocking { health.client!!.deleteRecords(WeightRecord::class, theDay(today)) }
         HealthSyncWorker.cancel(app)
+    }
+
+    /**
+     * Health Connect is asked first, but nobody waits for it longer than a few seconds. Here its
+     * answer cannot be stored, because the history is being written to by something that hangs.
+     */
+    @Test
+    fun aSyncThatHangsDoesNotHoldTheCard() {
+        grantHealthPermissions()
+        grantBackgroundRead()
+        unansweredMorning()
+        runBlocking { repo.updateSettings { it.copy(healthConnectEnabled = true, backgroundSyncEnabled = true) } }
+        val letGo = CompletableDeferred<Unit>()
+        runBlocking {
+            val held = CompletableDeferred<Unit>()
+            val writing = launch(Dispatchers.IO) {
+                AppDatabase.get(app).withTransaction {
+                    held.complete(Unit)
+                    letGo.await()
+                }
+            }
+            held.await()
+            val asked = SystemClock.elapsedRealtime()
+            Reminder.syncBeforePosting(app)
+            val waited = SystemClock.elapsedRealtime() - asked
+            assertTrue("it was asked and did not answer: $waited ms", waited in 5_000..9_000)
+            Reminder.post(app)
+            waitForReminder { it.actionTitles().isNotEmpty() }
+            letGo.complete(Unit)
+            writing.join()
+        }
+        HealthSyncWorker.cancel(app)
+    }
+
+    /**
+     * Android can mute the one kind of notification this app has and leave the permission alone.
+     * Every place that says "on" says that nothing will arrive, until it is allowed again.
+     */
+    @Test
+    fun aMutedChannelIsSaidToBeBlocked() {
+        grantReminders()
+        resetApp(seed = true, reminder = true)
+        Reminder.ensureChannel(app)
+        launchApp()
+        tapTab("Settings")
+        waitForRow("08:00")
+        flipTheChannel()
+        try {
+            pollUntil { !Reminder.canDeliver(app) }
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(hasText("Daily reminder") and hasContentDescription("08:00, notifications blocked"))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            tap("Daily reminder")
+            waitFor("Notifications are turned off for Weight Tracker, so this will not arrive.")
+            screenshot("muted-channel")
+            runBlocking { Reminder.post(app) }
+            assertNull("nothing reaches the shade", reminder())
+        } finally {
+            flipTheChannel()
+        }
+        pollUntil { Reminder.canDeliver(app) }
+        waitUntilGone("Open settings")
+        runBlocking { repo.deleteEntry(today) }
+        post()
+    }
+
+    /** The switch on Android's own page about the channel, and back. */
+    private fun flipTheChannel() {
+        app.startActivity(
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, Reminder.CHANNEL_ID)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        val switch = device.wait(Until.findObject(By.pkg("com.android.settings").checkable(true)), 15_000)
+        screenshot("channel-settings")
+        checkNotNull(switch) { "Android's page has no switch" }.click()
+        device.waitForIdle()
+        device.pressBack()
+        assertTrue("back in the app", device.wait(Until.hasObject(By.pkg(app.packageName)), 15_000))
     }
 
     /** What is changed in the app reaches the card in the shade, and a card left over writes nothing. */

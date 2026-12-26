@@ -3,6 +3,7 @@ package tech.idct.weighttracker.ui.chart
 import androidx.compose.ui.unit.dp
 import tech.idct.weighttracker.domain.Win
 import tech.idct.weighttracker.ui.theme.WtDimens
+import kotlin.math.floor
 import kotlin.math.min
 
 /**
@@ -52,10 +53,11 @@ internal object ChartDesign {
 /**
  * How many days the home chart can show in a window [windowDp] wide and still give each of
  * them a dp. A widget asks for the phone it is on, not for its own cell: see
- * [tech.idct.weighttracker.domain.ChartFrame].
+ * [tech.idct.weighttracker.domain.ChartFrame]. Whole dp count, because a widget is told no
+ * others: 411.4 and 411 opened the two on different days.
  */
 fun readableDays(windowDp: Float): Int {
-    val page = min(windowDp, WtDimens.contentWidth.value)
+    val page = min(floor(windowDp), WtDimens.contentWidth.value)
     val chart = page - 2 * (WtDimens.screenPadding + ChartDesign.cardPadding).value
     return (chart * (ChartDesign.PLOT_END - ChartDesign.GUTTER) / ChartDesign.WIDTH).toInt()
 }

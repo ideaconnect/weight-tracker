@@ -5,6 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** What is typed is what is kept, in either unit. */
 class UnitsTest {
@@ -37,10 +38,37 @@ class UnitsTest {
         }
     }
 
+    /** A goal steps from half to half, or 77.4 never comes to 75.0. */
+    @Test
+    fun `a goal steps to the next half, up and down`() {
+        for (unit in WeightUnit.entries) for (shown in every(unit).drop(10).dropLast(10)) {
+            val tenths = (shown.toFloat() * 10).roundToInt()
+            val kg = Units.fromDisplay(shown.toFloat(), unit)
+            val halfBelow = (tenths - 1) / 5 * 5
+            val halfAbove = (tenths / 5 + 1) * 5
+            fun shown(tenths: Int) = String.format(Locale.US, "%.1f", tenths / 10f)
+            assertEquals("$shown ${unit.label} down", shown(halfBelow), Units.format(Units.toNextHalf(kg, -1, unit), unit))
+            assertEquals("$shown ${unit.label} up", shown(halfAbove), Units.format(Units.toNextHalf(kg, 1, unit), unit))
+        }
+    }
+
+    @Test
+    fun `77_4 comes to 75_0 in five taps`() {
+        for (unit in WeightUnit.entries) {
+            val goals = generateSequence(Units.fromDisplay(77.4f, unit)) { Units.toNextHalf(it, -1, unit) }
+            assertEquals(
+                listOf("77.4", "77.0", "76.5", "76.0", "75.5", "75.0"),
+                goals.take(6).map { Units.format(it, unit) }.toList(),
+            )
+        }
+    }
+
     @Test
     fun `steps stop at the weights the app accepts`() {
         assertEquals(400f, Units.stepped(400f, 1f, WeightUnit.LB), 0f)
         assertEquals(20f, Units.stepped(20f, -1f, WeightUnit.KG), 0f)
+        assertEquals(400f, Units.toNextHalf(400f, 1, WeightUnit.KG), 0f)
+        assertEquals(20f, Units.toNextHalf(20.2f, -1, WeightUnit.KG), 0f)
     }
 
     @Test

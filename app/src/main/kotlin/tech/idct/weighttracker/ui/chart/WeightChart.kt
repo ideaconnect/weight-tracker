@@ -61,6 +61,8 @@ fun WeightChart(
     // was made on, and neither does a window that was pinched or panned to.
     var chosen by key(stats?.startDate, stats?.targetKg) { rememberSaveable { mutableStateOf<ChartRange?>(null) } }
     var moved by remember(stats?.plan, frame.startDate) { mutableStateOf<Win?>(null) }
+    // The gestures outlive a change of plan, and `moved` does not.
+    val moveTo by rememberUpdatedState<(Win) -> Unit> { moved = it }
     var scrubDay by remember { mutableStateOf<Float?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
 
@@ -94,7 +96,7 @@ fun WeightChart(
                     .onSizeChanged { size = it }
                     .testTag("chart")
                     .semantics { contentDescription = description }
-                    .chartGestures(chart = { chart.value }, onScrub = { scrubDay = it }, onWindow = { moved = it })
+                    .chartGestures(chart = { chart.value }, onScrub = { scrubDay = it }, onWindow = { moveTo(it) })
             ) {
                 with(painter) { paint(scrubbed) }
             }

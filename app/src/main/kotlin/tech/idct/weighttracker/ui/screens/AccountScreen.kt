@@ -3,13 +3,10 @@ package tech.idct.weighttracker.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -43,6 +39,7 @@ import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.Leaving
 import tech.idct.weighttracker.ui.SignUpOutcome
 import tech.idct.weighttracker.ui.components.IconTapTarget
+import tech.idct.weighttracker.ui.components.LabelledRow
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.QuietButton
 import tech.idct.weighttracker.ui.components.SecondaryButton
@@ -50,7 +47,6 @@ import tech.idct.weighttracker.ui.components.SectionLabel
 import tech.idct.weighttracker.ui.components.WtBadge
 import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
-import tech.idct.weighttracker.ui.components.WtRow
 import tech.idct.weighttracker.ui.components.WtRowGroup
 import tech.idct.weighttracker.ui.components.WtSwitch
 import tech.idct.weighttracker.ui.components.WtTextField
@@ -171,6 +167,7 @@ fun AccountScreen(
     val conflict = viewModel.backupConflict.takeUnless { viewModel.backupConflictPutOff }
     val askToBackUp = viewModel.backupQuestionOpen && panel == Panel.SIGNED_IN
     val asking = confirm != null || conflict != null || askToBackUp
+    LaunchedEffect(asking) { if (asking) viewModel.hideMessage() }
 
     Column(
         modifier = modifier
@@ -359,21 +356,7 @@ fun AccountScreen(
             Panel.SIGNED_IN -> {
                 Title("Account", null)
                 WtRowGroup {
-                    WtRow {
-                        // One item of the row: an address is a single word, and a long one took
-                        // the line for itself and left the envelope above it.
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(WtIcons.Mail, null, Modifier.size(21.dp), tint = colors.muted)
-                            Text(
-                                session?.email ?: "",
-                                style = TextStyle(fontSize = 14.sp),
-                                color = colors.onSurface,
-                            )
-                        }
+                    LabelledRow(WtIcons.Mail, session?.email ?: "") {
                         WtBadge("Verified", contentColor = colors.onTrack)
                     }
                 }
@@ -386,23 +369,10 @@ fun AccountScreen(
                 SectionLabel("BACKUP")
                 Spacer(Modifier.height(8.dp))
                 WtRowGroup {
-                    WtRow {
-                        Icon(WtIcons.CloudUpload, null, Modifier.size(21.dp), tint = colors.muted)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                "Back up to this account",
-                                style = TextStyle(fontSize = 14.5.sp),
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                "Uploads automatically after every change",
-                                style = TextStyle(fontSize = 11.5.sp),
-                                color = colors.muted,
-                            )
-                        }
+                    LabelledRow(
+                        WtIcons.CloudUpload, "Back up to this account",
+                        note = "Uploads automatically after every change",
+                    ) {
                         WtSwitch(
                             checked = state.settings.backupEnabled,
                             onCheckedChange = viewModel::setBackupEnabled,
@@ -410,61 +380,29 @@ fun AccountScreen(
                             modifier = Modifier.testTag("backupSwitch"),
                         )
                     }
-                    WtRow {
-                        Icon(WtIcons.CloudDone, null, Modifier.size(21.dp), tint = colors.muted)
-                        Text(
-                            "Last backup date:",
-                            style = TextStyle(fontSize = 14.5.sp),
-                            color = colors.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
+                    LabelledRow(WtIcons.CloudDone, "Last backup date:") {
                         Text(
                             lastBackupAt?.let(Format::stamp) ?: "No backup yet",
                             style = TextStyle(fontFamily = RobotoMono, fontSize = 12.5.sp),
                             color = if (lastBackupAt != null) colors.onSurface else colors.muted,
                         )
                     }
-                    WtRow(onClick = { if (!viewModel.backupBusy) confirm = Confirm.RESTORE }) {
-                        Icon(WtIcons.Restore, null, Modifier.size(21.dp), tint = colors.muted)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                "Restore from the backup",
-                                style = TextStyle(fontSize = 14.5.sp),
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                "Replaces the entries and plan on this phone",
-                                style = TextStyle(fontSize = 11.5.sp),
-                                color = colors.muted,
-                            )
-                        }
+                    LabelledRow(
+                        WtIcons.Restore, "Restore from the backup",
+                        note = "Replaces the entries and plan on this phone",
+                        onClick = { if (!viewModel.backupBusy) confirm = Confirm.RESTORE },
+                    ) {
                         Text(
                             if (viewModel.backupBusy) "Working…" else "Restore",
                             style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                             color = if (viewModel.backupBusy) colors.muted else colors.onTrack,
                         )
                     }
-                    WtRow(onClick = { if (!viewModel.backupBusy) confirm = Confirm.CLEAR }) {
-                        Icon(WtIcons.Delete, null, Modifier.size(21.dp), tint = colors.muted)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                "Clear backed-up data",
-                                style = TextStyle(fontSize = 14.5.sp),
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                "Deletes the cloud copy · this phone keeps its data",
-                                style = TextStyle(fontSize = 11.5.sp),
-                                color = colors.muted,
-                            )
-                        }
-                    }
+                    LabelledRow(
+                        WtIcons.Delete, "Clear backed-up data",
+                        note = "Deletes the cloud copy · this phone keeps its data",
+                        onClick = { if (!viewModel.backupBusy) confirm = Confirm.CLEAR },
+                    )
                 }
                 ErrorText(viewModel.backupMessage)
 
@@ -474,54 +412,37 @@ fun AccountScreen(
                 // Nothing else can be started while the account is being left.
                 val leaving = viewModel.leaving
                 WtRowGroup {
-                    WtRow(onClick = {
-                        newPassword = ""
-                        error = null
-                        panel = Panel.CHANGE_PASSWORD
-                    }.takeIf { leaving == null }) {
-                        Icon(WtIcons.Password, null, Modifier.size(21.dp), tint = colors.muted)
-                        Text(
-                            "Change password",
-                            style = TextStyle(fontSize = 14.5.sp),
-                            color = colors.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    WtRow(onClick = {
-                        newEmail = ""
-                        error = null
-                        panel = Panel.CHANGE_EMAIL
-                    }.takeIf { leaving == null }) {
-                        Icon(WtIcons.Mail, null, Modifier.size(21.dp), tint = colors.muted)
-                        Text(
-                            "Change email address",
-                            style = TextStyle(fontSize = 14.5.sp),
-                            color = colors.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    WtRow(onClick = viewModel::accountSignOut.takeIf { leaving == null }) {
-                        Icon(WtIcons.Logout, null, Modifier.size(21.dp), tint = colors.muted)
-                        Text(
-                            "Sign out",
-                            style = TextStyle(fontSize = 14.5.sp),
-                            color = colors.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
+                    LabelledRow(
+                        WtIcons.Password, "Change password",
+                        onClick = {
+                            newPassword = ""
+                            error = null
+                            panel = Panel.CHANGE_PASSWORD
+                        }.takeIf { leaving == null },
+                    )
+                    LabelledRow(
+                        WtIcons.Mail, "Change email address",
+                        onClick = {
+                            newEmail = ""
+                            error = null
+                            panel = Panel.CHANGE_EMAIL
+                        }.takeIf { leaving == null },
+                    )
+                    LabelledRow(
+                        WtIcons.Logout, "Sign out",
+                        onClick = viewModel::accountSignOut.takeIf { leaving == null },
+                    ) {
                         Text(
                             if (leaving == Leaving.SIGN_OUT) "Signing out…" else "Data stays on this phone",
                             style = TextStyle(fontSize = 11.5.sp),
                             color = colors.muted,
                         )
                     }
-                    WtRow(onClick = { confirm = Confirm.DELETE }.takeIf { leaving == null }) {
-                        Icon(WtIcons.PersonRemove, null, Modifier.size(21.dp), tint = colors.behind)
-                        Text(
-                            "Delete account",
-                            style = TextStyle(fontSize = 14.5.sp),
-                            color = colors.behind,
-                            modifier = Modifier.weight(1f),
-                        )
+                    LabelledRow(
+                        WtIcons.PersonRemove, "Delete account",
+                        danger = true,
+                        onClick = { confirm = Confirm.DELETE }.takeIf { leaving == null },
+                    ) {
                         Text(
                             if (leaving == Leaving.DELETE) "Deleting…" else "And its backup",
                             style = TextStyle(fontSize = 11.5.sp),
@@ -627,8 +548,8 @@ fun AccountScreen(
         }
     }
 
-    DialogScaffold(visible = confirm != null, onDismiss = { confirm = null }) {
-        when (confirm) {
+    DialogScaffold(open = confirm, onDismiss = { confirm = null }) { question ->
+        when (question) {
             Confirm.RESTORE -> ConfirmPanel(
                 icon = WtIcons.Restore,
                 title = "Restore from the backup?",
@@ -672,13 +593,11 @@ fun AccountScreen(
                 },
                 onDismiss = { confirm = null },
             )
-
-            null -> Unit
         }
     }
 
-    DialogScaffold(visible = conflict != null, onDismiss = viewModel::putOffBackupConflict) {
-        conflict?.let { BackupConflictPanel(it, state.entries, viewModel) }
+    DialogScaffold(open = conflict, onDismiss = viewModel::putOffBackupConflict) {
+        BackupConflictPanel(it, state.entries, viewModel)
     }
 
     DialogScaffold(visible = askToBackUp, onDismiss = { viewModel.answerBackupQuestion(yes = false) }) {

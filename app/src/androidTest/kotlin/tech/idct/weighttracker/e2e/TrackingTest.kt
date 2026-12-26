@@ -1,6 +1,8 @@
 package tech.idct.weighttracker.e2e
 
+import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,10 +49,14 @@ class TrackingTest : E2eTestBase() {
         compose.onNodeWithTag("chart").assertExists()
         screenshot("first-entry")
 
-        // Same day, new number: one entry per day, replaced not appended.
+        // The widgets are not mentioned to somebody who has none.
+        waitFor("Logged 82.4 kg")
+
+        // Same day, new number: one entry per day, replaced not appended, and the sheet says so.
         tapByDescription("Log weight")
+        waitFor("Today is 82.4 kg. Saving replaces it.")
         logWeightViaKeypad("82.1")
-        waitFor("82.1", substring = true)
+        waitFor("Logged 82.1 kg")
         runBlocking {
             val entries = repo.entries()
             assertEquals(1, entries.size)
@@ -75,6 +81,10 @@ class TrackingTest : E2eTestBase() {
         waitFor("Delete every entry and your plan?")
         waitFor("removed from this phone and cannot be recovered", substring = true)
         screenshot("confirm-wipe")
+        tap("Keep my data")
+        waitUntilGone("Delete every entry and your plan?")
+        assertTrue("nothing was deleted", runBlocking { repo.entries().isNotEmpty() && repo.plan() != null })
+        tap("Delete all data")
         tap("Delete everything")
 
         waitFor("All data deleted")
@@ -138,6 +148,7 @@ class TrackingTest : E2eTestBase() {
         waitFor("Set a goal")
         tap("Set a goal")
         waitFor("Target weight")
+        waitFor("Starts today. You will be asked what you weigh.")
         screenshot("goal-with-nothing-logged")
 
         tapInScroll("Start this plan")
@@ -162,10 +173,11 @@ class TrackingTest : E2eTestBase() {
 
     /**
      * Weighed on the other side of the goal, the plan runs the other way. The dialog names the
-     * plan it is now, and starts that: refused, somebody back over an old goal had no way on.
+     * plan it is now, as long as it is that one, and starts it: refused, somebody back over an
+     * old goal had no way on.
      */
     @Test
-    fun aPlanThatTurnsRoundAsksOnce() {
+    fun aPlanThatTurnsRoundSaysSo() {
         resetApp(seed = false)
         runBlocking {
             repo.saveManualEntry(LocalDate.now().minusDays(30), 80f)
@@ -177,17 +189,22 @@ class TrackingTest : E2eTestBase() {
         tapInScroll("Start this plan") // from 80.0, the goal opens at 75.0
         waitFor("What do you weigh today?")
         repeat(6) { tap("−1.0") }
-        tap("Start from 74.0 kg")
         waitFor("Your goal is 75.0 kg, so from 74.0 kg this is a plan to gain 1.0 kg.")
-        assertEquals("not started yet", null, runBlocking { repo.plan() })
         screenshot("a-plan-to-gain-now")
+        // At the goal there is no plan, and past it again it is the one that was drawn up.
+        tap("+1.0")
+        waitFor("Target is the same as your starting weight.")
+        tap("+1.0")
+        waitFor("Start from 76.0 kg")
+        assertNotVisible("Your goal is 75.0 kg")
+        repeat(2) { tap("−1.0") }
         tap("Start a plan to gain 1.0 kg")
         waitFor("Left to go")
         runBlocking {
             assertEquals(74.0f, repo.plan()!!.startKg, 0.001f)
             assertEquals(75.0f, repo.plan()!!.targetKg, 0.001f)
         }
-        screenshot("started-on-the-second-tap")
+        screenshot("the-plan-to-gain-runs")
     }
 
     /** Once at the goal exactly, back over it now, and the same goal again. */
@@ -207,11 +224,17 @@ class TrackingTest : E2eTestBase() {
         tapTab("Plan")
         tap("New plan")
         waitFor("A new plan")
+        // Reached, it offers the goal after it. The old one is a few taps away.
+        waitFor("73.0")
+        repeat(4) { tapByDescription("Raise by 0.5") }
+        waitFor("75.0")
+        assertNotVisible("0.00")
         screenshot("the-goal-is-the-last-weight")
         tapInScroll("Start this plan")
         waitFor("What do you weigh today?")
         repeat(2) { tap("+1.0") }
         tap("+0.5")
+        waitFor("A plan to lose 2.5 kg by ", substring = true)
         tap("Start from 77.5 kg")
         waitFor("Left to go")
         assertEquals(77.5f, runBlocking { repo.plan()!!.startKg }, 0.001f)
@@ -280,6 +303,7 @@ class TrackingTest : E2eTestBase() {
         // The original goal is carried over, and the start begins again from today, at a
         // pace worked out from what is left: weeks for 0.7 kg, not two months.
         waitFor(suggested.targetDate!!.format(Format.isoDate), substring = true)
+        waitFor("A plan to lose 0.7 kg. Starts today, from the 75.7 kg you logged.")
         screenshot("new-plan-for-the-same-goal")
         tapInScroll("Start this plan")
 
@@ -500,11 +524,14 @@ class TrackingTest : E2eTestBase() {
         waitFor("The soonest date that would work is", substring = true)
         screenshot("plan-draft-out-of-reach")
 
+        val said = compose.onNode(hasText("Out of reach", substring = true))
+            .fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertTrue("$said is read as symbols", said.none(Speech::readsAsSymbols))
+
         // So far below the plan's own line that it would start again from today, which
         // is what the button says. Refused: the button is there and does nothing, and the plan is untouched.
         val before = runBlocking { repo.plan()!! }
         tapInScroll("Start this plan")
-        waitFor("Out of reach", substring = true)
         runBlocking {
             assertEquals("the plan was not changed", before.targetKg, repo.plan()!!.targetKg, 0.001f)
         }
@@ -530,6 +557,9 @@ class TrackingTest : E2eTestBase() {
         tapByDescription("Log weight")
         logWeightViaKeypad("75.0")
         waitFor("You did it")
+        // The message about the weight would lie on the button.
+        val until = SystemClock.uptimeMillis() + 3_000
+        while (SystemClock.uptimeMillis() < until) assertNotVisible("Logged")
         assertFigures("STARTED AT" to "82.4", "NOW" to "75.0", "DAYS" to "57")
         screenshot("trophy")
 
@@ -564,6 +594,8 @@ class TrackingTest : E2eTestBase() {
         compose.onNodeWithTag("success-new-goal").performClick()
         waitFor("A new plan")
         assertNotVisible("You did it")
+        // 5 lb further, on a half: 75.0 kg is 165.3 lb.
+        waitFor("160.5")
         screenshot("the-next-goal")
         assertEquals("shown once", runBlocking { repo.plan()!!.key }, runBlocking { repo.settings().celebratedPlanKey })
     }

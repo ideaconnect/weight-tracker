@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -83,6 +84,7 @@ object WtIcons {
     val Logout = Icons.AutoMirrored.Outlined.Logout
     val PersonRemove = Icons.Outlined.PersonRemove
     val Trophy = Icons.Outlined.EmojiEvents
+    val Calendar = Icons.Outlined.CalendarMonth
     /** A deadline that went by: a calendar with the day struck out. */
     val DatePassed = Icons.Outlined.EventBusy
     val Restart = Icons.Outlined.RestartAlt

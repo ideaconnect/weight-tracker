@@ -24,6 +24,7 @@ import tech.idct.weighttracker.domain.ChartFrame
 import tech.idct.weighttracker.domain.ChartRange
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.domain.Win
 import tech.idct.weighttracker.ui.chart.ChartInks
 import tech.idct.weighttracker.ui.chart.ChartPainter
@@ -44,15 +45,15 @@ class ChartDrawingTest {
     private val app: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val density = Density(2.75f, 1f)
     private val size = Size(331f * density.density, 206f * density.density)
-    private val measurer by lazy { TextMeasurer(createFontFamilyResolver(app), density, LayoutDirection.Ltr) }
+    private val measurers = mutableMapOf<Float, TextMeasurer>()
     private val paper = Color.White
 
-    private inner class Drawn(case: ChartCase, range: ChartRange? = null) {
+    private inner class Drawn(case: ChartCase, range: ChartRange? = null, fontScale: Float = 1f) {
         val stats = case.stats
         val status = if (stats?.behind == true) LightWtColors.behind else LightWtColors.onTrack
         val frame = ChartFrame(stats, case.entries, ChartCase.today, readableDays(411f))
         val win = frame.window(range ?: frame.opening)
-        private val painter = painter(frame, win, case)
+        private val painter = painter(frame, win, case, fontScale)
         val plot: Plot = painter.plot(size)
         private val pixels: PixelMap = ImageBitmap(size.width.toInt(), size.height.toInt()).also { bitmap ->
             CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(bitmap), size) {
@@ -85,13 +86,24 @@ class ChartDrawingTest {
             } / (steps + 1f)
         }
 
+        private val gutterWidth = (plot.left - 3f * density.density).toInt()
+
         /** The heights beside the plot at which something is written in [colour]. */
         fun gutter(colour: Color): List<Int> = (0 until pixels.height).filter { y ->
-            (0 until (plot.left - 3f * density.density).toInt()).any { near(pixels[it, y], colour) }
+            (0 until gutterWidth).any { near(pixels[it, y], colour) }
+        }
+
+        /** The first pixel from the left with anything on it, of the figures beside the plot. */
+        fun firstInk(): Int = (0 until gutterWidth).first { x ->
+            (0 until plot.bottom.toInt()).any { !near(pixels[x, it], paper) }
         }
     }
 
-    private fun painter(frame: ChartFrame, win: Win, case: ChartCase): ChartPainter {
+    private fun painter(frame: ChartFrame, win: Win, case: ChartCase, fontScale: Float = 1f): ChartPainter {
+        val density = Density(density.density, fontScale)
+        val measurer = measurers.getOrPut(fontScale) {
+            TextMeasurer(createFontFamilyResolver(app), density, LayoutDirection.Ltr)
+        }
         val status = if (case.stats?.behind == true) LightWtColors.behind else LightWtColors.onTrack
         return ChartPainter(frame, win, case.stats, case.unit, ChartInks(LightWtColors, status), measurer, density)
     }
@@ -186,6 +198,16 @@ class ChartDrawingTest {
         }
         val far = Drawn(ChartCase.plan("far", 110f, 80f, 365, 30))
         assertTrue("one out of view has no height to stand at", far.gutter(LightWtColors.onSurface).isEmpty())
+    }
+
+    /** At twice the text size "83.0" was cut to "33.0", and pounds have a digit more. */
+    @Test
+    fun theFiguresBesideThePlotAreWhole() {
+        val pounds = ChartCase(ahead.name, ahead.entries, ahead.stats, WeightUnit.LB)
+        for (case in listOf(ahead, pounds)) for (fontScale in listOf(1f, 1.5f, 2f)) for (range in ChartRange.entries) {
+            val ink = Drawn(case, range, fontScale).firstInk()
+            assertTrue("${case.unit.label}, ${range.label} at ${fontScale}x begins at $ink px", ink >= density.density)
+        }
     }
 
     // ---- how long a frame takes ----------------------------------------------

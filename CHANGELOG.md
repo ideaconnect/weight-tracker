@@ -1218,6 +1218,54 @@ Five things asked for after living with the app on a phone.
 - **A locked or empty widget fills its card.** Its text was the size of the smallest
   widget's, two small lines on a 4×4. Widgets also have round corners before Android 12.
 
+- **On a phone 320 dp wide the place for the ad stayed empty.** The banner needs all of
+  that width and the page left it 288. It gets its full width now, and a window that is
+  narrower still shows no empty place.
+
+- **A round goal can be set from any weight.** From 82.4 kg the goal moved from 77.4 to
+  76.9 and never came to 75.0. It steps to the next .0 or .5 now, and it can be typed.
+
+- **A goal far away is offered dates that can be kept.** From 312 lb to 200 lb every
+  date in the list was refused or too hard, and half a kilo was offered months. The
+  dates go with the distance now, and with no weight logged no pace is made up.
+
+- **Today's weight can be typed when a plan starts.** The question only had steps, up to
+  1.0 at a time. On a small phone the keypad scrolls into sight by itself.
+
+- **A refused plan says why where it was refused.** The reason, with the soonest date
+  that would work, was in a short message at the bottom and gone before it could be
+  read. It stays in the dialog, and so does the word about a plan that now runs the
+  other way.
+
+- **After a reached goal the next one is offered.** "Set a new goal" opened on the goal
+  just met, which could not be started or ran back the other way. It opens a little
+  further on, 2 kg or 5 lb, and says in words what the plan is.
+
+- **The plan suggested for a stopped one goes by today's weight.** It kept its old date
+  when the weight entered was a heavier one, and replaced a plan that was back on its
+  line. The first now moves the date, the second keeps the old plan.
+
+- **A running plan can start again from today.** "Start again from today" is in the
+  editor and keeps the goal.
+
+- **A goal can be removed.** "Remove goal" in the editor asks first and keeps every
+  weight. Until now only "Delete all data" did it.
+
+- **A corrected first weight moves the start of the plan.** 97.2 typed for 79.2 on the
+  first morning counted as 18 kg lost for as long as the plan ran, unless it was
+  corrected the same day.
+
+- **The calendar only takes days to come.** A day that had gone by could be chosen and
+  was then ignored. The calendar and the reminder's clock are in the app's own colours,
+  in light and in black.
+
+- **A failure looks like one.** Its message had the same green dot as a success. The dot
+  is amber now, and a long message stays until it can be read.
+
+- **No screen says that nothing is there before it has looked.** After Android had ended
+  the app in the background, Plan said "No plan yet" and History "Nothing logged yet"
+  for a moment, sometimes in the wrong theme.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

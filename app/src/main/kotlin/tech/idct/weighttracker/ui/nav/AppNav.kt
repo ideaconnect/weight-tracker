@@ -71,7 +71,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -81,19 +84,23 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import tech.idct.weighttracker.data.ads.AdBanner
+import tech.idct.weighttracker.data.billing.BillingManager
 import tech.idct.weighttracker.data.export.CsvExport
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.StartWeightNeed
+import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.AppViewModel
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.HealthState
 import tech.idct.weighttracker.ui.Overlay
 import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.SyncState
-import tech.idct.weighttracker.ui.toDraft
+import tech.idct.weighttracker.ui.Toast
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.centred
 import tech.idct.weighttracker.ui.components.lineWidth
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.components.silentWhile
 import tech.idct.weighttracker.ui.screens.AccountScreen
 import tech.idct.weighttracker.ui.screens.BottomSheetScaffold
@@ -112,11 +119,13 @@ import tech.idct.weighttracker.ui.screens.PaywallSheet
 import tech.idct.weighttracker.ui.screens.PlanEditScreen
 import tech.idct.weighttracker.ui.screens.PlanScreen
 import tech.idct.weighttracker.ui.screens.ReminderScreen
+import tech.idct.weighttracker.ui.screens.RemoveGoalDialog
 import tech.idct.weighttracker.ui.screens.SettingsScreen
 import tech.idct.weighttracker.ui.screens.StartWeightDialog
 import tech.idct.weighttracker.ui.screens.SuccessScreen
 import tech.idct.weighttracker.ui.screens.WidgetInfoDialog
 import tech.idct.weighttracker.ui.screens.WidgetsScreen
+import tech.idct.weighttracker.ui.startFrom
 import tech.idct.weighttracker.ui.theme.WeightTrackerTheme
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -215,7 +224,7 @@ fun WeightTrackerApp(
             viewModel.setReminderEnabled(granted)
             if (!granted) {
                 notificationAskRefused = true
-                viewModel.showToast("Notifications are off — tap again to open settings")
+                viewModel.showFailure("Notifications are off — tap again to open settings")
             }
         }
 
@@ -261,7 +270,7 @@ fun WeightTrackerApp(
                 tech.idct.weighttracker.MainActivity.ROUTE_LOG -> {
                     routeFromIntent = Routes.HOME.takeIf { it != navController.currentDestination?.route }
                     navController.navigateTab(Routes.HOME)
-                    viewModel.openOverlay(Overlay.LogSheet)
+                    viewModel.openOverlay(Overlay.LogSheet())
                 }
 
                 tech.idct.weighttracker.MainActivity.ROUTE_HOME ->
@@ -346,11 +355,20 @@ fun WeightTrackerApp(
             val todays = PlanMath.todaysEntry(state.entries, state.today)
             val need = PlanMath.startWeightNeed(state.entries, state.today)
             if (need == StartWeightNeed.READY && todays != null) {
-                if (viewModel.startPlan(draft, todays.kg) == null) leaveEditor()
+                if (viewModel.startPlan(draft, todays.kg)) leaveEditor()
             } else {
                 viewModel.openOverlay(Overlay.StartPlan(draft))
             }
         }
+
+        // Nothing is known until the first answer of the database. In the meantime a new start
+        // would show the day-one screen, and a screen brought back by Android that there is no
+        // plan and no weight.
+        fun NavGraphBuilder.screen(
+            route: String,
+            arguments: List<NamedNavArgument> = emptyList(),
+            content: @Composable (NavBackStackEntry) -> Unit,
+        ) = composable(route, arguments) { if (!state.loading) content(it) }
 
         Box(
             modifier = Modifier
@@ -372,27 +390,23 @@ fun WeightTrackerApp(
                         startDestination = Routes.HOME,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        composable(Routes.ONBOARD) {
+                        screen(Routes.ONBOARD) {
                             OnboardingScreen(
                                 onSignIn = { navController.navigateSingle(Routes.ACCOUNT) },
                                 onContinueOffline = afterWelcome,
                             )
                         }
 
-                        composable(Routes.HEALTH_CONNECT) {
+                        screen(Routes.HEALTH_CONNECT) {
                             HealthConnectRoute(navController, viewModel, state.settings, healthState)
                         }
 
-                        composable(Routes.BACKGROUND_SYNC) {
+                        screen(Routes.BACKGROUND_SYNC) {
                             BackgroundSyncRoute(navController, viewModel, state.settings, healthState)
                         }
 
-                        composable(Routes.HOME) {
-                            // Nothing is known until the first database emission; showing
-                            // the day-one screen in the meantime would flash on every start.
-                            if (state.loading) {
-                                Box(Modifier.fillMaxSize())
-                            } else if (state.hasEntries) {
+                        screen(Routes.HOME) {
+                            if (state.hasEntries) {
                                 HomeScreen(
                                     state = state,
                                     syncing = viewModel.syncing,
@@ -403,14 +417,14 @@ fun WeightTrackerApp(
                                     onStartSuggested = { startDraft(it.toDraft()) },
                                     health = healthState,
                                     onHealthConnect = { navController.navigateSingle(Routes.HEALTH_CONNECT) },
-                                    onLog = { viewModel.openOverlay(Overlay.LogSheet) },
+                                    onLog = { viewModel.openOverlay(Overlay.LogSheet()) },
                                     onSyncNow = { viewModel.syncNow() },
                                     adSlot = { if (bannerDue && consent.adsAllowed) AdBanner() },
                                 )
                             } else {
                                 EmptyHomeScreen(
                                     state = state,
-                                    onLogFirst = { viewModel.openOverlay(Overlay.LogSheet) },
+                                    onLogFirst = { viewModel.openOverlay(Overlay.LogSheet()) },
                                     onImport = { navController.navigateSingle(Routes.HEALTH_CONNECT) }
                                         .takeIf { healthState.available },
                                     onSetGoal = { navController.navigateSingle(Routes.PLAN_EDIT) },
@@ -418,7 +432,7 @@ fun WeightTrackerApp(
                             }
                         }
 
-                        composable(Routes.HISTORY) {
+                        screen(Routes.HISTORY) {
                             HistoryScreen(
                                 state = state,
                                 healthAvailable = healthState.available,
@@ -426,17 +440,17 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.PLAN) {
+                        screen(Routes.PLAN) {
                             PlanScreen(
                                 state = state,
                                 onEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
                                 onNewPlan = { navController.navigateSingle(Routes.PLAN_RESTART) },
                                 onStartSuggested = { startDraft(it.toDraft()) },
-                                onLog = { viewModel.openOverlay(Overlay.LogSheet) },
+                                onLog = { viewModel.openOverlay(Overlay.LogSheet()) },
                             )
                         }
 
-                        composable(
+                        screen(
                             Routes.PLAN_EDIT_ARG,
                             arguments = listOf(
                                 navArgument("restart") {
@@ -449,15 +463,13 @@ fun WeightTrackerApp(
                                 state = state,
                                 restart = backStack.arguments?.getBoolean("restart") == true,
                                 onBack = { navController.leave(Routes.PLAN_EDIT_ARG) },
-                                onSave = { target, mode, date, rate ->
-                                    viewModel.savePlan(target, mode, date, rate)
-                                    leaveEditor()
-                                },
+                                onSave = { if (viewModel.savePlan(it)) leaveEditor() },
                                 onStart = startDraft,
+                                onRemove = { viewModel.openOverlay(Overlay.ConfirmRemoveGoal) },
                             )
                         }
 
-                        composable(Routes.SETTINGS) {
+                        screen(Routes.SETTINGS) {
                             // Gone with the screen, and what it was fetching with it.
                             val onThisScreen = rememberCoroutineScope()
                             var choicesOpening by remember { mutableStateOf(false) }
@@ -491,7 +503,7 @@ fun WeightTrackerApp(
                                         }
                                         choicesOpening = false
                                         if (!opened) {
-                                            viewModel.showToast("Your ad choices could not be opened. Try again in a moment.")
+                                            viewModel.showFailure("Your ad choices could not be opened. Try again in a moment.")
                                         }
                                     }
                                     Unit
@@ -501,7 +513,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.ACCOUNT) {
+                        screen(Routes.ACCOUNT) {
                             AccountScreen(
                                 state = state,
                                 viewModel = viewModel,
@@ -512,7 +524,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.REMINDER) {
+                        screen(Routes.REMINDER) {
                             ReminderScreen(
                                 state = state,
                                 notificationsBlocked = notificationsBlocked,
@@ -548,7 +560,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.WIDGETS) {
+                        screen(Routes.WIDGETS) {
                             WidgetsScreen(
                                 state = state,
                                 onTapWidget = { viewModel.openOverlay(Overlay.WidgetInfo(it)) },
@@ -564,7 +576,7 @@ fun WeightTrackerApp(
                         currentRoute = currentRoute,
                         onHome = { navController.navigateTab(Routes.HOME) },
                         onHistory = { navController.navigateTab(Routes.HISTORY) },
-                        onLog = { viewModel.openOverlay(Overlay.LogSheet) },
+                        onLog = { viewModel.openOverlay(Overlay.LogSheet()) },
                         onPlan = { navController.navigateTab(Routes.PLAN) },
                         onSettings = { navController.navigateTab(Routes.SETTINGS) },
                     )
@@ -573,110 +585,90 @@ fun WeightTrackerApp(
 
             // ---- overlays ------------------------------------------------
 
-            val overlay = viewModel.overlay
+            val overlay = if (state.loading) Overlay.None else viewModel.overlay
             // See AppViewModel.overlaySession.
             key(viewModel.overlaySession) {
                 // Sheets and dialogs are drawn in this Box rather than in windows of their
                 // own, so back would otherwise sail past them into the NavController — and
                 // on Home, where the back stack is empty, straight out of the app.
                 // On a question it means "keep it", as everywhere else on that dialog.
-                BackHandler(enabled = overlay !is Overlay.None) {
-                    if (overlay is Overlay.ConfirmDeleteEntry) viewModel.keepEntry(overlay.entry)
+                val back = {
+                    if (overlay is Overlay.ConfirmDeleteEntry) viewModel.keepEntry(overlay)
                     else viewModel.dismissOverlay()
                 }
+                BackHandler(enabled = overlay !is Overlay.None, onBack = back)
+                val shown = Shown(overlay, state, healthState, billingState)
 
-                BottomSheetScaffold(
-                    visible = overlay is Overlay.LogSheet,
-                    onDismiss = viewModel::dismissOverlay,
-                ) {
-                    LogSheet(
-                        unit = state.settings.unit,
-                        lastKnownKg = state.currentKg,
-                        lastWeighIn = tech.idct.weighttracker.ui.Format.lastWeighIn(
-                            state.entries, state.today, state.settings.unit,
-                        ),
-                        today = state.today,
-                        onSave = { viewModel.saveWeight(it) },
-                    )
-                }
-
-                val editing = overlay as? Overlay.EditEntry
-                BottomSheetScaffold(visible = editing != null, onDismiss = viewModel::dismissOverlay) {
-                    editing?.let { current ->
-                        EditEntrySheet(
-                            entry = current.entry,
+                BottomSheetScaffold(shown.of<Overlay.LogSheet>(), onDismiss = back) { (opening, state) ->
+                    key(opening) {
+                        LogSheet(
                             unit = state.settings.unit,
-                            healthAvailable = healthState.available,
-                            onSave = { viewModel.updateEntry(current.entry.date, it) },
-                            onDelete = { viewModel.askToDeleteEntry(current.entry) },
+                            entries = state.entries,
+                            today = state.today,
+                            onSave = viewModel::saveWeight,
                         )
                     }
                 }
 
-                BottomSheetScaffold(
-                    visible = overlay is Overlay.Paywall,
-                    onDismiss = viewModel::dismissOverlay,
-                ) {
-                    PaywallSheet(
-                        price = billingState.price,
-                        unreachable = billingState.unreachable,
-                        takenBack = state.unlock.takenBack && !billingState.pending,
-                        message = billingState.notice,
-                        onBuy = { activity?.let { viewModel.purchase(it) } },
-                        onDismiss = viewModel::dismissOverlay,
+                BottomSheetScaffold(shown.of<Overlay.EditEntry>(), onDismiss = back) { (editing, state, health) ->
+                    EditEntrySheet(
+                        entry = editing.entry,
+                        openingKg = editing.figureKg,
+                        unit = state.settings.unit,
+                        healthAvailable = health.available,
+                        onSave = { viewModel.updateEntry(editing.entry.date, it) },
+                        onDelete = { viewModel.askToDeleteEntry(editing.entry, figureKg = it) },
                     )
                 }
 
-                val widgetInfo = overlay as? Overlay.WidgetInfo
-                DialogScaffold(visible = widgetInfo != null, onDismiss = viewModel::dismissOverlay) {
-                    widgetInfo?.let { info ->
-                        WidgetInfoDialog(
-                            kind = info.kind,
-                            unlocked = state.unlocked,
-                            onPrimary = {
-                                if (state.unlocked) {
-                                    if (!WidgetUpdater.requestPin(context, info.kind)) {
-                                        viewModel.showToast(
-                                            "Your launcher doesn't support adding widgets from apps"
-                                        )
-                                    }
-                                    viewModel.dismissOverlay()
-                                } else {
-                                    viewModel.openOverlay(Overlay.Paywall)
-                                }
-                            },
-                            onDismiss = viewModel::dismissOverlay,
-                        )
-                    }
+                BottomSheetScaffold(shown.of<Overlay.Paywall>(), onDismiss = back) { (_, state, _, billing) ->
+                    PaywallSheet(
+                        price = billing.price,
+                        unreachable = billing.unreachable,
+                        takenBack = state.unlock.takenBack && !billing.pending,
+                        message = billing.notice,
+                        onBuy = { activity?.let { viewModel.purchase(it) } },
+                        onDismiss = back,
+                    )
                 }
 
-                DialogScaffold(
-                    visible = overlay is Overlay.ConfirmDeleteAll,
-                    onDismiss = viewModel::dismissOverlay,
-                ) {
+                DialogScaffold(shown.of<Overlay.WidgetInfo>(), onDismiss = back) { (info, state) ->
+                    WidgetInfoDialog(
+                        kind = info.kind,
+                        unlocked = state.unlocked,
+                        onPrimary = {
+                            if (state.unlocked) {
+                                if (!WidgetUpdater.requestPin(context, info.kind)) {
+                                    viewModel.showFailure(
+                                        "Your launcher doesn't support adding widgets from apps"
+                                    )
+                                }
+                                viewModel.dismissOverlay()
+                            } else {
+                                viewModel.openOverlay(Overlay.Paywall)
+                            }
+                        },
+                        onDismiss = back,
+                    )
+                }
+
+                DialogScaffold(shown.of<Overlay.ConfirmDeleteAll>(), onDismiss = back) { (_, state, health) ->
                     ConfirmDeleteDialog(
                         signedIn = state.settings.signedInEmail != null,
-                        healthAvailable = healthState.available,
+                        healthAvailable = health.available,
                         onConfirm = { viewModel.deleteAllData() },
-                        onDismiss = viewModel::dismissOverlay,
+                        onDismiss = back,
                     )
                 }
 
-                val deleting = overlay as? Overlay.ConfirmDeleteEntry
-                DialogScaffold(
-                    visible = deleting != null,
-                    // Back to the sheet it was opened from, not out of everything.
-                    onDismiss = { deleting?.let { viewModel.keepEntry(it.entry) } },
-                ) {
-                    deleting?.let { pending ->
-                        ConfirmDeleteEntryDialog(
-                            entry = pending.entry,
-                            unit = state.settings.unit,
-                            health = healthState,
-                            onConfirm = { viewModel.deleteEntry(pending.entry.date) },
-                            onDismiss = { viewModel.keepEntry(pending.entry) },
-                        )
-                    }
+                DialogScaffold(shown.of<Overlay.ConfirmDeleteEntry>(), onDismiss = back) { (question, state, health) ->
+                    ConfirmDeleteEntryDialog(
+                        entry = question.entry,
+                        unit = state.settings.unit,
+                        health = health,
+                        onConfirm = { viewModel.deleteEntry(question.entry.date) },
+                        onDismiss = back,
+                    )
                 }
 
                 if (overlay is Overlay.NotificationPreview) {
@@ -698,28 +690,35 @@ fun WeightTrackerApp(
                     )
                 }
 
-                val startPlan = overlay as? Overlay.StartPlan
-                DialogScaffold(visible = startPlan != null, onDismiss = viewModel::dismissOverlay) {
-                    startPlan?.let { pending ->
-                        val todays = PlanMath.todaysEntry(state.entries, state.today)
-                        StartWeightDialog(
-                            need = PlanMath.startWeightNeed(state.entries, state.today),
-                            syncedKg = todays?.takeIf { it.source != EntrySource.MANUAL }?.kg,
-                            turnedTowardsKg = pending.draft.targetKg.takeIf { pending.turned },
-                            lastKnownKg = state.currentKg,
+                DialogScaffold(shown.of<Overlay.ConfirmRemoveGoal>(), onDismiss = back) { (_, state) ->
+                    state.plan?.let { plan ->
+                        RemoveGoalDialog(
+                            targetKg = plan.targetKg,
                             unit = state.settings.unit,
-                            today = state.today,
-                            healthConnected = healthState.syncOnOpen(state.settings) == SyncState.ON,
-                            syncing = viewModel.syncing,
-                            onSyncNow = { viewModel.syncNow() },
-                            onConfirm = { kg ->
-                                // Only on a plan that really started: a weight the target
-                                // rules out leaves the dialog up with the reason on screen.
-                                if (viewModel.startPlan(pending.draft, kg) == null) leaveEditor()
+                            onConfirm = {
+                                viewModel.removeGoal()
+                                leaveEditor()
                             },
-                            onDismiss = viewModel::dismissOverlay,
+                            onDismiss = back,
                         )
                     }
+                }
+
+                DialogScaffold(shown.of<Overlay.StartPlan>(), onDismiss = back) { (pending, state, health) ->
+                    val todays = PlanMath.todaysEntry(state.entries, state.today)
+                    StartWeightDialog(
+                        need = PlanMath.startWeightNeed(state.entries, state.today),
+                        syncedKg = todays?.takeIf { it.source != EntrySource.MANUAL }?.kg,
+                        lastKnownKg = state.currentKg,
+                        unit = state.settings.unit,
+                        today = state.today,
+                        healthConnected = health.syncOnOpen(state.settings) == SyncState.ON,
+                        syncing = viewModel.syncing,
+                        startFrom = { pending.draft.startFrom(it, state.plan, state.entries, state.today) },
+                        onSyncNow = { viewModel.syncNow() },
+                        onConfirm = { kg -> if (viewModel.startPlan(pending.draft, kg)) leaveEditor() },
+                        onDismiss = back,
+                    )
                 }
             }
 
@@ -769,9 +768,23 @@ fun WeightTrackerApp(
     }
 }
 
+/**
+ * An overlay with what the app knew while it was open. A sheet on its way out is drawn from this,
+ * or the save that closes it would rewrite its words before they are gone.
+ */
+private data class Shown<out O : Overlay>(
+    val overlay: O,
+    val state: AppUiState,
+    val health: HealthState,
+    val billing: BillingManager.State,
+) {
+    inline fun <reified T : Overlay> of(): Shown<T>? =
+        (overlay as? T)?.let { Shown(it, state, health, billing) }
+}
+
 /** What the app has to say about something just done. It is read out when it comes. */
 @Composable
-private fun Message(text: String, modifier: Modifier = Modifier) {
+private fun Message(message: Toast, modifier: Modifier = Modifier) {
     val colors = WtTheme.colors
     val shape = RoundedCornerShape(WtDimens.rowRadius)
     Row(
@@ -787,8 +800,13 @@ private fun Message(text: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(7.dp).background(colors.onTrack, CircleShape))
-        Text(text, style = TextStyle(fontSize = 13.sp), color = colors.onSurface)
+        Box(Modifier.size(7.dp).background(if (message.failed) colors.behind else colors.onTrack, CircleShape))
+        Text(
+            message.text,
+            style = TextStyle(fontSize = 13.sp),
+            color = colors.onSurface,
+            modifier = Modifier.readAloud(message.text),
+        )
     }
 }
 
