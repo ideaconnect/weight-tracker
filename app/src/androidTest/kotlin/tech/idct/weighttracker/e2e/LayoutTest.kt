@@ -288,7 +288,7 @@ class LayoutTest : E2eTestBase() {
         assertPanel("the paywall $at", "Unlock for PLN 1,249.99", "Keep using the free version")
         screenshot("paywall-$scale")
 
-        drawn { CalendarPanel(shown = LocalDate.of(2026, 10, 31), onPick = {}, onDismiss = {}) }
+        drawn { CalendarPanel(LocalDate.of(2026, 10, 31), LocalDate.of(2026, 9, 30), onPick = {}, onDismiss = {}) }
         assertPanel("the calendar $at", "Cancel", "Choose")
         // From the first day of its week to the last.
         val month = nodes(hasClickAction()).filter { Regex("""October \d+, 2026""") in it.name() }

@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -60,42 +61,38 @@ fun WeightTrackerTheme(
     val dark = isDark(themeChoice)
     val colors = if (dark) DarkWtColors else LightWtColors
 
-    // Material 3 is used for its components, mapped onto the flat palette above.
-    val scheme = if (dark) {
-        darkColorScheme(
-            primary = colors.onTrack,
-            onPrimary = colors.onAccent,
-            background = colors.background,
-            onBackground = colors.onSurface,
-            surface = colors.surface,
-            onSurface = colors.onSurface,
-            surfaceVariant = colors.surfaceAlt,
-            onSurfaceVariant = colors.muted,
-            outline = colors.outline,
-            outlineVariant = colors.outline,
-            error = colors.behind,
-            scrim = colors.scrim,
-        )
-    } else {
-        lightColorScheme(
-            primary = colors.onTrack,
-            onPrimary = colors.onAccent,
-            background = colors.background,
-            onBackground = colors.onSurface,
-            surface = colors.surface,
-            onSurface = colors.onSurface,
-            surfaceVariant = colors.surfaceAlt,
-            onSurfaceVariant = colors.muted,
-            outline = colors.outline,
-            outlineVariant = colors.outline,
-            error = colors.behind,
-            scrim = colors.scrim,
-        )
-    }
+    // Material 3 is used for its components, mapped onto the flat palette above. Every role a
+    // component paints with is named: one left out is Material's own lavender.
+    val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = colors.onTrack,
+        onPrimary = colors.onAccent,
+        primaryContainer = colors.onTrack,
+        onPrimaryContainer = colors.onAccent,
+        secondaryContainer = colors.surfaceAlt,
+        onSecondaryContainer = colors.onSurface,
+        background = colors.background,
+        onBackground = colors.onSurface,
+        surface = colors.surface,
+        onSurface = colors.onSurface,
+        surfaceVariant = colors.surfaceAlt,
+        onSurfaceVariant = colors.muted,
+        surfaceTint = colors.surface,
+        surfaceContainerLowest = colors.surface,
+        surfaceContainerLow = colors.surface,
+        surfaceContainer = colors.surface,
+        surfaceContainerHigh = colors.surface,
+        surfaceContainerHighest = colors.surfaceAlt,
+        outline = colors.outline,
+        outlineVariant = colors.outline,
+        error = colors.behind,
+        scrim = colors.scrim,
+    )
 
     CompositionLocalProvider(
         LocalWtColors provides colors,
         LocalAccent provides AccentState(behindPlan),
+        // Black unless somebody says so, and then an arrow of the calendar is lost in the dark.
+        LocalContentColor provides colors.onSurface,
     ) {
         MaterialTheme(colorScheme = scheme, typography = WtTypography, content = content)
     }
