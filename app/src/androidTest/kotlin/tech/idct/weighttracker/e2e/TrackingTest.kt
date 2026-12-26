@@ -2,6 +2,8 @@ package tech.idct.weighttracker.e2e
 
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.captureToImage
@@ -134,8 +136,14 @@ class TrackingTest : E2eTestBase() {
         // The readings, their band and the mark on today, and nothing left in the other colour.
         val chart = compose.onNodeWithTag("chart").captureToImage().toPixelMap()
         val drawn = (0 until chart.height).flatMap { y -> (0 until chart.width).map { x -> chart[x, y] } }
-        assertTrue("amber: ${drawn.count { it == colours.behind }}", drawn.count { it == colours.behind } > 500)
-        assertEquals("green", 0, drawn.count { it == colours.onTrack })
+        val under = drawn.groupingBy { it }.eachCount().maxBy { it.value }.key
+        listOf(1f to "the readings", 0.8f to "the mark on today", 0.09f to "the band").forEach { (alpha, what) ->
+            fun count(status: Color) = status.copy(alpha = alpha).compositeOver(under).let { ink ->
+                drawn.count { abs(it.red - ink.red) + abs(it.green - ink.green) + abs(it.blue - ink.blue) < 0.012f }
+            }
+            assertTrue("$what in amber: ${count(colours.behind)} px", count(colours.behind) > 200)
+            assertEquals("$what in green", 0, count(colours.onTrack))
+        }
         screenshot("behind-home")
         tapTab("Plan")
         waitFor("Left to go")

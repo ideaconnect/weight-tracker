@@ -311,6 +311,9 @@ class FormatReminderTest {
         )
 
         assertEquals("4.2 kg to the goal, 79.2 kg yesterday", line(off(yesterday, 79.2f), open))
+        // Where the two are too long, the day of the weight goes and not the weight.
+        val far = open.copy(startKg = 135f, targetKg = 84f)
+        assertEquals("101.4 lb to the goal, 286.6 lb", line(listOf(entry(start, 135f), entry(yesterday, 130f)), far, WeightUnit.LB))
         assertEquals("Plan stopped, 81.0 kg on 08-20", line(off(before, 81.0f)))
         // The goal is the level to hold, so it is what the weight is read against.
         assertEquals("Goal 75.0 kg, 74.9 kg yesterday", line(off(yesterday, 74.9f)))
@@ -345,6 +348,13 @@ class FormatReminderTest {
         }
         val tooLong = lines.filter { it.length > Format.REMINDER_LINE_CHARS }
         assertEquals("too long for one line", emptyList<String>(), tooLong)
+        // The rest is a plan that is over or not begun, or the weight alone without a plan.
+        val oneNumber = lines.filter { Regex("""\d+\.\d (kg|lb)""").findAll(it).count() < 2 }
+        val words = listOf("On plan", "Plan stopped", "Target date passed", "Starting from today")
+        assertEquals(
+            "a number is missing", emptyList<String>(),
+            oneNumber.filterNot { line -> words.any(line::startsWith) || Regex("""^\d+\.\d (kg|lb) (yesterday|synced|on \S+)$""").matches(line) },
+        )
 
         // On a phone 360 dp wide only what follows the numbers may be cut.
         val lost = lines.filter { it.substringBeforeLast(" yesterday").substringBeforeLast(" synced").substringBeforeLast(" on ").length > 31 }

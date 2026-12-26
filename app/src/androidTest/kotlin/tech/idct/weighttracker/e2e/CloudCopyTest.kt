@@ -122,29 +122,36 @@ class CloudCopyTest : E2eTestBase() {
         screenshot("own-copy-replaced-without-a-question")
     }
 
-    /** The answer comes seconds later, and by then its message would lie on the keypad. */
+    /** The answer comes seconds later, and by then its message would lie on the keys or the buttons. */
     @Test
-    fun aLateAnswerIsNotSaidOverASheet() {
-        signedIn(backup = false)
-        val answer = CountDownLatch(1)
-        server.holds = "POST /rest/v1/backups" to answer
-        launchApp()
-        openAccount()
-        setTheBackupSwitch()
-        pollUntil(timeoutMs = 20_000) { server.holding }
-        device.pressBack()
-        tapTab("Home")
-        tapByDescription("Log weight")
-        waitFor("Save")
-        answer.countDown()
-        waitForUploads(1)
-        pollUntil { !server.holding }
-        val until = SystemClock.uptimeMillis() + 3_000
-        while (SystemClock.uptimeMillis() < until) {
-            compose.waitForIdle()
-            assertNotVisible("Backed up")
+    fun aLateAnswerIsNotSaidOverWhatIsOpen() {
+        val open = mapOf<String, () -> Unit>(
+            "keypad" to {
+                device.pressBack()
+                tapTab("Home")
+                tapByDescription("Log weight")
+                waitFor("Save")
+            },
+            "question" to {
+                tapInScroll("Delete account")
+                waitFor("Delete this account?")
+            },
+        )
+        open.values.forEachIndexed { before, openIt ->
+            signedIn(backup = false)
+            val answer = CountDownLatch(1)
+            server.holds = "POST /rest/v1/backups" to answer
+            launchApp()
+            openAccount()
+            setTheBackupSwitch()
+            pollUntil(timeoutMs = 20_000) { server.holding }
+            openIt()
+            answer.countDown()
+            waitForUploads(before + 1)
+            pollUntil { !server.holding }
+            assertStaysAway("Backed up")
+            screenshot("nothing-over-the-${open.keys.elementAt(before)}")
         }
-        screenshot("nothing-over-the-keypad")
     }
 
     private fun expireToken() {

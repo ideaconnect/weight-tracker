@@ -159,8 +159,8 @@ fun WidgetsScreen(
                 )
                 Spacer(Modifier.height(7.dp))
                 Text(
-                    "Every widget shows progress against a plan, so they need a target weight " +
-                        "before they have anything to draw. The ones below show a sample plan.",
+                    "Every widget shows progress against a plan. Without a target weight they show " +
+                        "only your last weight. The ones below show a sample plan.",
                     style = TextStyle(fontSize = 13.5.sp, lineHeight = 20.sp),
                     color = colors.muted,
                 )

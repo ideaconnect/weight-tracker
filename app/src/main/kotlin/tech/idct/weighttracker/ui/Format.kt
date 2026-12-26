@@ -362,7 +362,7 @@ object Format {
     fun spokenWeekPace(stats: PlanStats, unit: WeightUnit): String {
         if (stats.reached || !stats.dated) return weekPace(stats, unit).lowercase()
         val verb = if (stats.hasRate) "asks" else "asked"
-        return "the plan $verb ${Units.format(stats.planRatePerDay * 7f, unit, 2)} ${unit.label} a week"
+        return "the plan $verb ${rate(stats.planRatePerDay * 7f, unit)} a week"
     }
 
     /**
@@ -426,7 +426,7 @@ object Format {
         !stats.dated -> "Open-ended goal"
         else -> {
             val verb = if (stats.hasRate) "asks" else "asked"
-            "Plan $verb ${Units.format(stats.planRatePerDay * 7f, unit, 2)} / week"
+            "Plan $verb ${bareRate(stats.planRatePerDay * 7f, unit)} / week"
         }
     }
 
@@ -489,9 +489,12 @@ object Format {
     fun rateTile(stats: PlanStats, unit: WeightUnit): Pair<String, String> {
         if (!stats.hasRate) return "Per day" to "—"
         val asked = asked(stats, unit)
-        val figure = if (Units.isNoChange(asked.kg, unit, 2)) "<0.01" else Units.format(asked.kg, unit, 2)
-        return "Per ${asked.per}" to figure
+        return "Per ${asked.per}" to bareRate(asked.kg, unit)
     }
+
+    /** [rate] where the unit is said elsewhere. */
+    private fun bareRate(kg: Float, unit: WeightUnit): String =
+        if (Units.isNoChange(kg, unit, 2)) "<0.01" else Units.format(kg, unit, 2)
 
     /** And aloud, where there is no column heading to borrow the unit from. */
     fun spokenRateTile(stats: PlanStats, unit: WeightUnit): String =
@@ -889,9 +892,9 @@ object Format {
 
     /**
      * [reminderBody] in one line, for a card that is not opened: the plan's number, then the
-     * weight to hold against it. Where the two do not fit, the first one stands alone. The
-     * sentences are a tap away, and cut in the middle they lost the second number. The weight
-     * comes before the word that says when it is from, so on a narrower phone the word is cut.
+     * weight to hold against it. The sentences are a tap away, and cut in the middle they lost
+     * the second number. Where the two do not fit, the word goes that says when the weight is
+     * from, and then the weight. It comes before that word, so a narrower phone cuts the word.
      */
     fun reminderLine(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
         val last = entries.lastOrNull { !it.date.isAfter(today) }
@@ -913,9 +916,8 @@ object Format {
                 else -> planVerdict(stats, unit)
             }
         }
-        val both = listOfNotNull(aim, weighed).joinToString(", ")
-        return (if (both.length <= REMINDER_LINE_CHARS) both else aim ?: weighed)
-            .replaceFirstChar { it.uppercaseChar() }
+        val fits = listOf("$aim, $weighed", "$aim, $weight").firstOrNull { it.length <= REMINDER_LINE_CHARS }
+        return (if (aim == null) weighed else fits ?: aim).replaceFirstChar { it.uppercaseChar() }
     }
 
     /**
@@ -1075,7 +1077,7 @@ object Format {
             PaceBasis.GENTLER -> "gentler than before"
             PaceBasis.SAME -> "the same pace as before"
         }
-        return "${Units.formatWithUnit(draft.planRatePerDay * 7f, unit, 2)} a week from " +
+        return "${rate(draft.planRatePerDay * 7f, unit)} a week from " +
             "${Units.formatWithUnit(suggested.plan.startKg, unit)}, $why."
     }
 

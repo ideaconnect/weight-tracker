@@ -172,12 +172,12 @@ abstract class E2eTestBase {
         override fun finished(description: Description) {
             try {
                 scenario?.close()
+            } finally {
                 scenario = null
                 AdConsent.platformForTests = null
                 SupabaseClient.urlForTests = null
                 WidgetUpdater.pinsForTests = null
-                if (serverStarted) server.close()
-            } finally {
+                if (serverStarted) runCatching { server.close() }
                 // A scenario that failed half-way through a fortnight of time travel must not
                 // leave the emulator, and every scenario after it, living in the future.
                 runCatching { clock.release() }
@@ -619,6 +619,15 @@ abstract class E2eTestBase {
     protected fun assertNotVisible(text: String) {
         val nodes = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes()
         check(nodes.isEmpty()) { "\"$text\" should not be on screen, but is" }
+    }
+
+    /** The same for three seconds, for a message that something still under way may bring. */
+    protected fun assertStaysAway(text: String) {
+        val until = SystemClock.uptimeMillis() + 3_000
+        while (SystemClock.uptimeMillis() < until) {
+            compose.waitForIdle()
+            assertNotVisible(text)
+        }
     }
 
     protected fun typeInto(tag: String, value: String) {

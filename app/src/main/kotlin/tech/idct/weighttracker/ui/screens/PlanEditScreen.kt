@@ -202,7 +202,7 @@ fun PlanEditScreen(
                         val perWeek = PlanMath.asked(draft.copy(targetDate = option)).planRatePerDay * 7f
                         DateOptionRow(
                             date = option.format(Format.isoDate),
-                            note = if (nowhere) "" else "${Units.format(perWeek, unit, 2)} ${unit.label}/wk",
+                            note = if (nowhere) "" else "${Format.rate(perWeek, unit)}/wk",
                             selected = option == targetDate,
                             onClick = { pickedDate = option },
                         )

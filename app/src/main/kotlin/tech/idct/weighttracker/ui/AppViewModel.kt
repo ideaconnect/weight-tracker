@@ -398,7 +398,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Not said where a sheet or a question was opened in the meantime: it would lie on its buttons. */
     private fun confirm(message: Toast) {
-        if (overlay is Overlay.None) show(message)
+        if (overlay is Overlay.None && !accountAsks) show(message)
+    }
+
+    /** The Account screen has questions of its own, which are not an [Overlay]. */
+    private var accountAsks = false
+
+    fun accountAsks(asks: Boolean) {
+        accountAsks = asks
+        if (asks) hideMessage()
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -459,6 +467,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun writeDown(kg: Float, day: LocalDate, message: suspend () -> String) {
         viewModelScope.launch {
+            val before = endingsLeft
             repo.saveManualEntry(day, kg)
             // The sheet closes on the save, not on everything that follows it. The
             // write-back and the widget redraw below take as long as Health Connect
@@ -474,7 +483,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // only changes the numbers in it.
             if (day == LocalDate.now()) Reminder.answered(getApplication())
             else Reminder.refreshIfShowing(getApplication())
-            confirm(message())
+            // The weight may have ended the plan, and the ending be read and left by now.
+            if (endingsLeft == before) confirm(message())
         }
     }
 
@@ -905,19 +915,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- celebration -------------------------------------------------------
 
+    /** How often one was read and left. */
+    private var endingsLeft = 0
+
     /**
-     * §12: once. Dismissing writes the plan's key so it never replays. A message that the ending
-     * kept back is dropped with it: it would appear late, on the button of the next screen.
+     * What was done before the ending is old by the time it is left, and would be said on the
+     * button of the next screen. What went wrong is still news.
      */
+    private fun leaveEnding() {
+        endingsLeft++
+        if (toast?.failed == false) hideMessage()
+    }
+
+    /** §12: once. Dismissing writes the plan's key so it never replays. */
     fun dismissSuccess() {
-        hideMessage()
+        leaveEnding()
         val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(celebratedPlanKey = key) })
     }
 
     /** The same bookkeeping for the ending that is not a celebration. */
     fun dismissMissed() {
-        hideMessage()
+        leaveEnding()
         val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(missedPlanKey = key) })
     }

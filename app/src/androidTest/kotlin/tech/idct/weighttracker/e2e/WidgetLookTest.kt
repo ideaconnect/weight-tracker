@@ -219,8 +219,9 @@ class WidgetLookTest {
             lo = weights.lo, hi = weights.hi + maxOf(0.2f, (weights.hi - weights.lo) * 0.04f),
         )
 
-        fun Int.isLike(colour: Int) = Color.alpha(this) > 150 &&
+        fun Int.hasHueOf(colour: Int) =
             listOf<(Int) -> Int>(Color::red, Color::green, Color::blue).all { abs(it(this) - it(colour)) < 26 }
+        fun Int.isLike(colour: Int) = Color.alpha(this) > 150 && hasHueOf(colour)
 
         /** How much of a line has [colour], pixel by pixel from its first day to its last. */
         fun share(line: List<Point>, from: Float, colour: Int): Float {
@@ -248,7 +249,8 @@ class WidgetLookTest {
         // The band is only a tint, as wide as the plan allows and no wider.
         val ahead = (frame.today + 8 until win.x1.toInt() - 8)
         fun tint(day: Int, off: Float) = chart.getPixel(plot.x(day.toFloat()).toInt(), plot.y(PlanMath.planKgAt(stats.plan, day) + off).toInt())
-        assertTrue("$name: the band", ahead.count { Color.alpha(tint(it, 0.3f)) in 1..60 } > ahead.count() * 0.8f)
+        val band = ahead.map { tint(it, 0.3f) }.filter { Color.alpha(it) in 1..60 && it.hasHueOf(palette.accent) }
+        assertTrue("$name: the band", band.size > ahead.count() * 0.8f)
         assertTrue("$name: and nothing over it", ahead.count { tint(it, 0.8f) == 0 } > ahead.count() * 0.7f)
 
         val other = WidgetPalette(dark = false, behind = !stats.behind).accent

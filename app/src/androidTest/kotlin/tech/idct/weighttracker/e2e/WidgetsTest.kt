@@ -215,18 +215,28 @@ class WidgetsTest : E2eTestBase() {
             listOf(false, true, false).forEach { night ->
                 device.executeShellCommand("cmd uimode night ${if (night) "yes" else "no"}")
                 val card = WidgetPalette(dark = night, behind = false).background
-                pollUntil(timeoutMs = 20_000) { cardColour("4.2 kg left") == card }
+                pollUntil(timeoutMs = 20_000) { onItsPage("4.2 kg left") && cardColour("4.2 kg left") == card }
                 screenshot(if (night) "launcher-by-night" else "launcher-by-day")
             }
             device.executeShellCommand("settings put system font_scale 2.0")
-            pollUntil(timeoutMs = 40_000) { onLauncher("4.2 kg left") && notOnLauncher("−370 kcal / day") }
+            pollUntil(timeoutMs = 40_000) { onItsPage("4.2 kg left") && notOnLauncher("−370 kcal / day") }
             screenshot("launcher-at-twice-the-text-size")
             device.executeShellCommand("settings put system font_scale 1.0")
-            pollUntil(timeoutMs = 40_000) { !notOnLauncher("−370 kcal / day") }
+            pollUntil(timeoutMs = 40_000) { onItsPage("4.2 kg left") && !notOnLauncher("−370 kcal / day") }
         } finally {
             device.executeShellCommand("settings put system font_scale 1.0")
             device.executeShellCommand("cmd uimode night ${if (wasNight) "yes" else "no"}")
         }
+    }
+
+    /**
+     * The launcher builds itself again for a new look, and now and then it opens on its first
+     * page then. A widget that was placed from the app is on the last one.
+     */
+    private fun onItsPage(text: String): Boolean {
+        if (device.wait(Until.hasObject(By.text(text)), 3_000) == true) return true
+        with(device) { swipe(displayWidth * 4 / 5, displayHeight * 3 / 5, displayWidth / 5, displayHeight * 3 / 5, 15) }
+        return false
     }
 
     /** Null for something that the launcher redrew between finding it and asking about it. */

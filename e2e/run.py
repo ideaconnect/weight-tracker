@@ -91,8 +91,8 @@ SCENARIOS = [
      "Two returns to the app ask for a few bytes each and send nothing; a change of the plan or the unit alone is sent once."),
     ("backup-app-closed", "CloudCopyTest#aWeightIsBackedUpWithTheAppClosed",
      "A weight a sync brings in, and one typed into the notification, are backed up with the app closed."),
-    ("backup-late-answer", "CloudCopyTest#aLateAnswerIsNotSaidOverASheet",
-     "The first upload is answered after the log sheet is open: the message about it does not lie on the keypad."),
+    ("backup-late-answer", "CloudCopyTest#aLateAnswerIsNotSaidOverWhatIsOpen",
+     "The first upload is answered once the log sheet or a question is open: its message does not lie on them."),
     ("restore-everything", "CloudCopyTest#everythingInTheCopyComesBack",
      "Every field of a copy made in pounds comes back, the unit and the deleted days included, and the copy is then this phone's."),
     ("restore-unreadable", "CloudCopyTest#aCopyThatCannotBeReadChangesNothing",
@@ -551,9 +551,10 @@ def run_scenario(device, scenario, report):
     device.adb("pull", DEVICE_SHOTS + "/.", str(shots_dir))
     skipped = shots_dir / "skipped.txt"
     if skipped.exists():
-        ok, out = False, f"Nothing was tested here: {skipped.read_text()}"
+        if ok:
+            ok, out = False, f"Called off before it tested anything: {skipped.read_text()}"
         skipped.unlink()
-    elif not ok and not (shots_dir / "99-at-failure.png").exists():
+    if not ok and not (shots_dir / "99-at-failure.png").exists():
         # The test takes this picture itself, unless it was ended together with the app.
         png = device.screenshot()
         if png:

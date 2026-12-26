@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -167,7 +168,10 @@ fun AccountScreen(
     val conflict = viewModel.backupConflict.takeUnless { viewModel.backupConflictPutOff }
     val askToBackUp = viewModel.backupQuestionOpen && panel == Panel.SIGNED_IN
     val asking = confirm != null || conflict != null || askToBackUp
-    LaunchedEffect(asking) { if (asking) viewModel.hideMessage() }
+    DisposableEffect(asking) {
+        viewModel.accountAsks(asking)
+        onDispose { viewModel.accountAsks(false) }
+    }
 
     Column(
         modifier = modifier
