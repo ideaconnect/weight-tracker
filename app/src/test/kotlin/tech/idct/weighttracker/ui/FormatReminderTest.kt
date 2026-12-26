@@ -33,6 +33,9 @@ class FormatReminderTest {
 
     private fun entry(date: LocalDate, weight: Float) = WeightEntry(date, weight, EntrySource.MANUAL)
 
+    /** The only weight a card can meet for today: one typed by hand means no card. */
+    private fun synced(weight: Float) = WeightEntry(today, weight, EntrySource.HEALTH_CONNECT)
+
     private fun body(entries: List<WeightEntry>, plan: Plan? = this.plan) =
         Format.reminderBody(entries, plan, kg, today)
 
@@ -99,13 +102,13 @@ class FormatReminderTest {
         // The rule still governs every card that does carry a verdict — which, since
         // PLAN/02, means the ones built on a reading older than yesterday and the
         // ones built on today's own.
-        val onTheLine = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.6f), entry(today, 79.6f))
-        assertEquals("Already logged today: 79.6 kg. You're on plan.", body(onTheLine))
-        val hairUnder = listOf(entry(start, 82.4f), entry(today, 79.66f))
-        assertEquals("Already logged today: 79.7 kg. You're on plan.", body(hairUnder))
+        val onTheLine = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.6f), synced(79.6f))
+        assertEquals("Health Connect has 79.6 kg for today. You're on plan.", body(onTheLine))
+        val hairUnder = listOf(entry(start, 82.4f), synced(79.66f))
+        assertEquals("Health Connect has 79.7 kg for today. You're on plan.", body(hairUnder))
         // And past the threshold the words come back, with the number.
-        val past = listOf(entry(start, 82.4f), entry(today, 79.7f))
-        assertEquals("Already logged today: 79.7 kg. You're 0.1 kg behind plan.", body(past))
+        val past = listOf(entry(start, 82.4f), synced(79.7f))
+        assertEquals("Health Connect has 79.7 kg for today. You're 0.1 kg behind plan.", body(past))
     }
 
     /**
@@ -127,12 +130,6 @@ class FormatReminderTest {
             "Your plan has stopped. A new one is ready in the app. Last logged 81.0 kg on 2026-08-20.",
             body(entries),
         )
-    }
-
-    @Test
-    fun `already logged today`() {
-        val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 79.4f), entry(today, 79.2f))
-        assertEquals("Already logged today: 79.2 kg. You're 0.4 kg ahead of plan.", body(entries))
     }
 
     /**
@@ -168,14 +165,6 @@ class FormatReminderTest {
             Format.loggedByHandToday(listOf(entry(today.minusDays(1), 79.2f)), today),
         )
         assertTrue(Format.loggedByHandToday(listOf(entry(today, 79.2f)), today))
-    }
-
-    /** Logging over a synced figure turns it into the user's own, and says so. */
-    @Test
-    fun `logging by hand over a synced day takes the sentence back`() {
-        val entries = listOf(entry(start, 82.4f), entry(today, 79.2f))
-        assertEquals("Already logged today: 79.2 kg. You're 0.4 kg ahead of plan.", body(entries))
-        assertTrue(Format.loggedByHandToday(entries, today))
     }
 
     @Test
@@ -275,7 +264,6 @@ class FormatReminderTest {
         val yesterday = today.minusDays(1)
         val before = LocalDate.of(2026, 8, 20)
         fun off(date: LocalDate, weight: Float) = listOf(entry(start, 82.4f), entry(date, weight))
-        val synced = WeightEntry(today, 79.2f, EntrySource.HEALTH_CONNECT)
         val gain = plan.copy(startKg = 58f, targetKg = 65f)
         val open = plan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
         val fresh = plan.copy(startDate = today, targetDate = today.plusDays(152))
@@ -288,8 +276,7 @@ class FormatReminderTest {
 
         assertEquals("Target 79.6 kg, yesterday 79.2 kg", line(off(yesterday, 79.2f)))
         assertEquals("0.7 kg behind plan, 80.3 kg on 2026-08-20", line(off(before, 80.3f)))
-        assertEquals("0.4 kg ahead of plan, Health Connect 79.2 kg", line(listOf(entry(start, 82.4f), synced)))
-        assertEquals("0.4 kg ahead of plan, today 79.2 kg", line(off(today, 79.2f)))
+        assertEquals("0.4 kg ahead of plan, Health Connect 79.2 kg", line(listOf(entry(start, 82.4f), synced(79.2f))))
         assertEquals("On plan, 79.6 kg on 2026-08-20", line(off(before, 79.6f)))
         assertEquals("Starting from today, yesterday 82.4 kg", line(listOf(entry(yesterday, 82.4f)), fresh))
 

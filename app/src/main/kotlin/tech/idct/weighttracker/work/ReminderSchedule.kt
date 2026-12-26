@@ -41,8 +41,10 @@ object ReminderSchedule {
         val missed = armedAt == lastDue && deliveredAt != lastDue && now.isBefore(lastDue.plus(grace))
         if (missed) return lastDue
         val next = if (now.isBefore(todayAt)) todayAt else todayAt.plusDays(1)
-        // Delivered already and still ahead: the clock was put back a little since.
-        return if (next == deliveredAt) next.plusDays(1) else next
+        // Delivered already and still ahead: the clock was put back a little since. Put back
+        // by a day, it is a morning that nobody has been reminded on yet.
+        val again = next == deliveredAt && next.isBefore(now.plus(grace))
+        return if (again) next.plusDays(1) else next
     }
 
     /**

@@ -667,6 +667,12 @@ class TemporalTest : ReminderTestBase() {
         emptyTheShade()
         assertNoReminderFor(20_000, "it was swiped away")
         assertEquals(LocalDateTime.of(day(59), evening), armedDailyAlarm())
+
+        // The next evening is answered before its reminder, which is held over midnight again.
+        runBlocking { repo.saveManualEntry(day(59), 79.0f) }
+        clock.travelTo(day(60), LocalTime.of(0, 20))
+        pollUntil(40_000) { delivered() == LocalDateTime.of(day(59), evening) }
+        assertNoReminderFor(20_000, "the evening it was for had its weight")
     }
 
     /**
