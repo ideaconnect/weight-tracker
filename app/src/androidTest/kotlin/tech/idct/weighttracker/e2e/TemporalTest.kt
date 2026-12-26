@@ -222,7 +222,7 @@ class TemporalTest : ReminderTestBase() {
             "Today's target is 79.6 kg. Yesterday you were 79.2 kg.",
             first.text(),
         )
-        assertEquals("and both of them in the line of a closed card", "Target 79.6 kg, yesterday 79.2 kg", first.line())
+        assertEquals("and both of them in the line of a closed card", "Target 79.6 kg, 79.2 kg yesterday", first.line())
         assertEquals(listOf("Log", "Open app", "Snooze 1h"), first.actionTitles())
         shootTheShade("day-58-2026-08-28-reminder-todays-target")
 

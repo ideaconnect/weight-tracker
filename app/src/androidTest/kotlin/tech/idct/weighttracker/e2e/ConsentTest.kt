@@ -296,7 +296,7 @@ class ConsentTest : E2eTestBase() {
             until { bannerNow() }
             until { purposes() != null }
             assertTrue("refused: ${purposes()}", '1' !in purposes()!!)
-            screenshot("consent-refused-banner")
+            screenshot("consent-refused-place-for-an-ad")
 
             // Another day: the answer stands, and it can be changed.
             launchApp()

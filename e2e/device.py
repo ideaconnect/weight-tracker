@@ -52,8 +52,11 @@ class Device:
     def has_health_connect(self):
         """Part of Android since version 14, and before that an app somebody installed."""
         app = "com.google.android.apps.healthdata"
-        return (int(self.shell("getprop", "ro.build.version.sdk").strip() or 0) >= 34
-                or app in self.shell("pm", "list", "packages", app))
+        return self.sdk >= 34 or app in self.shell("pm", "list", "packages", app)
+
+    @functools.cached_property
+    def sdk(self):
+        return int(self.shell("getprop", "ro.build.version.sdk").strip() or 0)
 
     def adb(self, *args, timeout=900):
         # UTF-8, and never the locale's encoding: a test whose failure message
@@ -225,6 +228,7 @@ def as_installed(device):
         *(f"pm revoke {PKG} {p}; pm clear-permission-flags {PKG} {p} user-set user-fixed"
           for p in ASKED_FOR),
         f"appops set {PKG} SCHEDULE_EXACT_ALARM default",
+        f"dumpsys deviceidle whitelist -{PKG}",
     )))
 
 

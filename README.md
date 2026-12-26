@@ -241,7 +241,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-A hundred and seventy-two scenarios drive the real UI on an emulator — accounts (sign-up
+A hundred and seventy-four scenarios drive the real UI on an emulator — accounts (sign-up
 with the emailed code, login, password reset and change, email change, deletion), the
 backup round trip, Health Connect in both directions, logging today and a day that was
 missed, widget placement (in both status colours), deleting all data, the daily reminder
@@ -260,26 +260,28 @@ Europe; `ads-google-form` is the one that shows the real form. Each scenario cap
 screenshots as it goes, and every account it creates is deleted afterwards even if it
 fails.
 
-Sixteen of them are temporal: they move the emulator's clock across the life of the plan
-and then only watch. `temporal-plan` walks day 57 to day 92 without logging anything:
-the same 79.2 kg goes from 0.4 kg ahead to 0.9 kg behind, the plan stops on day 86, and
-a weigh-in on day 92 picks it up again; `temporal-widgets` proves the launcher's widgets
-turn amber on their own; `temporal-reminder` waits four mornings for the alarm to post a
-reminder nobody asked it to; `temporal-pin`, `temporal-deadline`, `temporal-chart`,
-`temporal-reached`, `temporal-already-logged`, `temporal-quick-return`,
-`temporal-late-reminder`, `temporal-time-zone` and `temporal-midnight-open` each pin one
-rule of the calendar — the day a plan is pinned to, the morning the deadline turns over,
-the frame that stays put while the marker on today moves, a goal that stays reached
-however long the clock runs, a reminder that stays away on a day already answered and
-asks again the next, a day that turned while the app was away for two seconds, an
-evening reminder that comes after midnight and only once, a phone that lands in another
-time zone, an app left open over midnight with the log sheet up. The two `fifteen-days`
-scenarios and the two `seven-days` ones are the closest thing here to watching somebody
-use the app: a morning at a time, the clock moved on by one each time, the reminder
-read, the weight typed in on the keypad, and the chart, the launcher widgets and the
-Plan screen photographed as the line comes down — one plan of each length reaches its
-goal, the other runs out of time. The clock is restored by the test and again by the
-runner, so a crash mid-travel cannot leave the emulator living in the future.
+Seventeen of them are temporal: they move the emulator's clock across the life of the
+plan and then only watch. `temporal-plan` walks day 57 to day 92 without logging
+anything: the same 79.2 kg goes from 0.4 kg ahead to 0.9 kg behind, the plan stops on
+day 86, and a weigh-in on day 92 picks it up again; `temporal-widgets` proves the
+launcher's widgets turn amber on their own; `temporal-reminder` waits four mornings for
+the alarm to post a reminder nobody asked it to; `temporal-pin`, `temporal-deadline`,
+`temporal-chart`, `temporal-reached`, `temporal-already-logged`,
+`temporal-quick-return`, `temporal-late-reminder`, `temporal-time-zone`,
+`temporal-midnight-open` and `temporal-editor` each pin one rule of the calendar — the
+day a plan is pinned to, the morning the deadline turns over, the frame that stays put
+while the marker on today moves, a goal that stays reached however long the clock runs,
+a reminder that stays away on a day already answered and asks again the next, a day that
+turned while the app was away for two seconds, an evening reminder that comes after
+midnight and only once, a phone that lands in another time zone, an app left open over
+midnight with the log sheet up, and a plan editor left open over it. The two
+`fifteen-days` scenarios and the two `seven-days` ones are the closest thing here to
+watching somebody use the app: a morning at a time, the clock moved on by one each time,
+the reminder read, the weight typed in on the keypad, and the chart, the launcher
+widgets and the Plan screen photographed as the line comes down — one plan of each
+length reaches its goal, the other runs out of time. The clock is restored by the test
+and again by the runner, so a crash mid-travel cannot leave the emulator living in the
+future.
 
 ```
 python3 e2e/run.py                   # build, install, run everything

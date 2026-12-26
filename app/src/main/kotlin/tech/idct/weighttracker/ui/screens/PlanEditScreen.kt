@@ -226,8 +226,8 @@ fun PlanEditScreen(
                     val perDay = abs(currentKg - targetKg) / PlanMath.dayIndex(today, targetDate)
                     val perWeek = PlanMath.asked(draft).planRatePerDay * 7f
                     Consequence(
-                        "${Units.formatWithUnit(perDay, unit, 2)} per day from today",
-                        "The plan line runs at ${Units.formatWithUnit(perWeek, unit, 2)} " +
+                        Format.rateFromToday(perDay, unit),
+                        "The plan line runs at ${Format.rate(perWeek, unit)} " +
                             "a week, drawn on the chart as the dashed line.",
                     )
                 }

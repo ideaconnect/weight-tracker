@@ -30,7 +30,7 @@ class FirstDayTest : OutsideTestBase() {
 
         tap("Set a goal")
         waitFor("Target weight")
-        repeat(4) { tapDescribed("Lower the target") }
+        repeat(4) { tapDescribed("Lower by 0.5") }
         tap("Start this plan")
         if (isShown("What do you weigh today?")) tapLast("Start this plan")
         waitFor("Lost so far")

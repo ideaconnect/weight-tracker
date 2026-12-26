@@ -464,13 +464,18 @@ object Format {
     /** What the plan still asks for, and per what. */
     private class Asked(val kg: Float, val per: String)
 
+    private fun asked(stats: PlanStats, unit: WeightUnit): Asked = asked(stats.neededPerDay, unit)
+
     /** By the day, or by the week when a day's share is too small to print. */
-    private fun asked(stats: PlanStats, unit: WeightUnit): Asked =
-        if (Units.isNoChange(stats.neededPerDay, unit, 2)) Asked(stats.neededPerWeek, "week")
-        else Asked(stats.neededPerDay, "day")
+    private fun asked(perDay: Float, unit: WeightUnit): Asked =
+        if (Units.isNoChange(perDay, unit, 2)) Asked(perDay * 7f, "week") else Asked(perDay, "day")
+
+    /** What a date in the editor would ask for, in the figure Home has once it is saved. */
+    fun rateFromToday(perDay: Float, unit: WeightUnit): String =
+        asked(perDay, unit).let { "${rate(it.kg, unit)} per ${it.per} from today" }
 
     /** A rate to two decimals. One too small for that still asks for something. */
-    private fun rate(kg: Float, unit: WeightUnit): String =
+    fun rate(kg: Float, unit: WeightUnit): String =
         if (Units.isNoChange(kg, unit, 2)) "under 0.01 ${unit.label}" else Units.formatWithUnit(kg, unit, 2)
 
     /** The Plan screen's two rows. Only a running plan asks for anything. */
@@ -876,22 +881,27 @@ object Format {
         return parts.joinToString(" ")
     }
 
-    /** What the one line of a collapsed notification holds at the default text size. */
-    const val REMINDER_LINE_CHARS = 45
+    /**
+     * What the one line of a collapsed notification holds at the default text size, on a phone
+     * 411 dp wide. Android 13 has less room for it than the versions after it.
+     */
+    const val REMINDER_LINE_CHARS = 39
 
     /**
      * [reminderBody] in one line, for a card that is not opened: the plan's number, then the
      * weight to hold against it. Where the two do not fit, the first one stands alone. The
-     * sentences are a tap away, and cut in the middle they lost the second number.
+     * sentences are a tap away, and cut in the middle they lost the second number. The weight
+     * comes before the word that says when it is from, so on a narrower phone the word is cut.
      */
     fun reminderLine(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
         val last = entries.lastOrNull { !it.date.isAfter(today) }
             ?: return reminderBody(entries, plan, unit, today)
         val weight = Units.formatWithUnit(last.kg, unit)
         val weighed = when {
-            last.date == today.minusDays(1) -> "yesterday $weight"
+            last.date == today.minusDays(1) -> "$weight yesterday"
+            last.date > today.minusYears(1) && last.date < today -> "$weight on ${last.date.format(monthDay)}"
             last.date < today -> "$weight on ${last.date.format(isoDate)}"
-            else -> "Health Connect $weight"
+            else -> "$weight synced"
         }
         val aim = plan?.let { PlanMath.stats(it, entries, today) }?.let { stats ->
             when {

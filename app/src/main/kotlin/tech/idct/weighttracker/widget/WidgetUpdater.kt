@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.glance.appwidget.updateAll
@@ -128,13 +127,16 @@ object WidgetUpdater {
     @Volatile
     private var lastPaintedAt: Long = 0L
 
+    /** Whether the launcher takes widgets from an app, for tests: every emulator's does. */
+    internal var pinsForTests: Boolean? = null
+
     /**
      * Section 8: the second of the two documented routes to adding a widget — tapping
      * one inside the app and adding it from there via requestPinAppWidget.
      */
     fun requestPin(context: Context, kind: WidgetKind): Boolean {
         val manager = context.getSystemService(AppWidgetManager::class.java) ?: return false
-        if (Build.VERSION.SDK_INT < 26 || !manager.isRequestPinAppWidgetSupported) return false
+        if (!(pinsForTests ?: manager.isRequestPinAppWidgetSupported)) return false
         val provider = ComponentName(context, kind.receiver)
         // Handing control back lands on the gallery the pin started from, which is
         // also where the next size is added. The home screen itself is one press away

@@ -294,7 +294,10 @@ object WidgetPainter {
         // Axes claim a left gutter for the weight labels and a strip underneath for
         // the dates; without them the plot uses the whole bitmap as before.
         val labelPx = (axes?.figureDp(heightPx / density, SCALE_SHARE) ?: 0f) * density
-        val gutterL = if (axes != null) labelPx * 3.2f else 0f
+        // On the first day of a plan the latest reading stands on the axis, and its dot, larger
+        // than the others, reached into the figure beside it.
+        val figureGap = (if (plotted.lastOrNull()?.first?.toFloat() == win.x0) 5.5f else 3f) * density
+        val gutterL = if (axes != null) labelPx * 3.2f + figureGap - 3f * density else 0f
         // The gutter starts below the goal ring's lower half, not at the axis: the
         // ring is drawn centred on the axis, and the target's date directly under it
         // had its last digit behind the ring on every launcher. Larger figures need more:
@@ -368,7 +371,7 @@ object WidgetPainter {
             )
             fun figure(kg: Float, text: String) {
                 canvas.drawLine(plotL, y(kg), plotR, y(kg), gridPaint)
-                canvas.drawText(text, plotL - 3f * density, y(kg) + labelPx * 0.36f, labelPaint)
+                canvas.drawText(text, plotL - figureGap, y(kg) + labelPx * 0.36f, labelPaint)
             }
             rounds.forEach { figure(Units.fromDisplay(it, axes.unit), ChartScale.label(it)) }
             if (goal != null) {

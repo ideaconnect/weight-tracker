@@ -47,17 +47,18 @@ description: >-
     <p>We have not appointed a Data Protection Officer (inspektor ochrony danych); we are not required to. Requests go straight to the address above.</p>
 
     <h2 id="device">2. What stays on your phone</h2>
-    <p>Everything the app needs to work is stored in a single database on your device, and by default nothing in it is sent anywhere. That covers:</p>
+    <p>Everything the app needs to work is stored on your device, in one database and a few small settings files, and by default nothing of it is sent anywhere. That covers:</p>
     <ul>
-      <li><strong>Your weight entries:</strong> the date, the weight in kilograms, whether you typed it or it came from Health Connect, and for synced entries the Health Connect record id and the time it was recorded.</li>
+      <li><strong>Your weight entries:</strong> the date, the weight in kilograms, whether you typed it or it came from Health Connect, the time it was entered or measured, and for synced entries the Health Connect record id.</li>
       <li><strong>Your plan:</strong> start date and weight, target weight, and whether a date, a pace or nothing is fixed.</li>
       <li><strong>Deleted days:</strong> a list of dates you removed, kept so a sync never brings them back.</li>
       <li><strong>Your settings:</strong> unit, theme, the Health Connect and background-sync switches, the reminder time, and the quick-log switch.</li>
       <li><strong>The widget unlock:</strong> whether you own it, when Google Play last confirmed it and, if Google Play stops listing it, since when. Google Play holds the purchase itself.</li>
       <li><strong>A marker for a plan whose ending you have already seen,</strong> so the trophy or the "time is up" screen shows once.</li>
       <li><strong>Your sign-in session, if you have an account:</strong> the access and refresh tokens and your email address, so the app does not ask you to log in every time.</li>
+      <li><strong>What the app remembers about your last backup, if you made one:</strong> when it was made and last checked, the random id of that upload, and a checksum of what was sent, so it is not sent again unchanged and is recognised as this phone's own.</li>
     </ul>
-    <p>Two things are true of all of it. First, <strong>the app opts out of Android's own cloud backup</strong> (<code>allowBackup</code> is off and the extraction rules exclude the database and the settings file from it), so Google's backup of your phone never carries any of this to your Google account. The one exception is a direct <strong>device-to-device transfer</strong> during the setup of a new phone, cable or local wireless, which does copy the database across: it happens only between two phones in your own hands and never through a server. Short of that, a new phone starts empty unless you use the app's own backup, described in <a href="#backup">section 5</a>. Second, <strong>Settings → Delete all data</strong> erases your entries, your plan, the deleted days and your settings. It keeps what the app knows about the widget unlock, your answer about ads, and that you have already seen the welcome screens. Uninstalling the app erases that as well.</p>
+    <p>Two things are true of all of it. First, <strong>the app opts out of Android's own cloud backup</strong> (<code>allowBackup</code> is off and the extraction rules exclude the database and the settings files from it), so Google's backup of your phone never carries any of this to your Google account. The one exception is a direct <strong>device-to-device transfer</strong> during the setup of a new phone, cable or local wireless, which does copy all of it across: it happens only between two phones in your own hands and never through a server. Short of that, a new phone starts empty unless you use the app's own backup, described in <a href="#backup">section 5</a>. Second, <strong>Settings → Delete all data</strong> erases your entries, your plan, the deleted days and your settings. It keeps what the app knows about the widget unlock, your answer about ads, and that you have already seen the welcome screens. Uninstalling the app erases that as well.</p>
     <p>The CSV export in Settings writes a file to wherever you point it. From that moment it is an ordinary file under your control, not something we hold.</p>
     <p>The daily reminder is a local notification built on the phone from that same database. It contacts no server.</p>
 
@@ -85,7 +86,7 @@ description: >-
           <td>Codes expire after 15 minutes. The emails are delivered by Resend; see <a href="#recipients">section 7</a>.</td>
         </tr>
         <tr>
-          <td>Your backup: every weight entry (date, weight, source, Health Connect record id and time), the list of deleted days, your plan, the celebrated-plan marker, and whether you use kilograms or pounds</td>
+          <td>Your backup: every weight entry (date, weight, source, the time it was entered or measured, and the Health Connect record id of a synced one), the list of deleted days, your plan, the marker of a reached goal you have already seen, whether you use kilograms or pounds, and a random id that is new with every upload</td>
           <td>Only while the backup switch is on</td>
           <td>To restore your history and plan on a new phone, at your request.</td>
           <td>Art. 6(1)(b) for the service you asked for, and, because body weight is data concerning health, your <strong>explicit consent</strong> under Art. 9(2)(a). Switching backup on is that consent; switching it off withdraws it for future uploads, and <em>Clear backed-up data</em> removes what was already uploaded.</td>
@@ -93,7 +94,7 @@ description: >-
         </tr>
         <tr>
           <td>Technical request data at our backend: IP address, timestamps, request paths, user agent</td>
-          <td>Whenever the app talks to our server, which is only when signed in</td>
+          <td>Whenever the app talks to our server: when you sign up, sign in, ask for a code or reset a password, and while you are signed in</td>
           <td>To keep the service up, diagnose failures and stop abuse.</td>
           <td>Art. 6(1)(f), our legitimate interest in a working, non-abused service.</td>
           <td>Short-lived operational logs held by our backend provider.</td>
@@ -137,7 +138,7 @@ description: >-
     </table>
     </div>
 
-    <p><strong>What we deliberately do not have:</strong> no analytics SDK, no crash reporter, no advertising SDK beyond the banner itself, no location, no contacts, no identifiers of our own. The app never asks your age, your height, your sex or anything about you beyond the numbers you type.</p>
+    <p><strong>What we deliberately do not have:</strong> no analytics SDK, no crash reporter, no advertising SDK beyond the banner itself, no location, no contacts, no identifier of our own for you or your phone. The app never asks your age, your height, your sex or anything about you beyond the numbers you type.</p>
 
     <h2 id="health-connect">4. Health Connect</h2>
     <p>Health Connect is Google's on-device store for health data on Android. Weight Tracker can use it, and using it is your choice: the app works entirely without it.</p>
@@ -188,7 +189,7 @@ description: >-
 
     <h2 id="recipients">7. Who else is involved</h2>
     <ul>
-      <li><strong>Supabase</strong>, our backend (authentication and the backup database). A processor acting on our instructions under a data processing agreement. The app reaches <code>fxvdmzzkukcilysvahiy.supabase.co</code> only when you sign in, sign up or use backup.</li>
+      <li><strong>Supabase</strong>, our backend (authentication and the backup database). A processor acting on our instructions under a data processing agreement. The app reaches <code>fxvdmzzkukcilysvahiy.supabase.co</code> only when you sign up, sign in, reset a password, or are signed in.</li>
       <li><strong>Resend</strong>, which delivers the emails an account needs: confirmation codes, password resets and address changes. A processor; it handles your email address and the contents of those messages on our instructions.</li>
       <li><strong>Google Ireland Limited / Google LLC (AdMob)</strong>, advertising, as an independent controller. See <a href="#ads">section 6</a>.</li>
       <li><strong>Google Play</strong>, distribution and payments. For purchases in the EEA and the UK, Google is the seller of record and handles the payment and any refund. We never see your payment details.</li>

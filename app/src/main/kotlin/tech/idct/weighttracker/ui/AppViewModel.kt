@@ -790,7 +790,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (failure == null) {
                 forgetAccountTalk()
                 repo.updateSettings { it.copy(signedInEmail = null, backupEnabled = false) }
-                showToast(done)
+                confirm(done)
             } else {
                 sessionEndExpected = false
                 // For whoever has left the screen that shows [accountError].
@@ -880,7 +880,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 backupMessage = null
                 if (successMessage != null) {
                     WidgetUpdater.updateAll(getApplication())
-                    showToast(successMessage)
+                    confirm(successMessage)
                 }
             }
 
@@ -905,14 +905,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- celebration -------------------------------------------------------
 
-    /** §12: once. Dismissing writes the plan's key so it never replays. */
+    /**
+     * §12: once. Dismissing writes the plan's key so it never replays. A message that the ending
+     * kept back is dropped with it: it would appear late, on the button of the next screen.
+     */
     fun dismissSuccess() {
+        hideMessage()
         val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(celebratedPlanKey = key) })
     }
 
     /** The same bookkeeping for the ending that is not a celebration. */
     fun dismissMissed() {
+        hideMessage()
         val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(missedPlanKey = key) })
     }

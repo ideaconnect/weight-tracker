@@ -2,7 +2,9 @@ package tech.idct.weighttracker.e2e
 
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -129,6 +131,11 @@ class TrackingTest : E2eTestBase() {
         assertEquals("the fixture's week", Tone.GOOD, Format.weekTone(stats, WeightUnit.KG))
         assertEquals(colours.onTrack, colourOf(Format.weekChange(stats, WeightUnit.KG)))
         assertEquals(colours.behind, colourOf(Format.aheadLine(stats, WeightUnit.KG)))
+        // The readings, their band and the mark on today, and nothing left in the other colour.
+        val chart = compose.onNodeWithTag("chart").captureToImage().toPixelMap()
+        val drawn = (0 until chart.height).flatMap { y -> (0 until chart.width).map { x -> chart[x, y] } }
+        assertTrue("amber: ${drawn.count { it == colours.behind }}", drawn.count { it == colours.behind } > 500)
+        assertEquals("green", 0, drawn.count { it == colours.onTrack })
         screenshot("behind-home")
         tapTab("Plan")
         waitFor("Left to go")

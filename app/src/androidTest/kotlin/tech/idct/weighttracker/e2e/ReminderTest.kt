@@ -588,6 +588,36 @@ class ReminderTest : ReminderTestBase() {
         assertNull(reminder())
     }
 
+    /** The numbers on a card are the plan's, so a change of the plan is one of the card's too. */
+    @Test
+    fun theCardFollowsThePlan() {
+        unansweredMorning()
+        val first = post().text()
+        launchApp()
+        tapTab("Plan")
+        tap("Edit")
+        waitFor("Target weight")
+        repeat(4) { tapByDescription("Lower by 0.5") }
+        tapInScroll("Save plan")
+        val changed = waitForReminder { it.text() != first }
+        assertEquals("of the plan as it is now", expectedBody(), changed.text())
+        assertEquals("quietly, with everything it had", listOf("Log", "Open app", "Snooze 1h"), changed.actionTitles())
+        shootTheShade("the-card-of-the-changed-plan")
+
+        waitFor("Left to go")
+        tap("Edit")
+        waitFor("Target weight")
+        tapInScroll("Remove goal")
+        waitFor("Remove your goal of 73.0 kg?")
+        compose.onAllNodes(hasText("Remove goal") and hasClickAction())
+            .let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
+        waitFor("No plan yet")
+        val without = waitForReminder { it.text() != changed.text() }
+        assertEquals("and without one", expectedBody(), without.text())
+        assertFalse(without.text(), "target" in without.text())
+        shootTheShade("the-card-without-a-plan")
+    }
+
     /**
      * The reported bug, end to end: a reminder that says the weight has already
      * been provided on a morning when it has not.
@@ -611,7 +641,7 @@ class ReminderTest : ReminderTestBase() {
             posted.text(),
             posted.text().startsWith("Health Connect has 79.2 kg for today."),
         )
-        assertEquals("0.4 kg ahead of plan, Health Connect 79.2 kg", posted.line())
+        assertEquals("0.4 kg ahead of plan, 79.2 kg synced", posted.line())
         assertFalse(
             "the app must not say the user logged what Health Connect supplied",
             posted.text().contains("Already logged"),
@@ -702,5 +732,27 @@ class ReminderTest : ReminderTestBase() {
         waitUntilGone("Log weight")
         assertEquals(1, activityRecords().size)
         screenshot("tapped-the-confirmation")
+
+        // And the button that says so.
+        runBlocking { repo.deleteEntry(today) }
+        device.pressHome()
+        SystemClock.sleep(800)
+        tapOpenApp(post().title())
+        waitFor("Log weight")
+        assertEquals(1, activityRecords().size)
+        screenshot("tapped-open-app")
+    }
+
+    /** The card shows its buttons once it is opened, which the arrow at its corner does. */
+    private fun tapOpenApp(title: String) {
+        device.openNotification()
+        val card = checkNotNull(device.wait(Until.findObject(By.text(title)), 10_000)) { "no \"$title\" in the shade" }
+        val button = By.text("Open app").pkg("com.android.systemui")
+        if (!device.hasObject(button)) {
+            generateSequence(card) { it.parent }
+                .firstNotNullOf { it.findObject(By.res("android:id/expand_button")) }.click()
+        }
+        screenshot("the-opened-card")
+        checkNotNull(device.wait(Until.findObject(button), 10_000)) { "no button on the card" }.click()
     }
 }

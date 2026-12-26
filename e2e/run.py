@@ -9,10 +9,11 @@
 With more than one emulator up the scenarios are shared out between them.
 
 Every scenario is one instrumented test driving the real UI. The account's server is a
-stand-in on the phone (`StandInServer`), so a run needs no secrets and no connection;
-`verify_backend.py` holds the real one to the same answers. Screenshots land in
-e2e/report/screenshots/<scenario>/ and e2e/report/report.html tells the whole story. A
-subset writes the same two under e2e/report/.subset/ instead, which is not committed.
+stand-in on the phone (`StandInServer`), so a run needs no secrets, and only
+`ads-google-form` needs a connection. `verify_backend.py` holds the real server to the same
+answers. Screenshots land in e2e/report/screenshots/<scenario>/ and e2e/report/report.html
+tells the whole story. A subset writes the same two under e2e/report/.subset/ instead, which
+is not committed.
 """
 
 import contextlib
@@ -90,6 +91,8 @@ SCENARIOS = [
      "Two returns to the app ask for a few bytes each and send nothing; a change of the plan or the unit alone is sent once."),
     ("backup-app-closed", "CloudCopyTest#aWeightIsBackedUpWithTheAppClosed",
      "A weight a sync brings in, and one typed into the notification, are backed up with the app closed."),
+    ("backup-late-answer", "CloudCopyTest#aLateAnswerIsNotSaidOverASheet",
+     "The first upload is answered after the log sheet is open: the message about it does not lie on the keypad."),
     ("restore-everything", "CloudCopyTest#everythingInTheCopyComesBack",
      "Every field of a copy made in pounds comes back, the unit and the deleted days included, and the copy is then this phone's."),
     ("restore-unreadable", "CloudCopyTest#aCopyThatCannotBeReadChangesNothing",
@@ -323,12 +326,13 @@ SCENARIOS = [
      "twice the text size leaves out what no longer fits, read off the launcher."),
     ("widget-gallery", "WidgetGalleryTest",
      "The gallery shows the widgets themselves, for every kind of plan; without a plan it shows a sample "
-     "and leads to the plan editor, and before the unlock a preview leads to the purchase."),
+     "and leads to the plan editor, and before the unlock a preview leads to the purchase. "
+     "A launcher that takes no widgets from an app is named."),
     ("widget-previews", "WidgetPreviewArtTest",
      "The launcher's own list of widgets shows what the widgets draw, by day and by night."),
     ("widget-look", "WidgetLookTest",
      "One widget is light by day and dark by night, the ring and the bar are as long as the plan is done, "
-     "and the figures on a chart follow the text size."),
+     "a chart draws the plan, the readings and the trend in their own colours, and its figures follow the text size."),
     ("widget-fit", "WidgetSizingTest",
      "Every widget in four cells, three text sizes, both units and every state a plan has: no text is cut, ends "
      "in dots, lies over another or stands outside the widget."),
@@ -428,13 +432,15 @@ SCENARIOS = [
     ("reminder-settings", "ReminderTest#theCardFollowsTheSettings",
      "A change of unit and the switch for the field reach a card already in the shade; a reply sent "
      "after a switch went off saves nothing."),
+    ("reminder-plan", "ReminderTest#theCardFollowsThePlan",
+     "A new goal weight reaches a card already in the shade, and so does the goal being removed."),
     ("reminder-hanging-sync", "ReminderTest#aSyncThatHangsDoesNotHoldTheCard",
      "Health Connect's answer cannot be stored, and the reminder comes after a few seconds all the same."),
     ("reminder-muted", "ReminderTest#aMutedChannelIsSaidToBeBlocked",
      "The channel is muted on Android's own page: Settings and the reminder screen say that nothing will arrive, until it is allowed again."),
     ("reminder-deep-link", "ReminderTest#theTapOpensTheLogSheetOnce",
      "A tap on the card opens the log sheet, once, with the app closed and with it in the background; "
-     "a tap on the confirmation opens Home."),
+     "a tap on the confirmation opens Home. \"Open app\" does what the card does."),
     ("background-jobs", "BackgroundJobsTest",
      "The background sync switch starts and stops its job, asks about the battery once, and the job ends "
      "itself with Health Connect off; the hourly job puts a missed midnight right."),
@@ -504,10 +510,14 @@ NEEDS_HEALTH_CONNECT = {name for name, *_ in SCENARIOS if name.startswith("hc-")
     "reminder-reply-everywhere", "welcome-survives",
 }
 NEEDS_NO_HEALTH_CONNECT = {"no-health-connect"}
+# Older ones allow exact alarms without asking.
+NEEDS_ANDROID_14 = {"reminder-permission"}
 
 
 def fits(device, scenario):
     name = scenario[0]
+    if name in NEEDS_ANDROID_14:
+        return device.sdk >= 34
     if name in NEEDS_HEALTH_CONNECT:
         return device.has_health_connect
     return name not in NEEDS_NO_HEALTH_CONNECT or not device.has_health_connect
@@ -539,8 +549,12 @@ def run_scenario(device, scenario, report):
         shutil.rmtree(shots_dir)
     shots_dir.mkdir(parents=True)
     device.adb("pull", DEVICE_SHOTS + "/.", str(shots_dir))
-    if not ok:
-        # whatever was on screen when it died is the best clue there is
+    skipped = shots_dir / "skipped.txt"
+    if skipped.exists():
+        ok, out = False, f"Nothing was tested here: {skipped.read_text()}"
+        skipped.unlink()
+    elif not ok and not (shots_dir / "99-at-failure.png").exists():
+        # The test takes this picture itself, unless it was ended together with the app.
         png = device.screenshot()
         if png:
             (shots_dir / "99-at-failure.png").write_bytes(png)
@@ -637,8 +651,10 @@ below is the date the device believed in when the shot was taken.</p>
 def run_on(targets, chosen, report, full):
     for scenario in chosen:
         if not any(fits(device, scenario) for device in targets):
-            has = "without" if scenario[0] in NEEDS_NO_HEALTH_CONNECT else "with"
-            print(f"{scenario[0]:26s} SKIP  no emulator {has} Health Connect is up", flush=True)
+            wants = ("with Android 14 or newer" if scenario[0] in NEEDS_ANDROID_14 else
+                     "without Health Connect" if scenario[0] in NEEDS_NO_HEALTH_CONNECT else
+                     "with Health Connect")
+            print(f"{scenario[0]:26s} SKIP  no emulator {wants} is up", flush=True)
     with contextlib.ExitStack() as settings:
         for device in targets:
             settings.enter_context(device.test_settings())

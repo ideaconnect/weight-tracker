@@ -252,7 +252,9 @@ portrait picture, because the app is locked to portrait there.
 
 A text field's label lives in its decoration box. Do not give the field a
 `contentDescription`: it is read instead of what was typed. The icons of the bottom bar
-have no description either, so a test finds a tab with `tapTab`.
+have no description either, so a test finds a tab with `tapTab`. A password field asks
+for a password keyboard also while its text is shown: the dots are only the app's, and a
+keyboard told that this is text suggests what is typed and learns it.
 
 
 Two more things a screen reader needs, and both are measured rather than trusted.
@@ -717,9 +719,10 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   seconds. A trigger already delivered is never armed again. The snooze is stored beside
   it, because a restart takes every alarm with it.
 - The reminder's channel is silent, so Android shows the card closed, with one line.
-  That line is `Format.reminderLine`, at most `REMINDER_LINE_CHARS` (45), numbers first;
-  `reminderBody` is the opened card. `FormatReminderTest` holds the length in both
-  units.
+  That line is `Format.reminderLine`, at most `REMINDER_LINE_CHARS` (39), and the weight
+  comes before the word that says when it is from, because the end is what a narrow phone
+  cuts. The 39 are Android 13's, which has less room than the versions after it.
+  `reminderBody` is the opened card. `FormatReminderTest` holds the length in both units.
 - The confirmation after an inline reply stands in the reminder's place, under the same
   id, and carries the day it confirms (`EXTRA_CONFIRMS`). `Reminder.refreshIfShowing`
   leaves it alone while that entry stands. Taken for a reminder, "Logged 79.2 kg" was back
@@ -838,7 +841,8 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   two of the fifteen-day scenario's photographs to catch it. Editing, deleting and
   starting a plan follow the same order. The message is the one thing that still waits,
   because it can say the widgets are updated. It goes through `confirm`, which says
-  nothing once another sheet or question is open: it would lie on its buttons.
+  nothing once another sheet or question is open: it would lie on its buttons. So does
+  whatever waited for a server and went well. An ending drops the message it kept back.
 - A sheet or dialog is given what is open (`OverScreen(open = …)`) and not a boolean: it
   draws the last thing that was open until it is gone, and takes no taps on the way. In
   `AppNav` the content reads `state` from `Shown`, not from outside, or the save that
@@ -910,8 +914,10 @@ injecting a fake one: `DeviceClock` in the E2E sources drives `cmd alarm set-tim
 which is the path Settings itself takes, so alarms really fire and `TIME_SET` really
 reaches the app. `DeviceClock.flyTo` changes the time zone the same way. `TemporalTest`
 seeds on 2026-08-27 — which makes the fixture the section 5 worked example to the day —
-and then only travels. The clock is always given back, in the test's `@After` and again
-in `run.py`.
+and then only travels. The clock is always given back, in `E2eTestBase.ending` and again
+in `run.py`. That rule also photographs a test that failed, before it closes the app, and
+leaves a note where an `assumeTrue` ended one: to JUnit that is a test that passed, to
+`run.py` one that failed.
 
 Taking a permission back kills the app, and the test with it. `as_installed` in
 `e2e/device.py` therefore takes the health permissions back before each scenario, and
@@ -923,7 +929,8 @@ A scenario runs in the app's process and ends with it. What must survive the end
 process, a restart of the phone or R8 is tested from outside: the module `outside/`, run
 by `e2e/outside.py`. It sees texts and descriptions only, and no test tags. A new screen
 or anything read by reflection belongs in its `FirstDayTest`, because a class that R8
-takes away is missing in no other build.
+takes away is missing in no other build. Run it after renaming a button: nothing else
+knows its texts.
 
 ## Configuration
 

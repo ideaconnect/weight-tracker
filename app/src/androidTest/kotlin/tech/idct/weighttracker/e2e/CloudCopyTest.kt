@@ -22,6 +22,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CountDownLatch
 
 /**
  * The one copy an account holds: when it is sent, whose it is, and what comes back out of it.
@@ -119,6 +120,31 @@ class CloudCopyTest : E2eTestBase() {
         assertNotVisible("The backup and this phone differ")
         assertEquals(78.6, lastKg(), 0.001)
         screenshot("own-copy-replaced-without-a-question")
+    }
+
+    /** The answer comes seconds later, and by then its message would lie on the keypad. */
+    @Test
+    fun aLateAnswerIsNotSaidOverASheet() {
+        signedIn(backup = false)
+        val answer = CountDownLatch(1)
+        server.holds = "POST /rest/v1/backups" to answer
+        launchApp()
+        openAccount()
+        setTheBackupSwitch()
+        pollUntil(timeoutMs = 20_000) { server.holding }
+        device.pressBack()
+        tapTab("Home")
+        tapByDescription("Log weight")
+        waitFor("Save")
+        answer.countDown()
+        waitForUploads(1)
+        pollUntil { !server.holding }
+        val until = SystemClock.uptimeMillis() + 3_000
+        while (SystemClock.uptimeMillis() < until) {
+            compose.waitForIdle()
+            assertNotVisible("Backed up")
+        }
+        screenshot("nothing-over-the-keypad")
     }
 
     private fun expireToken() {

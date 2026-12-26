@@ -1046,7 +1046,8 @@ Five things asked for after living with the app on a phone.
 
 - **A closed reminder shows both of its numbers.** Android shows a silent notification
   as one line, and the second number was cut off. The line is now "Target 79.6 kg,
-  yesterday 79.2 kg", and the sentences are in the opened card.
+  79.2 kg yesterday", short enough for Android 13 as well, and the sentences are in the
+  opened card.
 
 - **"175 lb" is 175 lb.** A reply to the reminder that named the other unit was saved in
   the app's own, so 175 lb became 175 kg. The unit typed is the unit used.
@@ -1334,6 +1335,22 @@ Five things asked for after living with the app on a phone.
 
 - **The widget gallery can no longer end the app.** It drew its previews on a thread of
   its own, and in rare cases that met an animation of the screen that was just changing.
+
+- **The keyboard no longer shows the password.** The app drew dots and told the keyboard
+  that this was ordinary text, so it stood among the suggestions and could be learned.
+
+- **"0.00 kg per day from today" is gone.** For a goal that is close and a date that is
+  far off, the plan editor says the week's share, as Home does.
+
+- **Two late messages no longer lie over the next screen.** "Backed up" could appear on
+  the keypad, and "Logged 74.8 kg" on the button that starts the next plan.
+
+- **The first day of a plan on a widget can be read.** The dot of today's weight covered
+  the end of the figure beside it.
+
+- **The privacy policy, the terms and the product page say what the app does.** They left
+  out the time that is kept for a typed weight and what the app remembers about its last
+  backup, and said that widgets show nothing without a goal.
 
 ### Known gaps
 

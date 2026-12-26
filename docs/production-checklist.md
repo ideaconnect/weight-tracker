@@ -16,9 +16,10 @@ none of them can be settled from inside the repository.
 ## Supabase
 
 - [ ] **The project has to exist.** On 2026-12-23 its host name did not resolve
-      (NXDOMAIN), so accounts and backup do not work in any build and the 14
-      scenarios that need it fail. Free projects are paused when idle; restore it
-      from the Supabase dashboard, or create one and update `config.xml`.
+      (NXDOMAIN), so accounts and backup do not work in any build. The scenarios do not
+      show it, because they bring a server of their own: `verify_backend.py` and
+      `run.py --real-server` do. Free projects are paused when idle; restore it from the
+      Supabase dashboard, or create one and update `config.xml`.
 
 **Use a second project for the E2E suite.** Everything in this section follows
 from a single choice: whether the project holding real users is also the one the
