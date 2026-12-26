@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +25,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.ui.components.IconTapTarget
@@ -38,6 +36,7 @@ import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.WtRow
 import tech.idct.weighttracker.ui.components.WtRowGroup
+import tech.idct.weighttracker.ui.components.page
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 
@@ -54,8 +53,7 @@ fun OnboardingScreen(
     val colors = WtTheme.colors
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState(), width = WtDimens.readingWidth)
             .padding(horizontal = 26.dp)
             .padding(bottom = 30.dp),
     ) {
@@ -171,8 +169,7 @@ fun HealthConnectScreen(
     val colors = WtTheme.colors
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState(), width = WtDimens.readingWidth)
             .padding(horizontal = 26.dp)
             .padding(bottom = 30.dp),
     ) {
@@ -283,8 +280,7 @@ fun BackgroundSyncScreen(
     val colors = WtTheme.colors
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .page(rememberScrollState(), width = WtDimens.readingWidth)
             .padding(horizontal = 26.dp)
             .padding(bottom = 30.dp),
     ) {
