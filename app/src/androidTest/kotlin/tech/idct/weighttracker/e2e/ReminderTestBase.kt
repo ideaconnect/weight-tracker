@@ -114,10 +114,4 @@ abstract class ReminderTestBase : E2eTestBase() {
 
     /** Those of them that are still to come. */
     protected fun waiting(name: String): List<WorkInfo> = jobs(name).filterNot { it.state.isFinished }
-
-    protected fun grantBackgroundRead() {
-        device.executeShellCommand(
-            "pm grant ${app.packageName} android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
-        )
-    }
 }

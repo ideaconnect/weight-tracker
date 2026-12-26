@@ -157,10 +157,13 @@ class WeightRepository(private val db: AppDatabase) {
 
     // ---- settings ----------------------------------------------------------
 
-    fun observeSettings(): Flow<AppSettings> =
-        db.settings().observe().map { (it ?: SettingsRow()).toDomain() }
+    /** What a phone without settings starts with, before and after "Delete all data" alike. */
+    private fun firstSettings() = SettingsRow(unit = FirstUnit.ofPhone())
 
-    suspend fun settings(): AppSettings = (db.settings().get() ?: SettingsRow()).toDomain()
+    fun observeSettings(): Flow<AppSettings> =
+        db.settings().observe().map { (it ?: firstSettings()).toDomain() }
+
+    suspend fun settings(): AppSettings = (db.settings().get() ?: firstSettings()).toDomain()
 
     /**
      * Read-modify-write in one transaction. Two writers used to interleave — the
@@ -169,8 +172,7 @@ class WeightRepository(private val db: AppDatabase) {
      */
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
         db.withTransaction {
-            val current = (db.settings().get() ?: SettingsRow()).toDomain()
-            db.settings().put(transform(current).toRow())
+            db.settings().put(transform(settings()).toRow())
         }
     }
 
@@ -231,7 +233,7 @@ class WeightRepository(private val db: AppDatabase) {
             if (entries.isNotEmpty()) db.entries().upsertAll(entries.map { it.toRow() })
             tombstoneEpochDays.forEach { db.tombstones().put(TombstoneRow(it)) }
             plan?.let { db.plans().put(it.toRow()) }
-            val settings = db.settings().get() ?: SettingsRow()
+            val settings = db.settings().get() ?: firstSettings()
             // The restored plan's ending has not been seen on this phone, whichever
             // way it ended; only the celebration travels, so the trophy cannot replay.
             db.settings().put(
@@ -259,7 +261,7 @@ class WeightRepository(private val db: AppDatabase) {
         db.plans().deleteAll()
         db.settings().deleteAll()
         db.tombstones().deleteAll()
-        if (seenOnboarding) db.settings().put(SettingsRow(onboardingComplete = true))
+        if (seenOnboarding) db.settings().put(firstSettings().copy(onboardingComplete = true))
     }
 
     companion object {
