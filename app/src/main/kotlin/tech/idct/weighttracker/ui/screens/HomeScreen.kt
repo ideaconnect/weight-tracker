@@ -45,6 +45,7 @@ import tech.idct.weighttracker.ui.components.WtProgressBar
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
+import tech.idct.weighttracker.ui.theme.of
 
 /**
  * Section 7 Home: chart on top; current weight small in the header with a vs-plan
@@ -87,9 +88,10 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            // Weighted, or the date in the greeting pushes the settings button off the row.
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    Format.greeting(today = state.today),
+                    Format.greeting(today = state.today, lastLogged = state.lastEntry?.date),
                     style = TextStyle(fontSize = 12.5.sp),
                     color = colors.muted,
                 )
@@ -141,7 +143,7 @@ fun HomeScreen(
             // flat. The plan to start instead stands in its place.
             val suggested = stats.suggestion
             if (suggested != null) {
-                StoppedPlanCard(stats, suggested, unit, onStart = onStartSuggested, onChange = onNewPlan)
+                StoppedPlanCard(stats, suggested, unit, onLog, onStart = onStartSuggested, onChange = onNewPlan)
             } else {
                 WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 8.dp) {
                     Spacer(Modifier.height(4.dp))
@@ -181,25 +183,16 @@ fun HomeScreen(
             // way, and nothing about the screen changes if it is ignored.
             if (stats.readyForANewGoal) HeldGoalCard(stats, unit, onNewPlan)
 
-            // Two cards: today's target vs actual, last 7 days with the pace the plan asks.
+            // Two cards: today's target or what is left, and the last week with the pace
+            // the plan asks.
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 WtCard(modifier = Modifier.weight(1f), contentPadding = 13.dp) {
-                    // A reached plan has no target for today: it has a level to hold,
-                    // and the plan line still points at somewhere already arrived at.
-                    Text(
-                        when {
-                            stats.reached -> "Holding"
-                            // Nor has a stopped one: what is left is the distance.
-                            stats.stopped -> "To the goal"
-                            else -> "Today's target"
-                        },
-                        style = TextStyle(fontSize = 11.5.sp),
-                        color = colors.muted,
-                    )
+                    val (label, figure) = Format.targetCard(stats, unit)
+                    Text(label, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            Units.format(if (stats.stopped) stats.leftKg else stats.todaysLevelKg, unit),
+                            figure,
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
                             color = colors.onSurface,
                         )
@@ -213,13 +206,13 @@ fun HomeScreen(
                     )
                 }
                 WtCard(modifier = Modifier.weight(1f), contentPadding = 13.dp) {
-                    Text("Last 7 days", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                    Text(Format.VS_LAST_WEEK, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             Format.weekChange(stats, unit),
                             style = TextStyle(fontSize = 20.sp, letterSpacing = (-0.3).sp),
-                            color = if ((stats.weekChangeKg ?: 0f) >= 0f) colors.onTrack else colors.behind,
+                            color = colors.of(Format.weekTone(stats, unit)),
                             // The figure and its unit are two nodes, and the figure
                             // carries a true minus sign.
                             modifier = Modifier.semantics {

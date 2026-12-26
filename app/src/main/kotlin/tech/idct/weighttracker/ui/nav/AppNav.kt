@@ -499,6 +499,7 @@ fun WeightTrackerApp(
                                 onEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
                                 onNewPlan = { navController.navigateSingle(Routes.PLAN_RESTART) },
                                 onStartSuggested = { startDraft(it.toDraft()) },
+                                onLog = { viewModel.openOverlay(Overlay.LogSheet) },
                             )
                         }
 

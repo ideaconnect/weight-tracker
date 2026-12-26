@@ -194,8 +194,8 @@ class FormatReminderTest {
 
     @Test
     fun `goal reached`() {
-        val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 74.9f))
-        assertEquals("You're holding 75.0 kg. Yesterday you were 74.9 kg.", body(entries))
+        val entries = listOf(entry(start, 82.4f), entry(today.minusDays(1), 75.0f))
+        assertEquals("You're holding 75.0 kg. Yesterday you were 75.0 kg.", body(entries))
     }
 
     /**
@@ -214,6 +214,27 @@ class FormatReminderTest {
             "You're 0.6 kg over your goal of 75.0 kg. Yesterday you were 75.6 kg.",
             body(entries),
         )
+    }
+
+    /** Home and the held-goal card say "3.0 kg under" on the same morning. */
+    @Test
+    fun `under the goal after reaching it`() {
+        val entries = listOf(
+            entry(start, 82.4f),
+            entry(today.minusDays(20), 75.0f),
+            entry(today.minusDays(1), 72.0f),
+        )
+        assertEquals(
+            "You're 3.0 kg under your goal of 75.0 kg. Yesterday you were 72.0 kg.",
+            body(entries),
+        )
+    }
+
+    @Test
+    fun `a goal reached without a deadline is held as well`() {
+        val open = plan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
+        val entries = listOf(entry(start, 82.4f), synced(75.0f))
+        assertEquals("Health Connect has 75.0 kg for today. You're holding 75.0 kg.", body(entries, open))
     }
 
     @Test

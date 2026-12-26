@@ -50,6 +50,7 @@ fun PlanScreen(
     onEdit: () -> Unit,
     onNewPlan: () -> Unit,
     onStartSuggested: (SuggestedPlan) -> Unit,
+    onLog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = WtTheme.colors
@@ -113,7 +114,7 @@ fun PlanScreen(
 
         if (stats.missed) MissedPlanCard(stats, unit, onNewPlan)
         stats.suggestion?.let { suggested ->
-            StoppedPlanCard(stats, suggested, unit, onStart = onStartSuggested, onChange = onNewPlan)
+            StoppedPlanCard(stats, suggested, unit, onLog, onStart = onStartSuggested, onChange = onNewPlan)
         }
 
         WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 18.dp) {
@@ -215,17 +216,8 @@ fun PlanScreen(
                 )
                 if (stats.reached) StatLine("Against the goal", Format.aheadLine(stats, unit))
                 else StatLine("Left to go", Units.formatWithUnit(stats.leftKg, unit))
-                // Only a running plan asks for anything; "0.00 kg" beside Home's
-                // "Goal reached" was the same fact said worse.
-                val asking = stats.hasRate
-                StatLine(
-                    "Needed per day",
-                    if (asking) Units.formatWithUnit(stats.neededPerDay, unit, 2) else "—",
-                )
-                StatLine(
-                    "Needed per week",
-                    if (asking) Units.formatWithUnit(stats.neededPerWeek, unit, 2) else "—",
-                )
+                StatLine("Needed per day", Format.neededPerDay(stats, unit))
+                StatLine("Needed per week", Format.neededPerWeek(stats, unit))
                 StatLine(
                     Format.ON_PACE,
                     stats.projectedFinish?.format(Format.isoDate) ?: "—",

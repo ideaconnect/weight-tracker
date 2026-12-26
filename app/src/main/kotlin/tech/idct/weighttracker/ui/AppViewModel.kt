@@ -114,18 +114,16 @@ data class AppUiState(
     val stats: PlanStats? = plan?.let { PlanMath.stats(it, entries, today) }
     val behind: Boolean get() = stats?.behind == true
     /** The last weight up to today: a row dated after it is not the current one. */
-    val currentKg: Float? get() = entries.lastOrNull { !it.date.isAfter(today) }?.kg
+    val lastEntry: WeightEntry? get() = entries.lastOrNull { !it.date.isAfter(today) }
+    val currentKg: Float? get() = lastEntry?.kg
     val hasEntries: Boolean get() = entries.isNotEmpty()
-
-    /** One celebration per plan; the key survives edits that keep the same goal. */
-    val planKey: String? = plan?.let { "${it.startDate}|${it.targetKg}|${it.mode}" }
 
     /**
      * Restoring a finished plan during onboarding used to raise the trophy over the
      * setup flow, whose "Set a new goal" button then abandoned the rest of it.
      */
     val showSuccess: Boolean = settings.onboardingComplete &&
-        stats?.reached == true && planKey != null && settings.celebratedPlanKey != planKey
+        stats?.reached == true && settings.celebratedPlanKey != plan?.key
 
     /**
      * The other ending: the target date went by with the goal not reached. Shown
@@ -133,7 +131,7 @@ data class AppUiState(
      * cannot be both reached and missed.
      */
     val showMissed: Boolean = settings.onboardingComplete && !showSuccess &&
-        stats?.missed == true && planKey != null && settings.missedPlanKey != planKey
+        stats?.missed == true && settings.missedPlanKey != plan?.key
 }
 
 /** Only used when a goal is set before any weight has ever been logged. */
@@ -186,17 +184,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val today: Flow<LocalDate> = DayChange.today
 
     val ui: StateFlow<AppUiState> = combine(
-        repo.observeEntries(),
-        repo.observePlan(),
-        repo.observeSettings(),
+        repo.observeStored(),
         repo.observeUnlock(),
         today,
-    ) { entries, plan, settings, unlock, today ->
+    ) { stored, unlock, today ->
         AppUiState(
             loading = false,
-            entries = entries,
-            plan = plan,
-            settings = settings,
+            entries = stored.entries,
+            plan = stored.plan,
+            settings = stored.settings,
             unlock = unlock,
             today = today,
         )
@@ -869,13 +865,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** §12: once. Dismissing writes the plan's key so it never replays. */
     fun dismissSuccess() {
-        val key = ui.value.planKey ?: return
+        val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(celebratedPlanKey = key) })
     }
 
     /** The same bookkeeping for the ending that is not a celebration. */
     fun dismissMissed() {
-        val key = ui.value.planKey ?: return
+        val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(missedPlanKey = key) })
     }
 

@@ -13,6 +13,8 @@ import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import java.time.LocalDate
+import java.time.LocalTime
+import java.util.Locale
 
 /**
  * The plan's sentences on the home and Plan screens, state by state, on §5's
@@ -54,7 +56,7 @@ class FormatPlanCopyTest {
 
     @Test
     fun `on the line is on plan, in the card and the chip alike`() {
-        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.6f))
+        val s = stats(entry(start, 82.4f), entry(day57, 79.6f))
         assertTrue(s.onPlan)
         assertFalse(s.behind)
         assertEquals("On plan", Format.aheadLine(s, kg))
@@ -63,7 +65,7 @@ class FormatPlanCopyTest {
 
     @Test
     fun `a hair under the line is still on plan, not zero behind`() {
-        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.66f))
+        val s = stats(entry(start, 82.4f), entry(day57, 79.66f))
         assertTrue(s.onPlan)
         assertFalse(s.behind)
         assertEquals("On plan", Format.aheadLine(s, kg))
@@ -72,13 +74,13 @@ class FormatPlanCopyTest {
 
     @Test
     fun `past the threshold the words come back with the number`() {
-        val behind = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.7f))
+        val behind = stats(entry(start, 82.4f), entry(day57, 79.7f))
         assertTrue(behind.behind)
         assertFalse(behind.onPlan)
         assertEquals("0.1 kg behind", Format.aheadLine(behind, kg))
         assertEquals("+0.1 vs plan", Format.aheadChip(behind, kg))
 
-        val ahead = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        val ahead = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertFalse(ahead.onPlan)
         assertEquals("0.4 kg ahead", Format.aheadLine(ahead, kg))
         assertEquals("−0.4 vs plan", Format.aheadChip(ahead, kg))
@@ -103,7 +105,7 @@ class FormatPlanCopyTest {
         )
 
         // The morning after its date a reached plan is still a reached plan.
-        val later = stats(entry(start, 82.4f), entry(day57, 74.9f), today = afterTheDate)
+        val later = stats(entry(start, 82.4f), entry(day57, 74.9f), entry(afterTheDate, 74.9f), today = afterTheDate)
         assertTrue(later.reached)
         assertFalse(later.missed)
         assertEquals("Holding 75.0 kg", Format.rateNeeded(later, kg))
@@ -138,7 +140,6 @@ class FormatPlanCopyTest {
             entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(1), 74.8f),
             today = day57.plusDays(1),
         )
-        assertTrue(under.underGoal)
         assertEquals("0.2 kg under", Format.aheadLine(under, kg))
         assertEquals("−0.2 vs goal", Format.aheadChip(under, kg))
 
@@ -158,7 +159,7 @@ class FormatPlanCopyTest {
     @Test
     fun `a held goal is offered a successor after a fortnight`() {
         fun held(days: Long) = stats(
-            entry(start, 82.4f), entry(day57, 75.0f),
+            entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(days), 75.0f),
             today = day57.plusDays(days),
         )
         assertFalse(held(0).readyForANewGoal)
@@ -167,10 +168,37 @@ class FormatPlanCopyTest {
         assertEquals("Held for 2 weeks", Format.heldHeadline(held(14)))
         assertEquals("Held for over 2 weeks", Format.heldHeadline(held(16)))
         assertEquals("Held for 3 weeks", Format.heldHeadline(held(21)))
-        assertTrue(
+        assertEquals(
+            "You reached 75.0 kg on 2026-08-27. You're right on it today. A new goal starts from where you are now.",
             Format.heldNote(held(14), kg),
-            Format.heldNote(held(14), kg).startsWith("You reached 75.0 kg on 2026-08-27."),
         )
+    }
+
+    /** Nobody knows whether a goal is held when nobody has weighed in for weeks. */
+    @Test
+    fun `a goal is not called held on an old weight`() {
+        fun later(days: Long) = stats(
+            entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(14), 75.2f),
+            today = day57.plusDays(14 + days),
+        )
+        assertEquals("a week without a weight is no news", "Held for over 2 weeks", Format.heldHeadline(later(6)))
+        assertEquals("Holding 75.0 kg", Format.rateNeeded(later(6), kg))
+
+        val old = later(7)
+        assertEquals("Reached 3 weeks ago", Format.heldHeadline(old))
+        assertEquals("Reached on 2026-08-27", Format.rateNeeded(old, kg))
+        assertEquals("Goal" to "75.0", Format.targetCard(old, kg))
+        assertEquals(
+            "You reached 75.0 kg on 2026-08-27. Your last weight was 75.2 kg on 2026-09-10. " +
+                "A new goal starts from where you are now.",
+            Format.heldNote(old, kg),
+        )
+        assertEquals(
+            "You reached your goal of 75.0 kg on 2026-08-27. Your last weight was 75.2 kg on 2026-09-10. " +
+                "Set a new goal whenever you're ready.",
+            Format.planNote(old, kg),
+        )
+        assertTrue("yesterday's weight still speaks for today", "it today." in Format.heldNote(later(1), kg))
     }
 
     @Test
@@ -187,10 +215,10 @@ class FormatPlanCopyTest {
 
     @Test
     fun `a rate that has run out of reach is called arithmetic, not advice`() {
-        // Half a kilo off the line two days before the date: 0.6 kg to go is 2520
-        // kcal a day. Any further off for a week and the plan would have stopped.
+        // 0.55 kg off the line two days before the date: 0.65 kg to go is 2720 kcal a
+        // day. Any further off for a week and the plan would have stopped.
         val near = LocalDate.of(2026, 11, 28)
-        val s = stats(entry(start, 82.4f), *lastWeek(0.5f, near), today = near)
+        val s = stats(entry(start, 82.4f), *lastWeek(0.55f, near), today = near)
         assertTrue(s.kcalOutOfReach)
         assertFalse(s.reached)
         assertFalse(s.missed)
@@ -201,7 +229,7 @@ class FormatPlanCopyTest {
         )
 
         // And without the runaway the note is the plain comparison it always was.
-        val calm = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        val calm = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertFalse(calm.kcalOutOfReach)
         assertTrue(Format.planNote(calm, kg).startsWith("Your own pace is"))
     }
@@ -216,11 +244,11 @@ class FormatPlanCopyTest {
      */
     @Test
     fun `the verdict clause and the card agree, state for state`() {
-        val onLine = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.6f))
+        val onLine = stats(entry(start, 82.4f), entry(day57, 79.6f))
         assertEquals("On plan", Format.aheadLine(onLine, kg))
         assertEquals("on plan", Format.planVerdict(onLine, kg))
 
-        val ahead = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        val ahead = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertEquals("0.4 kg ahead", Format.aheadLine(ahead, kg))
         assertEquals("0.4 kg ahead of plan", Format.planVerdict(ahead, kg))
 
@@ -252,7 +280,7 @@ class FormatPlanCopyTest {
 
     @Test
     fun `the chart describes its window, today and the verdict`() {
-        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertEquals(
             "Weight chart, 2026-06-29 to 2026-11-30, today 2026-08-27, 0.4 kg ahead of plan",
             Format.chartDescription(s, kg, LocalDate.of(2026, 6, 29), plan.targetDate!!, day57),
@@ -278,7 +306,7 @@ class FormatPlanCopyTest {
             entry(day57, 79.2f),
         )
         assertEquals("−0.7", Format.weekChange(down, kg))
-        assertEquals("0.7 kg down over seven days", Format.spokenWeekChange(down, kg))
+        assertEquals("0.7 kg down on last week", Format.spokenWeekChange(down, kg))
 
         val up = stats(
             entry(start, 82.4f),
@@ -286,7 +314,7 @@ class FormatPlanCopyTest {
             entry(day57, 79.9f),
         )
         assertEquals("+0.7", Format.weekChange(up, kg))
-        assertEquals("0.7 kg up over seven days", Format.spokenWeekChange(up, kg))
+        assertEquals("0.7 kg up on last week", Format.spokenWeekChange(up, kg))
 
         val flat = stats(
             entry(start, 82.4f),
@@ -294,14 +322,14 @@ class FormatPlanCopyTest {
             entry(day57, 79.2f),
         )
         assertEquals("0.0", Format.weekChange(flat, kg))
-        assertEquals("no change over seven days", Format.spokenWeekChange(flat, kg))
+        assertEquals("no change on last week", Format.spokenWeekChange(flat, kg))
 
         // Too small to print is no direction either: it used to say "−0.0".
         val still = flat.copy(weekChangeKg = 0.04f)
         assertEquals("0.0", Format.weekChange(still, kg))
-        assertEquals("no change over seven days", Format.spokenWeekChange(still, kg))
+        assertEquals("no change on last week", Format.spokenWeekChange(still, kg))
         assertEquals("−0.1", Format.weekChange(still, WeightUnit.LB))
-        assertEquals("0.1 lb down over seven days", Format.spokenWeekChange(still, WeightUnit.LB))
+        assertEquals("0.1 lb down on last week", Format.spokenWeekChange(still, WeightUnit.LB))
 
         // Nothing to compare against is not a change of zero.
         val alone = stats(entry(start, 82.4f), entry(day57, 79.2f))
@@ -341,7 +369,7 @@ class FormatPlanCopyTest {
 
         // Out of reach, the sentence is already words and stands as it is.
         val near = LocalDate.of(2026, 11, 28)
-        val steep = stats(entry(start, 82.4f), *lastWeek(0.5f, near), today = near)
+        val steep = stats(entry(start, 82.4f), *lastWeek(0.55f, near), today = near)
         assertTrue(steep.kcalOutOfReach)
         assertEquals(Format.OUT_OF_REACH, Format.spokenKcal(steep))
 
@@ -456,12 +484,44 @@ class FormatPlanCopyTest {
                 "and you are at 81.3 kg. A weight within 0.6 kg of the line picks it up again.",
             Format.stoppedNote(s, kg),
         )
-        val late = stats(*stalled.toTypedArray(), today = afterTheDate)
+        val stillGoing = (0L..153L).map { entry(start.plusDays(it), 82.4f - it * 0.0072f) }
+        val late = stats(*stillGoing.toTypedArray(), today = afterTheDate)
         assertTrue("stopped before its date, so not also missed", late.stopped)
         assertEquals(
             "You were more than 0.6 kg behind it for the week before its date, 2026-11-30. " +
                 "You are at 81.3 kg.",
             Format.stoppedNote(late, kg),
+        )
+    }
+
+    /** A plan also stops when nobody weighs in, and then nobody knows where the reader is. */
+    @Test
+    fun `without a recent weight the note says what the last one was`() {
+        val day86 = start.plusDays(86)
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f), today = day86)
+        assertTrue(s.stopped)
+        assertEquals(
+            "Your last weight was 79.2 kg on 2026-08-27. The plan's line is at 78.2 kg today. " +
+                "A weight within 0.6 kg of it picks the plan up again.",
+            Format.stoppedNote(s, kg),
+        )
+        assertEquals(
+            "The plan has stopped. The suggested plan keeps the goal and starts from what you weigh today.",
+            Format.planNote(s, kg),
+        )
+        val late = stats(entry(start, 82.4f), entry(day57, 79.2f), today = afterTheDate)
+        assertEquals(
+            "It stopped before its date, 2026-11-30. Your last weight was 79.2 kg on 2026-08-27.",
+            Format.stoppedNote(late, kg),
+        )
+
+        // Yesterday's is recent enough to say where the reader is.
+        val yesterday = stats(*stalled.toTypedArray(), today = day57.plusDays(1))
+        assertTrue(Format.stoppedNote(yesterday, kg).contains("you are at 81.3 kg"))
+        assertEquals(
+            "The plan has stopped, because its line has been out of reach for a week. " +
+                "The suggested plan keeps the goal and starts from what you weigh today.",
+            Format.planNote(yesterday, kg),
         )
     }
 
@@ -491,5 +551,303 @@ class FormatPlanCopyTest {
             "The target date has passed. Edit the plan to set a new one, or switch to no deadline.",
             Format.planNote(s, kg),
         )
+    }
+
+    // ---- the header ----------------------------------------------------------
+
+    @Test
+    fun `the greeting names the day and its part`() {
+        fun at(hour: Int, minute: Int = 0) = Format.greeting(LocalTime.of(hour, minute), day57)
+        assertEquals("Thursday morning", at(0))
+        assertEquals("Thursday morning", at(11, 59))
+        assertEquals("Thursday afternoon", at(12))
+        assertEquals("Thursday afternoon", at(17, 59))
+        assertEquals("Thursday evening", at(18))
+        assertEquals("Thursday evening", at(23, 59))
+    }
+
+    @Test
+    fun `the greeting is in one language on every phone`() {
+        val before = Locale.getDefault()
+        try {
+            listOf("pl-PL", "de-DE", "ar-EG").forEach { tag ->
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                assertEquals(tag, "Thursday afternoon", Format.greeting(LocalTime.of(15, 0), day57))
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    @Test
+    fun `a weight that is not from today says when it is from`() {
+        fun header(lastLogged: LocalDate?) = Format.greeting(LocalTime.of(8, 0), day57, lastLogged)
+        assertEquals("Thursday morning", header(day57))
+        assertEquals("Thursday morning", header(null))
+        assertEquals("Thursday morning, last logged yesterday", header(day57.minusDays(1)))
+        assertEquals("Thursday morning, last logged 2026-08-25", header(day57.minusDays(2)))
+    }
+
+    // ---- the first card ------------------------------------------------------
+
+    private val undated = plan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
+
+    private fun undatedAt(weight: Float) =
+        PlanMath.stats(undated, listOf(entry(start, 82.4f), entry(day57, weight)), day57)
+
+    @Test
+    fun `only a plan with a line for today has a target for today`() {
+        assertEquals("Today's target" to "79.6", Format.targetCard(stats(entry(start, 82.4f), entry(day57, 79.2f)), kg))
+        assertEquals("To the goal" to "4.2", Format.targetCard(undatedAt(79.2f), kg))
+        assertEquals("To the goal" to "6.3", Format.targetCard(stats(*stalled.toTypedArray()), kg))
+
+        val missed = stats(entry(start, 82.4f), *lastWeek(0.5f), today = afterTheDate)
+        assertEquals("To the goal" to "0.5", Format.targetCard(missed, kg))
+        assertEquals("Target date passed", Format.aheadLine(missed, kg))
+        // The week card beside it has something else to say.
+        assertEquals("Plan asked 0.34 / week", Format.weekPace(missed, kg))
+        assertEquals("the plan asked 0.34 kg a week", Format.spokenWeekPace(missed, kg))
+
+        val held = stats(entry(start, 82.4f), entry(day57, 75f))
+        assertEquals("Holding" to "75.0", Format.targetCard(held, kg))
+    }
+
+    @Test
+    fun `a lapsed plan with nothing logged does not start today`() {
+        val s = stats(today = afterTheDate)
+        assertEquals("Target date passed", Format.aheadLine(s, kg))
+        assertEquals("target date passed, 7.4 kg to go", Format.planVerdict(s, kg))
+    }
+
+    @Test
+    fun `a plan without a deadline says what it is and what is left`() {
+        val s = undatedAt(79.2f)
+        assertEquals("No deadline set", Format.aheadLine(s, kg))
+        assertEquals("Open-ended goal", Format.weekPace(s, kg))
+        assertEquals("open-ended goal", Format.spokenWeekPace(s, kg))
+        assertEquals("Target 75.0 kg", Format.planHeadline(s, kg))
+        assertEquals("No daily rate — no date set", Format.rateNeeded(s, kg))
+        assertEquals("no daily rate, no date set", Format.spokenRateNeeded(s, kg))
+        assertEquals("—", Format.neededPerDay(s, kg))
+        assertEquals("—", Format.neededPerWeek(s, kg))
+        assertEquals("4.2 kg to the goal", Format.planVerdict(s, kg))
+        assertEquals(
+            "Without a date there is no daily rate and no plan line — just your weight and the goal.",
+            Format.planNote(s, kg),
+        )
+    }
+
+    @Test
+    fun `a goal without a deadline can be reached too`() {
+        val s = undatedAt(75f)
+        assertEquals("Holding" to "75.0", Format.targetCard(s, kg))
+        assertEquals("On target", Format.aheadLine(s, kg))
+        assertEquals("Goal reached", Format.weekPace(s, kg))
+        assertEquals(
+            "You reached your goal of 75.0 kg on 2026-08-27. You're holding it. " +
+                "Set a new goal whenever you're ready.",
+            Format.planNote(s, kg),
+        )
+    }
+
+    // ---- the week ------------------------------------------------------------
+
+    /** The colour is about the week and is judged on the figure beside it. */
+    @Test
+    fun `a week is good, bad or neither by the figure printed`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 80f))
+        fun tone(change: Float?, unit: WeightUnit = kg) = Format.weekTone(s.copy(weekChangeKg = change), unit)
+
+        assertTrue("on a plan that is behind", s.behind)
+        assertEquals("a good week is good all the same", Tone.GOOD, tone(0.5f))
+        assertEquals(Tone.BAD, tone(-0.5f))
+        assertEquals("nothing to compare", Tone.NEUTRAL, tone(null))
+        assertEquals("0.0", Format.weekChange(s.copy(weekChangeKg = -0.03f), kg))
+        assertEquals("and 0.0 is no warning", Tone.NEUTRAL, tone(-0.03f))
+        assertEquals("the same weight is 0.1 lb", Tone.BAD, tone(-0.03f, WeightUnit.LB))
+    }
+
+    @Test
+    fun `the week is named for what it is compared with`() {
+        val s = stats(entry(start, 82.4f), entry(day57.minusDays(7), 79.9f), entry(day57, 79.2f))
+        assertEquals("−0.7 vs last week", Format.weekLine(s, kg))
+        assertEquals("— vs last week", Format.weekLine(s.copy(weekChangeKg = null), kg))
+    }
+
+    // ---- the last stretch ----------------------------------------------------
+
+    @Test
+    fun `only a goal that was reached is 100 percent`() {
+        fun percent(from: Float, to: Float, now: Float) = Format.percent(
+            PlanMath.stats(
+                plan.copy(startKg = from, targetKg = to), listOf(entry(start, from), entry(day57, now)), day57,
+            )
+        )
+        assertEquals("99%", percent(100f, 75f, 75.1f))
+        assertEquals("100%", percent(100f, 75f, 75f))
+        assertEquals("0%", percent(100f, 75f, 100f))
+        fun lb(shown: Float) = Units.asShown(Units.fromDisplay(shown, WeightUnit.LB), WeightUnit.LB)
+        assertEquals("0.5 lb to go", "99%", percent(lb(312.4f), lb(200f), lb(200.5f)))
+        // And it stays there: the way to the goal was made, whatever came after it.
+        assertEquals("100%", Format.percent(stats(entry(start, 82.4f), entry(day57.minusDays(9), 75f), entry(day57, 79f))))
+    }
+
+    /** 0.4 kg over 95 days. "0.00 kg / day" stood beside an energy figure for the same thing. */
+    @Test
+    fun `a day's share too small to print is given by the week`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 75.4f))
+        assertEquals("≈40 kcal / day deficit needed", Format.kcalNeeded(s))
+        assertEquals("0.03 kg / week needed", Format.rateNeeded(s, kg))
+        assertEquals("0.03 kg a week needed", Format.spokenRateNeeded(s, kg))
+        assertEquals("under 0.01 kg", Format.neededPerDay(s, kg))
+        assertEquals("0.03 kg", Format.neededPerWeek(s, kg))
+        assertEquals("Per week" to "0.03", Format.rateTile(s, kg))
+        assertEquals("0.03 kg a week", Format.spokenRateTile(s, kg))
+        assertEquals("in pounds it is still a figure", "0.01 lb / day needed", Format.rateNeeded(s, WeightUnit.LB))
+
+        val less = stats(entry(start, 82.4f), entry(day57, 75.05f))
+        assertFalse(less.reached)
+        assertEquals("under 0.01 kg / week needed", Format.rateNeeded(less, kg))
+        assertEquals("Per week" to "<0.01", Format.rateTile(less, kg))
+        assertEquals("under 0.01 kg a week", Format.spokenRateTile(less, kg))
+    }
+
+    @Test
+    fun `an ordinary rate is given by the day, on every surface`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals("0.04 kg / day needed", Format.rateNeeded(s, kg))
+        assertEquals("0.04 kg a day needed", Format.spokenRateNeeded(s, kg))
+        assertEquals("0.04 kg", Format.neededPerDay(s, kg))
+        assertEquals("0.31 kg", Format.neededPerWeek(s, kg))
+        assertEquals("Per day" to "0.04", Format.rateTile(s, kg))
+        assertEquals("0.04 kg a day", Format.spokenRateTile(s, kg))
+        val over = stats(*stalled.toTypedArray())
+        assertEquals("Per day" to "—", Format.rateTile(over, kg))
+        assertEquals("no daily rate", Format.spokenRateTile(over, kg))
+    }
+
+    // ---- the note on the Plan screen -----------------------------------------
+
+    /** Against what is still needed: the row above it, and what decides the date. */
+    @Test
+    fun `the note compares the reader's pace with the one still needed`() {
+        fun note(now: Float) = Format.planNote(stats(entry(start, 82.4f), entry(day57, now)), kg)
+        val lands = "The dotted line on the home chart projects where your pace lands you."
+        assertEquals("Your own pace is 0.39 kg a week, faster than the 0.31 kg a week still needed. $lands", note(79.2f))
+        assertEquals("Your own pace is 0.37 kg a week, a little faster than the 0.32 kg a week still needed. $lands", note(79.4f))
+        assertEquals("Your own pace is 0.34 kg a week, almost exactly the 0.34 kg a week still needed. $lands", note(79.62f))
+        assertEquals("Your own pace is 0.32 kg a week, a little slower than the 0.35 kg a week still needed. $lands", note(79.8f))
+        assertEquals("Your own pace is 0.27 kg a week, slower than the 0.38 kg a week still needed. $lands", note(80.2f))
+    }
+
+    /** Half a kilo behind with a fortnight left, at the very pace the plan began with. */
+    @Test
+    fun `keeping the plan's own pace is not enough for somebody behind`() {
+        val day138 = start.plusDays(138)
+        val s = stats(*(0L..138L).map { entry(start.plusDays(it), PlanMath.planKgAt(plan, it.toInt()) + 0.5f) }.toTypedArray(), today = day138)
+        assertTrue("and it misses the date", s.projectedFinish!! > plan.targetDate!!)
+        assertTrue(Format.planNote(s, kg), "0.34 kg a week, slower than the 0.59 kg a week" in Format.planNote(s, kg))
+    }
+
+    @Test
+    fun `without a finish date the note says why`() {
+        fun note(day: Long, plan: Plan = this.plan, weight: (Long) -> Float) = Format.planNote(
+            PlanMath.stats(plan, (0..day).map { entry(start.plusDays(it), weight(it)) }, start.plusDays(day)), kg,
+        )
+        val line = " The dashed line on the home chart is what the plan asks for."
+        // 1.8 kg in four days is a lot of movement, and too few mornings.
+        assertEquals("A week of weights is needed to project a finish date.$line", note(4) { 82.4f - it * 0.45f })
+        assertEquals("There is not enough movement yet to project a finish date.$line", note(10) { 82.4f })
+        assertEquals(
+            "Your weight is moving away from the goal, so there is no finish date.$line",
+            note(8) { 82.4f + it * 0.05f },
+        )
+        val fortnight = plan.copy(targetKg = 81.4f, targetDate = start.plusDays(14))
+        assertEquals("3 days of weights are needed to project a finish date.$line", note(1, fortnight) { 82.4f })
+        val fourDays = plan.copy(targetKg = 82.0f, targetDate = start.plusDays(4))
+        assertEquals("One more day of weights is needed to project a finish date.$line", note(0, fourDays) { 82.4f })
+        val fifteenYears = plan.copy(targetDate = start.plusYears(15))
+        assertEquals("At your own pace the goal is more than ten years away.$line", note(40, fifteenYears) { 82.4f - it * 0.0015f })
+    }
+
+    @Test
+    fun `a finish date that has gone by asks for the next weight`() {
+        val s = stats(entry(start, 82.4f), entry(start.plusDays(10), 76f), today = start.plusDays(15))
+        assertEquals(
+            "The finish date your pace pointed at has gone by. Your next weight gives a new one. " +
+                "The dashed line on the home chart is what the plan asks for.",
+            Format.planNote(s, kg),
+        )
+    }
+
+    // ---- a goal the weight has come back from --------------------------------
+
+    @Test
+    fun `a goal somebody has moved away from is not called held`() {
+        fun now(weight: Float) = stats(
+            entry(start, 82.4f), entry(day57, 75f), entry(day57.plusDays(93), weight), today = day57.plusDays(93),
+        )
+        val back = now(81f)
+        assertEquals("Reached over 13 weeks ago", Format.heldHeadline(back))
+        assertEquals("Reached on 2026-08-27", Format.rateNeeded(back, kg))
+        assertEquals("reached on 2026-08-27", Format.spokenRateNeeded(back, kg))
+        assertEquals("Goal" to "75.0", Format.targetCard(back, kg))
+        assertEquals("6.0 kg over", Format.aheadLine(back, kg))
+        assertEquals("+6.0 vs goal", Format.aheadChip(back, kg))
+        assertEquals(
+            "You reached 75.0 kg on 2026-08-27. You're 6.0 kg over it today. " +
+                "A new goal starts from where you are now.",
+            Format.heldNote(back, kg),
+        )
+        assertEquals("Reached 13 weeks ago", Format.heldHeadline(back.copy(todayDate = day57.plusDays(91))))
+
+        // Inside the band it is still being held.
+        val near = now(75.6f)
+        assertEquals("Held for over 13 weeks", Format.heldHeadline(near))
+        assertEquals("Holding 75.0 kg", Format.rateNeeded(near, kg))
+        assertEquals("Holding" to "75.0", Format.targetCard(near, kg))
+    }
+
+    // ---- pounds --------------------------------------------------------------
+
+    @Test
+    fun `the plan's sentences in pounds`() {
+        val lb = WeightUnit.LB
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals("−0.9 vs plan", Format.aheadChip(s, lb))
+        assertEquals("0.9 lb ahead", Format.aheadLine(s, lb))
+        assertEquals("0.9 lb ahead of plan", Format.planVerdict(s, lb))
+        assertEquals("Today's target" to "175.5", Format.targetCard(s, lb))
+        assertEquals("9.3 lb to go", Format.planHeadline(s, lb))
+        assertEquals("0.10 lb / day needed", Format.rateNeeded(s, lb))
+        assertEquals("0.10 lb", Format.neededPerDay(s, lb))
+        assertEquals("0.68 lb", Format.neededPerWeek(s, lb))
+        assertEquals("Plan asks 0.75 / week", Format.weekPace(s, lb))
+        assertTrue(Format.planNote(s, lb), Format.planNote(s, lb).startsWith("Your own pace is 0.87 lb a week, faster than the 0.68 lb a week"))
+
+        val stopped = stats(*stalled.toTypedArray())
+        assertEquals(
+            "You have been more than 1.3 lb behind it for a week: its line is at 175.5 lb today " +
+                "and you are at 179.2 lb. A weight within 1.3 lb of the line picks it up again.",
+            Format.stoppedNote(stopped, lb),
+        )
+        val reached = stats(entry(start, 82.4f), entry(day57, 74.5f))
+        assertEquals("1.1 lb under", Format.aheadLine(reached, lb))
+        assertEquals(
+            "You reached your goal of 165.3 lb on 2026-08-27. You're 1.1 lb under it today. " +
+                "Set a new goal whenever you're ready.",
+            Format.planNote(reached, lb),
+        )
+    }
+
+    // ---- the scrub card ------------------------------------------------------
+
+    @Test
+    fun `a distance has the sign of the weight, and none within the threshold`() {
+        assertEquals("−0.4", Format.distance(-0.4f, kg))
+        assertEquals("+1.0", Format.distance(1f, kg))
+        assertEquals("0.0", Format.distance(0.04f, kg))
+        assertEquals("0.0", Format.distance(-0.05f, kg))
+        assertEquals("+2.2", Format.distance(1f, WeightUnit.LB))
     }
 }
