@@ -2,6 +2,7 @@ package tech.idct.weighttracker.ui
 
 import android.app.Activity
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +28,7 @@ import tech.idct.weighttracker.data.account.SupabaseAuth
 import tech.idct.weighttracker.data.account.SupabaseClient
 import tech.idct.weighttracker.data.ads.AdConsent
 import tech.idct.weighttracker.data.billing.BillingManager
+import tech.idct.weighttracker.data.export.CsvExport
 import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.data.health.SyncService
 import tech.idct.weighttracker.data.repo.ThemePrefs
@@ -887,18 +889,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- data --------------------------------------------------------------
 
     /** Section 7 Settings: export CSV. */
-    suspend fun csvExport(): String {
-        val entries = repo.entries()
-        val settings = repo.settings()
-        return buildString {
-            appendLine("date,${settings.unit.label},source")
-            entries.forEach { entry ->
-                appendLine("${entry.date},${Units.format(entry.kg, settings.unit)},${entry.source.name}")
-            }
+    fun exportCsv(uri: Uri) {
+        viewModelScope.launch {
+            val text = CsvExport.text(repo.entries(), repo.settings().unit)
+            val written = CsvExport.write(getApplication(), uri, text)
+            showToast(if (written) "CSV saved" else "Could not write the file")
         }
     }
-
-    fun csvFilename(): String = "weight-tracker-${LocalDate.now()}.csv"
 
     /**
      * Section 13: clears entries, plan and settings, but not the purchase

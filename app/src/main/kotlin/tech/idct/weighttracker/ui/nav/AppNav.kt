@@ -72,6 +72,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import tech.idct.weighttracker.data.ads.AdBanner
+import tech.idct.weighttracker.data.export.CsvExport
 import tech.idct.weighttracker.data.health.HealthConnectManager
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.PlanMath
@@ -167,7 +168,6 @@ fun WeightTrackerApp(
         }
         val activity = context as? ComponentActivity
         val navController = rememberNavController()
-        val scope = rememberCoroutineScope()
 
         // Whether a reminder can actually reach the shade, re-checked every time the
         // app comes back: notifications or exact alarms may have been blocked in
@@ -229,14 +229,7 @@ fun WeightTrackerApp(
         val csvLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("text/csv"),
         ) { uri: Uri? ->
-            if (uri == null) return@rememberLauncherForActivityResult
-            scope.launch {
-                val csv = viewModel.csvExport()
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray()) }
-                }.onSuccess { viewModel.showToast("CSV saved") }
-                    .onFailure { viewModel.showToast("Could not write the file") }
-            }
+            if (uri != null) viewModel.exportCsv(uri)
         }
 
         // The destination an intent asked for. Arriving there is not a user
@@ -529,7 +522,7 @@ fun WeightTrackerApp(
                                 onBackgroundSync = { navController.navigateSingle(Routes.BACKGROUND_SYNC) },
                                 onReminder = { navController.navigateSingle(Routes.REMINDER) },
                                 onAccount = { navController.navigateSingle(Routes.ACCOUNT) },
-                                onExportCsv = { csvLauncher.launch(viewModel.csvFilename()) },
+                                onExportCsv = { csvLauncher.launch(CsvExport.filename(state.today)) },
                                 // §7 marks the gallery's previews "Locked until
                                 // purchase", which only means anything if someone who
                                 // has not paid can look at them.
