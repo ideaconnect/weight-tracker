@@ -240,9 +240,8 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-Eighty scenarios drive the real UI on an emulator, the account ones against
-the real Supabase project — accounts (sign-up with the emailed code, login, password reset and
-change, email change, deletion), the backup round trip, Health Connect in both
+Eighty scenarios drive the real UI on an emulator — accounts (sign-up with the emailed
+code, login, password reset and change, email change, deletion), the backup round trip, Health Connect in both
 directions, manual logging, widget placement (in both status colours), deleting all data,
 the daily reminder (its screen and preview, the notification with its inline
 reply and snooze, and the tap that opens the log sheet), the chart's ranges and
@@ -251,9 +250,9 @@ widget and every main screen read out the way a screen reader reads them, the
 weigh-in a plan has to start from, and the plan verdicts including both endings —
 the trophy and the missed deadline — and a plan that stops and resumes, plus the
 paths people hit by accident: a wrong password, a wrong code, a resend, and signing
-up with an address that already has an account. `busy-server`, `backup-paused`,
-`backup-lost-answer`, `delete-during-upload` and `delete-during-restore` use a stand-in
-server on the phone, for answers the real one cannot be asked for. Every scenario has a
+up with an address that already has an account. The account's server is a stand-in on the
+phone, which can also lose an answer or hold it back; `--real-server` runs the same
+scenarios against the Supabase project. Every scenario has a
 stand-in for Google's consent service too, because the real one puts a form over Home when
 the machine is in Europe; `ads-google-form` is the one that shows the real form. Each scenario captures screenshots as it goes,
 and every account it creates is deleted afterwards even if it fails.
@@ -281,22 +280,23 @@ crash mid-travel cannot leave the emulator living in the future.
 python3 e2e/run.py                   # build, install, run everything
 python3 e2e/run.py --skip-build      # reuse the installed APKs
 python3 e2e/run.py backup restore    # a subset
-python3 e2e/text_scale.py            # every screen at 1.0x, 1.3x, 1.5x and 2.0x
+python3 e2e/screens.py               # every screen, on three sizes of screen, to 2.0x text
 python3 e2e/widget_sizing.py         # every widget at every cell and density
 python3 e2e/chart_matrix.py          # 28 plans, near and far, on one sheet
 python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
+python3 e2e/coverage.py              # what the unit tests and the scenarios reach together
 ```
 
-`text_scale.py` and `widget_sizing.py` answer the two questions a single run
-cannot: what the reader's text setting does to a layout, and what a launcher's
+`screens.py` and `widget_sizing.py` answer the two questions a single run
+cannot: what the reader's screen and text setting do to a layout, and what a launcher's
 grid does to a widget. Both put the device back the way they found it, and both
-write an index page beside the report. `chart_matrix.py` answers a third: whether
+write their sheets beside the report. `chart_matrix.py` answers a third: whether
 the chart can be read for every plan somebody might have, a week or two years long,
 2 kg or 60 kg from the goal. It draws them without touching the app's data.
 
 Needs a running emulator — with more than one up, all three runners share the work
-out between them, and a physical phone is only used when `ANDROID_SERIAL` names it —
-and `secrets/` populated (see `e2e/supa.py`) so the
+out between them, and a physical phone is only used when `ANDROID_SERIAL` names it. With
+`--real-server` it also needs `secrets/` populated (see `e2e/supa.py`) so the
 runner can hand the admin secret to the tests at run time — it is never baked
 into an APK. The report with screenshots lands at `e2e/report/report.html`;
 the committed one is from the latest full run. `e2e/verify_backend.py` checks

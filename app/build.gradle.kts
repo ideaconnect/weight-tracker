@@ -30,6 +30,9 @@ val admobProperties = Properties().apply {
 val admobAppId = admobProperties.getProperty("APP_ID")?.trim() ?: admobTestAppId
 val admobBannerId = admobProperties.getProperty("AD_ID")?.trim() ?: admobTestBannerId
 
+// Only `e2e/coverage.py` asks for this: measuring slows every scenario down.
+val measured = providers.gradleProperty("coverage").isPresent
+
 android {
     namespace = "tech.idct.weighttracker"
     compileSdk = 36
@@ -65,6 +68,8 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            enableUnitTestCoverage = measured
+            enableAndroidTestCoverage = measured
         }
         release {
             isMinifyEnabled = true
@@ -119,6 +124,31 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+// What the unit tests and the scenarios reach together. `e2e/coverage.py` puts what the
+// scenarios measured in build/coverage.
+if (measured) {
+    apply(plugin = "jacoco")
+    tasks.register<JacocoReport>("coverageReport") {
+        val build = layout.buildDirectory
+        executionData(
+            fileTree(build) {
+                include("coverage/*.ec", "outputs/unit_test_code_coverage/debugUnitTest/*.exec")
+            }
+        )
+        sourceDirectories.from("src/main/kotlin")
+        classDirectories.from(
+            fileTree(build.dir("tmp/kotlin-classes/debug")) {
+                exclude("**/debug/**", "**/*_Impl*", "**/*ComposableSingletons*", "**/*\$\$serializer*")
+            }
+        )
+        reports {
+            html.required = false
+            xml.required = true
+            xml.outputLocation = build.file("coverage/report.xml")
+        }
     }
 }
 
