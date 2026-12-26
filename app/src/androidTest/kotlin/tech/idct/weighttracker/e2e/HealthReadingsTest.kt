@@ -116,5 +116,10 @@ class HealthReadingsTest : HealthTestBase() {
         repo.mergeHealthConnectEntries(listOf(synced(today, 79.2f)))
         assertNull("a deleted day stays empty", repo.entry(today))
         assertEquals(79.6f, repo.plan()?.startKg)
+
+        // An earlier reading of that day can still arrive once the day is over.
+        repo.savePlan(startingAt(81f).copy(startDate = today.minusDays(1)))
+        repo.mergeHealthConnectEntries(listOf(synced(today.minusDays(1), 80.7f, at = 1)))
+        assertEquals(80.7f, repo.plan()?.startKg)
     }
 }

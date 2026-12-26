@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.data.ads.BANNER_WIDTH
 import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.ui.AppUiState
@@ -45,6 +47,7 @@ import tech.idct.weighttracker.ui.components.WtCard
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.WtProgressBar
 import tech.idct.weighttracker.ui.components.page
+import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -295,9 +298,7 @@ fun HomeScreen(
                     line,
                     style = TextStyle(fontSize = 11.5.sp),
                     color = colors.muted,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .semantics { contentDescription = line.replace(" · ", ", ") },
+                    modifier = Modifier.weight(1f, fill = false).readAloud(line),
                 )
                 Row(
                     modifier = Modifier
@@ -320,9 +321,12 @@ fun HomeScreen(
             }
         }
 
-        // Section 10: one banner, home screen only, never over the chart.
+        // Section 10: one banner, home screen only, never over the chart. On a narrow phone it
+        // reaches into the padding, and a window narrower still has no place for one.
         if (!state.unlocked) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { adSlot() }
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (maxWidth + WtDimens.screenPadding * 2 >= BANNER_WIDTH) adSlot()
+            }
         }
 
         Spacer(Modifier.height(4.dp))

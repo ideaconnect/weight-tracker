@@ -9,8 +9,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
@@ -25,11 +27,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.domain.AppSettings
 import tech.idct.weighttracker.domain.Plan
+import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.HealthState
+import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.SyncState
 import tech.idct.weighttracker.ui.screens.BottomSheetScaffold
 import tech.idct.weighttracker.ui.screens.CalendarPanel
@@ -39,8 +44,11 @@ import tech.idct.weighttracker.ui.screens.OnboardingScreen
 import tech.idct.weighttracker.ui.screens.PaywallSheet
 import tech.idct.weighttracker.ui.screens.PlanScreen
 import tech.idct.weighttracker.ui.screens.ReminderScreen
+import tech.idct.weighttracker.ui.screens.RemoveGoalDialog
+import tech.idct.weighttracker.ui.screens.SettingsScreen
 import tech.idct.weighttracker.ui.screens.StartWeightDialog
 import tech.idct.weighttracker.ui.screens.SuccessScreen
+import tech.idct.weighttracker.ui.startFrom
 import java.time.LocalDate
 
 /**
@@ -256,12 +264,17 @@ class LayoutTest : E2eTestBase() {
         fun drawn(content: @Composable () -> Unit) =
             show(smallest.first, scale, smallest.second, content)
 
-        fun startWeight(need: StartWeightNeed, synced: Float?, goal: Float? = null) = drawn {
+        fun startWeight(
+            need: StartWeightNeed,
+            synced: Float?,
+            draft: PlanDraft = PlanDraft(100f, PlanMode.BY_DATE, today.plusYears(3), null, fromKg = 142.4f),
+        ) = drawn {
             DialogScaffold(visible = true, onDismiss = {}) {
                 StartWeightDialog(
                     need = need, syncedKg = synced, lastKnownKg = 142.4f, unit = WeightUnit.LB, today = today,
-                    healthConnected = true, syncing = false, onSyncNow = {}, onConfirm = {}, onDismiss = {},
-                    turnedTowardsKg = goal,
+                    healthConnected = true, syncing = false,
+                    startFrom = { draft.startFrom(it, null, emptyList(), today) },
+                    onSyncNow = {}, onConfirm = {}, onDismiss = {},
                 )
             }
         }
@@ -270,10 +283,35 @@ class LayoutTest : E2eTestBase() {
         startWeight(StartWeightNeed.ASK, synced = null)
         assertPanel("today's weight $at", "Start from ${lb(142.4f)}", "Cancel")
         screenshot("start-weight-$scale")
+        // The keypad opens below what is in sight, and comes into it down to its last row.
+        compose.onNodeWithTag("start-weight").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertInReach("the keypad $at", nodes(hasTestTag("key-0")).single())
+        typeOnKeypad("30")
+        assertPanel("today's weight being typed $at", "Start this plan", "Cancel")
+        screenshot("start-weight-typed-$scale")
+
         startWeight(StartWeightNeed.CONFIRM_SYNCED, synced = 141.7f)
         assertPanel("a synced weight $at", "Start from ${lb(141.7f)}", "Enter a different weight")
-        startWeight(StartWeightNeed.ASK, synced = null, goal = 150f)
+        startWeight(StartWeightNeed.ASK, synced = null, PlanDraft(150f, PlanMode.NO_DEADLINE, null, null, fromKg = 151f))
         assertPanel("a plan turned round $at", "Start " + Format.planAim(142.4f, 150f, WeightUnit.LB), "Cancel")
+        startWeight(
+            StartWeightNeed.ASK, synced = null,
+            PlanDraft(100f, PlanMode.BY_DATE, today.plusDays(9), null, fromKg = 101f),
+        )
+        assertPanel("a plan refused $at", "Cancel")
+        assertInReach("why it is refused $at", nodes(hasText("The soonest date that would work", substring = true)).single())
+        compose.onNodeWithTag("start-weight").performScrollTo()
+        assertInReach("the weight that can be changed $at", nodes(hasTestTag("start-weight")).single())
+        screenshot("start-weight-refused-$scale")
+
+        drawn {
+            DialogScaffold(visible = true, onDismiss = {}) {
+                RemoveGoalDialog(141.7f, WeightUnit.LB, onConfirm = {}, onDismiss = {})
+            }
+        }
+        assertPanel("removing the goal $at", "Remove goal", "Keep it")
+        screenshot("remove-goal-$scale")
 
         drawn {
             BottomSheetScaffold(open = Unit, onDismiss = {}) {
@@ -286,7 +324,8 @@ class LayoutTest : E2eTestBase() {
         assertPanel("the paywall $at", "Unlock for PLN 1,249.99", "Keep using the free version")
         screenshot("paywall-$scale")
 
-        drawn { CalendarPanel(shown = LocalDate.of(2026, 10, 31), onPick = {}, onDismiss = {}) }
+        val october = LocalDate.of(2026, 10, 1)..LocalDate.of(2026, 10, 31)
+        drawn { CalendarPanel(october.endInclusive, october, onPick = {}, onDismiss = {}) }
         assertPanel("the calendar $at", "Cancel", "Choose")
         // From the first day of its week to the last.
         val month = nodes(hasClickAction()).filter { Regex("""October \d+, 2026""") in it.name() }
@@ -373,6 +412,24 @@ class LayoutTest : E2eTestBase() {
         }
     }
 
+    /** An address is one word, and one longer than its place takes a line of the row for itself. */
+    @Test
+    fun aLongAddressStaysBesideItsIcon() = largeText.forEach { scale ->
+        val signedIn = AppSettings(signedInEmail = "a.reader.with.a.long.name@example.com", backupEnabled = true)
+        show(320.dp, scale) {
+            SettingsScreen(
+                AppUiState(loading = false, settings = signedIn), HealthState(),
+                onUnit = {}, onTheme = {}, onHealthConnect = {}, onBackgroundSync = {}, onReminder = {},
+                onAccount = {}, onExportCsv = {}, onWidgets = {}, onDeleteAll = {},
+            )
+        }
+        val (account, export) = listOf("Account & backup", "Export CSV").map {
+            compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        }
+        assertEquals("both start beside their icon at ${scale}x", export, account, 1f)
+        screenshot("long-address-$scale")
+    }
+
     // ---- half a screen, and a whole tablet ---------------------------------
 
     /**
@@ -422,7 +479,7 @@ class LayoutTest : E2eTestBase() {
         resetApp(seed = true)
         showApp(1280.dp, 800.dp, 1f)
         waitForHome()
-        assertNarrow("Home")
+        assertNarrow("Home", limit = 568.dp)
         assertTheChartIsInSight()
         screenshot("tablet-home")
         tapByDescription("Log weight")
@@ -431,15 +488,15 @@ class LayoutTest : E2eTestBase() {
         screenshot("tablet-log-sheet")
         back()
         tapTab("History")
-        assertNarrow("History")
+        assertNarrow("History", limit = 568.dp)
         tapTab("Plan")
-        assertNarrow("Plan")
+        assertNarrow("Plan", limit = 568.dp)
         tap("Edit")
         waitFor("Target weight")
         assertNarrow("the editor")
         back()
         tapTab("Settings")
-        assertNarrow("Settings")
+        assertNarrow("Settings", limit = 568.dp)
         tapInScroll("Delete all data")
         waitFor("Delete everything")
         assertNarrow("a dialog")

@@ -22,14 +22,18 @@ class DayLog(entries: List<WeightEntry>, val day: LocalDate, val today: LocalDat
         entry ?: known.lastOrNull { it.date < day } ?: known.firstOrNull { it.date > day }
 
     /**
-     * The entry to hold [kg] against where it looks like a slip of the finger: more than [SLIP_KG]
-     * from every weight within [SLIP_DAYS] of the day. Null where it is near one of them, or
-     * where there is none.
+     * The entry to hold [typed] against where it looks like a slip of the finger: more than
+     * [SLIP_KG] from every weight within [SLIP_DAYS] of the day. Null where it is near one of
+     * them, where there is none, and while one more key can bring it near: "21" is on its way
+     * to 210.4.
      */
-    fun farFrom(kg: Float): WeightEntry? {
+    fun farFrom(typed: KeypadEntry): WeightEntry? {
+        val kg = typed.kg ?: return null
+        val soon = ('0'..'9').mapNotNull { typed.press("$it").kg } + kg
         fun distance(entry: WeightEntry) = abs(ChronoUnit.DAYS.between(entry.date, day))
         val around = known.filter { distance(it) <= SLIP_DAYS }
-        return if (around.any { abs(it.kg - kg) <= SLIP_KG }) null else around.minByOrNull(::distance)
+        val near = around.any { entry -> soon.any { abs(entry.kg - it) <= SLIP_KG } }
+        return if (near) null else around.minByOrNull(::distance)
     }
 
     companion object {

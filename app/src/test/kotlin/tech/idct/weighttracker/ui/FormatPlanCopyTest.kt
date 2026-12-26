@@ -515,7 +515,7 @@ class FormatPlanCopyTest {
 
         val steady = draft(kg = 3f, days = 90)
         assertEquals("≈280 kcal / day deficit — a steady pace.", Format.draftEnergy(steady))
-        assertEquals("about 280 kcal a day deficit — a steady pace.", Format.spokenDraftEnergy(steady))
+        assertEquals("about 280 kcal a day deficit — a steady pace.", Format.aloud(Format.draftEnergy(steady)!!))
 
         val steep = draft(kg = 1f, days = 7)
         assertEquals(

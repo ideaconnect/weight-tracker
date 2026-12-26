@@ -37,10 +37,7 @@ import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.domain.AppSettings
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
-import tech.idct.weighttracker.domain.PlanMode
-import tech.idct.weighttracker.domain.PlanPace
 import tech.idct.weighttracker.domain.PlanStats
-import tech.idct.weighttracker.domain.SuggestedPlan
 import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.Unlock
@@ -56,28 +53,14 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 
-/**
- * A plan the user has finished describing but not yet started: everything the edit
- * screen settled, less the starting weight, which §3 takes from today and which the
- * start dialog is about to establish.
- */
-data class PlanDraft(
-    val targetKg: Float,
-    val mode: PlanMode,
-    val targetDate: LocalDate?,
-    val ratePerWeek: Float?,
-    /** The weight all this was chosen against; null where none was known. */
-    val fromKg: Float?,
-)
-
-/** The plan suggested in place of a stopped one, as something the start flow can take. */
-fun SuggestedPlan.toDraft(): PlanDraft =
-    PlanDraft(plan.targetKg, plan.mode, plan.targetDate, plan.ratePerWeek, fromKg = plan.startKg)
-
 /** Overlays: sheets, dialogs and the notification preview. */
 sealed interface Overlay {
     data object None : Overlay
-    data object LogSheet : Overlay
+    /**
+     * Every opening is one of its own. A tap on the reminder while the sheet is up asks for
+     * today, and must not find the day that was chosen there before.
+     */
+    class LogSheet : Overlay
 
     /** [figureKg] is the figure the sheet opens on. */
     data class EditEntry(val entry: WeightEntry, val figureKg: Float = entry.kg) : Overlay
@@ -98,8 +81,9 @@ sealed interface Overlay {
     data class ConfirmDeleteEntry(val entry: WeightEntry, val figureKg: Float) : Overlay
 
     /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
-    /** [turned] once today's weight has turned the plan round, and the dialog says so. */
-    data class StartPlan(val draft: PlanDraft, val turned: Boolean = false) : Overlay
+    data class StartPlan(val draft: PlanDraft) : Overlay
+
+    data object ConfirmRemoveGoal : Overlay
 }
 
 data class AppUiState(
@@ -133,9 +117,6 @@ data class AppUiState(
     val showMissed: Boolean = settings.onboardingComplete && !showSuccess &&
         stats?.missed == true && settings.missedPlanKey != plan?.key
 }
-
-/** Only used when a goal is set before any weight has ever been logged. */
-const val DEFAULT_START_KG = 80f
 
 /** The two ways out of an account. Both wait for the server, and their row says so. */
 enum class Leaving { SIGN_OUT, DELETE }
@@ -199,7 +180,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             unlock = unlock,
             today = today,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), beforeTheDatabase(app))
+
+    /** Until the database has answered only the theme is known, and it colours the first frame. */
+    private fun beforeTheDatabase(app: Application) =
+        AppUiState(settings = AppSettings(theme = ThemePrefs.read(app)))
 
     private val _healthState = MutableStateFlow(HealthState(available = health.isAvailable))
     val healthState: StateFlow<HealthState> = _healthState
@@ -216,7 +201,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     val overlaySession: String = UUID.randomUUID().toString()
 
-    var toast by mutableStateOf<String?>(null)
+    var toast by mutableStateOf<Toast?>(null)
         private set
 
     var syncing by mutableStateOf(false)
@@ -318,7 +303,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         forgetAccountTalk()
                         WidgetUpdater.updateAll(getApplication())
                         if (hadSession && !sessionEndExpected) {
-                            showToast("Signed out — backups have stopped")
+                            showFailure("Signed out — backups have stopped")
                         }
                     }
                 } else if (settings.signedInEmail != email) {
@@ -362,7 +347,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showToast("Widgets unlocked · the ad banner is gone")
                 }
                 if (unlocked && unlock.takenBack) {
-                    showToast("Google Play lists no purchase · widgets locked")
+                    showFailure("Google Play lists no purchase · widgets locked")
                 }
                 unlocked = unlock.unlocked
             }
@@ -386,11 +371,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         overlay = Overlay.None
     }
 
-    fun showToast(message: String) {
+    fun showToast(message: String) = show(Toast(message))
+
+    /** For what was asked for and did not happen, or has ended by itself. */
+    fun showFailure(message: String) = show(Toast(message, failed = true))
+
+    private fun outcome(failure: String?, done: String) = Toast(failure ?: done, failed = failure != null)
+
+    private fun show(message: Toast) {
         toast = message
         toastJob?.cancel()
         toastJob = viewModelScope.launch {
-            delay(2400)
+            delay(message.millisOnScreen(getApplication()).toLong())
             toast = null
         }
     }
@@ -401,9 +393,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         toast = null
     }
 
-    /** What was just done, unless a sheet or a question was opened before it could be said. */
-    private fun confirm(done: String) {
-        if (overlay is Overlay.None) showToast(done)
+    /** What was just done, or has come of it, once there is an answer. */
+    private fun confirm(done: String) = confirm(Toast(done))
+
+    /** Not said where a sheet or a question was opened in the meantime: it would lie on its buttons. */
+    private fun confirm(message: Toast) {
+        if (overlay is Overlay.None) show(message)
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -513,45 +508,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- plan --------------------------------------------------------------
 
     /**
-     * PLAN/03's gate, on a plan as it would really be written.
-     *
-     * The editor refuses an out-of-reach draft while it can still be changed, which
-     * is the point of the whole ticket — but the editor grades the weight it
-     * *expects* to start from, and neither of the two paths here is given that. A
-     * new plan is pinned to the weight the user confirms on the dialog after the
-     * editor has gone, and a plan asking a steady 900 kcal against 82.4 kg asks an
-     * impossible 2100 against 84.0. An edit keeps §3's pinned origin, so its pace is
-     * measured from a weight and a date the editor never had either.
-     *
-     * Read the same way every surface reads a plan, on its own first day with
-     * nothing logged, so the sentence returned is the one Home would have printed.
-     */
-    private fun outOfReach(plan: Plan): String? {
-        val stats = PlanMath.stats(plan, emptyList(), plan.startDate)
-        return if (stats.pace == PlanPace.OUT_OF_REACH) Format.draftEnergy(stats) else null
-    }
-
-    /**
      * Section 3: startDate and startKg are pinned when the plan is created and the
      * plan line always begins there, so editing an existing plan leaves them alone.
      * A first plan, and one that replaces another, goes through [startPlan].
+     *
+     * Answers at once whether it is saved, because only then may the editor be left.
      */
-    fun savePlan(targetKg: Float, mode: PlanMode, targetDate: LocalDate?, ratePerWeek: Float?) {
+    fun savePlan(draft: PlanDraft): Boolean {
+        fun Plan.changed() = edited(draft.targetKg, draft.mode, draft.targetDate, draft.ratePerWeek)
+        val seen = ui.value.plan ?: return false
+        refusal(seen.changed())?.let {
+            showFailure(it.text)
+            return false
+        }
         viewModelScope.launch {
-            val existing = repo.plan() ?: return@launch
-            val plan = existing.edited(targetKg, mode, targetDate, ratePerWeek)
-            // The same gate as startPlan's, on the plan as it would really be
-            // saved — an edit keeps §3's pinned origin, so the pace is measured from
-            // that weight and that date rather than from today's.
-            outOfReach(plan)?.let { problem ->
-                showToast(problem)
-                return@launch
-            }
-            repo.savePlan(plan)
+            // As it is by now, and not at all once it has been deleted.
+            repo.savePlan((repo.plan() ?: return@launch).changed())
             WidgetUpdater.updateAll(getApplication())
             Reminder.refreshIfShowing(getApplication())
             confirm(Format.planSaved(widgetsShowIt()))
         }
+        return true
     }
 
     /**
@@ -562,63 +539,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * deadline, and both mean a line that begins today at today's weight. Editing an
      * existing plan keeps its pinned origin and goes through [savePlan] instead.
      *
-     * [todayKg] is written as today's entry first, so the plan's start weight and the
+     * [todayKg] is saved as today's entry with it, so the plan's start weight and the
      * chart's first reading are the same number rather than two that agree by luck.
      *
-     * Returns the reason it could not start, or null. Answered synchronously so the
-     * caller knows whether to navigate: the write is a coroutine, and a screen that
-     * had already moved on would have left the refusal as a toast over the wrong
-     * screen, with the old plan — or no plan — still in place behind it.
+     * Answers at once whether that is done, because only then may the caller move on: a
+     * refusal is about the screen the reader is still on. What comes of a weight is
+     * [PlanDraft.startFrom]'s to say, and the dialog that asks for one says it beforehand.
      */
-    fun startPlan(draft: PlanDraft, todayKg: Float): String? {
+    fun startPlan(draft: PlanDraft, todayKg: Float): Boolean {
         val today = LocalDate.now()
-        val kg = Units.asShown(todayKg, ui.value.settings.unit)
-        // The edit screen validated the target against a provisional start — the last
-        // known weight, or the fallback. Today's confirmed weight is the one the plan
-        // is really pinned to, so §13's rule is checked again against it: a plan that
-        // starts where it ends has no line and no progress to report.
-        PlanMath.validateTarget(kg, draft.targetKg)?.let { problem ->
-            showToast(problem)
-            return problem
-        }
-        // The editor refused this already — but it graded the weight it *expected*
-        // to start from, and this is the weight the user has just confirmed. A plan
-        // that was steady against 82.4 kg can be out of reach against 84.0 kg, and
-        // the difference arrives on the dialog after the editor has gone.
-        outOfReach(
-            PlanMath.newPlan(today, kg, draft.targetKg, draft.mode, draft.targetDate, draft.ratePerWeek)
-        )?.let { problem ->
-            showToast(problem)
-            return problem
-        }
-        // Asked once, in the dialog and not in a toast: whoever missed one would have
-        // started the other plan with the next tap. From here on the dialog names the plan
-        // it starts, so there is no side left to compare with.
-        if (PlanMath.turnsRound(draft.fromKg, kg, draft.targetKg)) {
-            overlay = Overlay.StartPlan(draft.copy(fromKg = null), turned = true)
-            return "The plan runs the other way"
+        val seen = ui.value
+        val unit = seen.settings.unit
+        val kg = Units.asShown(todayKg, unit)
+        val start = draft.startFrom(kg, seen.plan, seen.entries, today)
+        if (start is PlanStart.Refused) {
+            showFailure(start.why.text)
+            return false
         }
         viewModelScope.launch {
-            repo.saveManualEntry(today, kg)
-            repo.savePlan(
-                PlanMath.newPlan(
-                    today = today,
-                    startKg = kg,
-                    targetKg = draft.targetKg,
-                    mode = draft.mode,
-                    targetDate = draft.targetDate,
-                    ratePerWeek = draft.ratePerWeek,
-                )
-            )
-            // Closed on the two writes, not on the fan-out after them — see writeDown.
+            if (start is PlanStart.New) repo.startPlan(start.plan) else repo.saveManualEntry(today, kg)
+            // Closed on what is stored, not on the fan-out after it — see saveWeight.
             dismissOverlay()
             // Section 4: the optional write-back, as every other way of logging does.
             syncService.writeBack(today, kg)
             WidgetUpdater.updateAll(getApplication())
             Reminder.answered(getApplication())
-            confirm("Plan started from ${Units.formatWithUnit(kg, repo.settings().unit)} today")
+            val weight = Units.formatWithUnit(kg, unit)
+            confirm(
+                when {
+                    start is PlanStart.New -> "Plan started from $weight today"
+                    start is PlanStart.OldGoesOn && start.stats.reached -> "Logged $weight"
+                    else -> "Logged $weight · your plan goes on"
+                }
+            )
         }
-        return null
+        return true
+    }
+
+    /** Back to weights without a goal. A backup, the widgets and the reminder follow the plan. */
+    fun removeGoal() {
+        viewModelScope.launch {
+            repo.removePlan()
+            dismissOverlay()
+            WidgetUpdater.updateAll(getApplication())
+            Reminder.refreshIfShowing(getApplication())
+            confirm("Goal removed · your weights are kept")
+        }
     }
 
     // ---- settings ----------------------------------------------------------
@@ -629,8 +595,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Reminder.refreshIfShowing(getApplication())
     }
 
-    fun setTheme(theme: ThemeChoice) = mutateSettings({ it.copy(theme = theme) }) {
+    fun setTheme(theme: ThemeChoice) {
         ThemePrefs.write(getApplication(), theme)
+        mutateSettings({ it.copy(theme = theme) })
     }
 
     fun setReminderEnabled(enabled: Boolean) {
@@ -681,7 +648,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val result = syncAloud()
             refreshHealthState()
-            showToast(result.reason ?: "Synced · ${changes(result) ?: "nothing new"}")
+            val message = outcome(result.reason, "Synced · ${changes(result) ?: "nothing new"}")
+            // A plan about to start asks for the sync itself and waits for what comes of it.
+            if (overlay is Overlay.StartPlan) show(message) else confirm(message)
         }
     }
 
@@ -714,7 +683,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 refreshHealthState()
             }
             HealthSyncWorker.reconcile(getApplication())
-            showToast(result.reason ?: listOfNotNull("Health Connect linked", changes(result)).joinToString(" · "))
+            val linked = listOfNotNull("Health Connect linked", changes(result)).joinToString(" · ")
+            confirm(outcome(result.reason, linked))
         }
     }
 
@@ -824,7 +794,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 sessionEndExpected = false
                 // For whoever has left the screen that shows [accountError].
-                showToast("Account not deleted · $failure")
+                showFailure("Account not deleted · $failure")
             }
             leaving = null
         }
@@ -919,8 +889,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // changed since; every upload meets the same conflict until it is settled.
                 val news = result != backupConflict
                 if (news || successMessage != null) backupConflictPutOff = false
+                // Settings goes on saying it, for whoever has a sheet open now.
                 if (news && successMessage == null) {
-                    showToast("Backup paused · the copy in your account differs")
+                    confirm(Toast("Backup paused · the copy in your account differs", failed = true))
                 }
                 backupConflict = result
                 backupMessage = "The backup and this phone differ. Choose which copy to keep."
@@ -957,7 +928,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val text = CsvExport.text(repo.entries(), repo.settings().unit)
             val written = CsvExport.write(getApplication(), uri, text)
-            showToast(if (written) "CSV saved" else "Could not write the file")
+            show(outcome("Could not write the file".takeIf { !written }, "CSV saved"))
         }
     }
 

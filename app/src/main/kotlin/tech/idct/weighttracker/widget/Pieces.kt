@@ -30,6 +30,8 @@ import androidx.glance.unit.ColorProvider
 import tech.idct.weighttracker.R
 import tech.idct.weighttracker.domain.ChartFrame
 import tech.idct.weighttracker.domain.PlanStats
+import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -150,6 +152,11 @@ internal fun spokenStatus(stats: PlanStats, data: WidgetData, energyShown: Boole
     Format.planVerdict(stats, data.unit),
     if (energyShown) null else Format.spokenKcal(stats),
 ).joinToString(", ")
+
+/** What a widget had no room to print, said with the weight that is always there. */
+internal fun spokenWeight(kg: Float, unit: WeightUnit, unprinted: List<String>): String? =
+    if (unprinted.isEmpty()) null
+    else (listOf(Units.formatWithUnit(kg, unit)) + unprinted).joinToString(", ")
 
 /**
  * The sparkline's own summary. The window is asked of [ChartFrame], as the painter asks

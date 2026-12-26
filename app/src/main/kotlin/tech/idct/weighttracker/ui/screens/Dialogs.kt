@@ -25,21 +25,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -47,32 +39,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
-import tech.idct.weighttracker.domain.PlanMath
-import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
-import tech.idct.weighttracker.ui.DEFAULT_START_KG
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.HealthState
-import tech.idct.weighttracker.ui.components.BigFigure
-import tech.idct.weighttracker.ui.components.EqualParts
 import tech.idct.weighttracker.ui.components.OverScreen
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.QuietButton
 import tech.idct.weighttracker.ui.components.ScrollOverButtons
-import tech.idct.weighttracker.ui.components.StepperButton
-import tech.idct.weighttracker.ui.components.WtChip
 import tech.idct.weighttracker.ui.components.WtIcons
-import tech.idct.weighttracker.ui.components.aloud
 import tech.idct.weighttracker.ui.components.pane
 import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 import tech.idct.weighttracker.widget.WidgetKind
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
 
@@ -116,7 +98,7 @@ fun DialogPanel(
             .clip(shape)
             .background(colors.surface)
             .border(WtDimens.hairline, colors.outline, shape)
-            .pane(aloud(title))
+            .pane(Format.aloud(title))
             .padding(horizontal = 22.dp, vertical = 24.dp),
     ) {
         ScrollOverButtons(gap = 15.dp, buttons = buttons) {
@@ -413,179 +395,6 @@ fun NotificationPreview(
                 color = Color(0x8CEDEDED),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-/**
- * §3: a plan is pinned to the weight the user is at on the day they set it, so it
- * cannot be started until today has one. This is where that weight is settled.
- *
- * Two states reach here, from [StartWeightNeed]:
- *
- *  - **ASK** — nothing for today. The stepper opens at the last known weight, and
- *    where Health Connect is connected there is a "sync now" beside it, because a
- *    scale reading from this morning is exactly the answer and the user should not
- *    have to retype it.
- *  - **CONFIRM_SYNCED** — Health Connect has today covered. The figure is shown and
- *    named for what it is, and the user either starts from it or overrides it. A
- *    synced record is not the same as the user saying so: it may be this morning's
- *    weigh-in or another app echoing a figure from weeks ago, and the whole plan
- *    line hangs off getting it right.
- *
- * READY never reaches here — the plan starts without a question.
- *
- * Confirming saves the weight as today's entry, so the plan's start and the chart's
- * first reading are the same number rather than two that agree by luck.
- */
-@Composable
-fun StartWeightDialog(
-    need: StartWeightNeed,
-    syncedKg: Float?,
-    lastKnownKg: Float?,
-    unit: WeightUnit,
-    today: LocalDate,
-    healthConnected: Boolean,
-    syncing: Boolean,
-    onSyncNow: () -> Unit,
-    onConfirm: (Float) -> Unit,
-    onDismiss: () -> Unit,
-    /** The goal, once today's weight turned out to be on the other side of it. */
-    turnedTowardsKg: Float? = null,
-) {
-    val colors = WtTheme.colors
-    // The synced figure is offered, not taken: "enter a different weight" swaps this
-    // panel for the stepper, still holding that figure as its starting point.
-    var overriding by rememberSaveable(need) { mutableStateOf(false) }
-    val confirming = need == StartWeightNeed.CONFIRM_SYNCED && !overriding
-    val opening = syncedKg ?: lastKnownKg ?: DEFAULT_START_KG
-    var kg by rememberSaveable(need, syncedKg) { mutableFloatStateOf(Units.asShown(opening, unit)) }
-    val chosen = if (confirming) (syncedKg ?: kg) else kg
-
-    fun step(by: Float) {
-        kg = Units.stepped(kg, by, unit)
-    }
-
-    val aim = turnedTowardsKg
-        ?.takeIf { PlanMath.validateTarget(chosen, it) == null }
-        ?.let { Format.planAim(chosen, it, unit) }
-
-    DialogPanel(
-        icon = WtIcons.Scale,
-        title = "What do you weigh today?",
-        text = if (confirming) {
-            "Health Connect has " + Units.formatWithUnit(syncedKg ?: 0f, unit) +
-                " for today. Your plan starts from today's weight, so it will begin " +
-                "there unless you enter a different one."
-        } else {
-            "The plan starts today, from what you weigh today — every number it " +
-                "reports is measured against that."
-        },
-        buttons = {
-            PrimaryButton(
-                label = aim?.let { "Start $it" } ?: ("Start from " + Units.formatWithUnit(chosen, unit)),
-                icon = WtIcons.Flag,
-                onClick = { onConfirm(chosen) },
-            )
-            QuietButton(
-                if (confirming) "Enter a different weight" else "Cancel",
-                onClick = { if (confirming) overriding = true else onDismiss() },
-            )
-        },
-    ) {
-        Spacer(Modifier.height(16.dp))
-        if (confirming) {
-            SyncedWeight(syncedKg ?: 0f, unit, today)
-        } else {
-            WeightStepper(kg, unit, onStep = ::step)
-            // A scale that wrote this morning's weight into Health Connect has already
-            // answered the question, and asking it is both quicker and more accurate
-            // than stepping to the number by hand.
-            if (healthConnected && need == StartWeightNeed.ASK) {
-                QuietButton(
-                    if (syncing) "Checking Health Connect…" else "Take today's from Health Connect",
-                    icon = WtIcons.Sync,
-                    enabled = !syncing,
-                    onClick = onSyncNow,
-                    color = colors.onTrack,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-        }
-        if (aim != null) {
-            Text(
-                "Your goal is ${Units.formatWithUnit(turnedTowardsKg, unit)}, so from " +
-                    "${Units.formatWithUnit(chosen, unit)} this is $aim.",
-                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
-                color = colors.onSurface,
-                modifier = Modifier
-                    .padding(top = 16.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-    }
-}
-
-private val startFigure = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Light, letterSpacing = (-0.8).sp)
-
-/** Today's weight as Health Connect has it, to be started from or corrected. */
-@Composable
-private fun SyncedWeight(kg: Float, unit: WeightUnit, today: LocalDate) {
-    val colors = WtTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(WtDimens.rowRadius))
-            .background(colors.surfaceAlt)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        BigFigure(Units.format(kg, unit), unit.label, startFigure, unitSize = 13.sp)
-        val source = "From Health Connect · " + today.format(Format.isoDate)
-        Text(
-            source,
-            style = TextStyle(fontFamily = RobotoMono, fontSize = 11.5.sp),
-            color = colors.muted,
-            modifier = Modifier.readAloud(source),
-        )
-    }
-}
-
-/** The weight between its two buttons, and the longer steps under it. */
-@Composable
-private fun WeightStepper(kg: Float, unit: WeightUnit, onStep: (Float) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(WtDimens.rowRadius))
-            .background(WtTheme.colors.surfaceAlt)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StepperButton("−", { onStep(-0.1f) }, description = "Lower by 0.1")
-        BigFigure(
-            Units.format(kg, unit), unit.label, startFigure,
-            unitSize = 13.sp,
-            modifier = Modifier.weight(1f).testTag("start-weight"),
-        )
-        StepperButton("+", { onStep(0.1f) }, description = "Raise by 0.1")
-    }
-    EqualParts(gap = 8.dp, lineGap = 0.dp, modifier = Modifier.padding(top = 10.dp)) {
-        listOf(-1f, -0.5f, 0.5f, 1f).forEach { by ->
-            WtChip(
-                // The step itself, in the unit on screen and not converted to it: this
-                // read "+2.2" in pounds and moved the weight by one.
-                label = (if (by > 0) "+" else "−") + "%.1f".format(Locale.US, abs(by)),
-                selected = null,
-                onClick = { onStep(by) },
-                fillWidth = true,
-                modifier = Modifier.semantics {
-                    contentDescription = (if (by > 0) "Raise by " else "Lower by ") +
-                        "%.1f".format(Locale.US, abs(by))
-                },
             )
         }
     }

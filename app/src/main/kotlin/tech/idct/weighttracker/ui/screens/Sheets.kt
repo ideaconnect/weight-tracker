@@ -187,7 +187,7 @@ fun LogSheet(
             style = TextStyle(fontSize = 12.sp),
             color = when {
                 entry.isDeadEnd -> colors.behind
-                kg != null && log.farFrom(kg) != null -> colors.onSurface
+                log.farFrom(entry) != null -> colors.onSurface
                 else -> colors.muted
             },
             textAlign = TextAlign.Center,
@@ -230,7 +230,7 @@ private fun LogDay(day: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit
     if (choosing) {
         Calendar(
             shown = day,
-            allowed = LocalDate.MIN..today,
+            days = today.minusYears(YEARS_BACK)..today,
             onPick = {
                 onPick(it)
                 choosing = false
@@ -241,6 +241,9 @@ private fun LogDay(day: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit
 }
 
 private const val LOG_WEIGHT = "Log weight"
+
+/** How far back a day that was missed can be. */
+private const val YEARS_BACK = 10L
 
 /**
  * Section 7 Edit entry sheet: steppers of 0.1, the keypad after a tap on the figure, the

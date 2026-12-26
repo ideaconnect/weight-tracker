@@ -1,9 +1,11 @@
 package tech.idct.weighttracker.e2e
 
+import android.content.Intent
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -11,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
@@ -78,7 +81,24 @@ class LoggingTest : ReminderTestBase() {
         // The card goes on asking, and knows about yesterday.
         waitForReminder { it.actionTitles().isNotEmpty() && "Yesterday you were 80.5 kg" in it.text() }
 
-        // The plan's own first day, weeks later: the weight changes and the plan does not.
+        // The reminder asks about today, whatever day was chosen on the sheet it finds open.
+        openTheSheet()
+        chooseDay(missed)
+        typeOnKeypad("80.1")
+        onActivity {
+            it.startActivity(
+                Intent(it, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, MainActivity.ROUTE_LOG),
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("log-day") and hasText("$today", substring = true)).fetchSemanticsNodes().any()
+        }
+        assertFigure("80.5")
+        waitFor("Yesterday you were 80.5 kg")
+        device.pressBack()
+        waitUntilGone("Save")
+
+        // The plan's own first day, weeks later: the plan line starts at the corrected weight.
         openTheSheet()
         chooseDay(plan.startDate)
         waitFor("${plan.startDate} has ${shown(plan.startKg)} kg. Saving replaces it.")
@@ -86,7 +106,7 @@ class LoggingTest : ReminderTestBase() {
         logWeightViaKeypad("83.1")
         waitFor("Logged 83.1 kg for ${plan.startDate}")
         assertEquals(83.1f, stored(plan.startDate)!!.kg)
-        assertEquals(plan, runBlocking { repo.plan() })
+        assertEquals(plan.copy(startKg = 83.1f), runBlocking { repo.plan() })
 
         // Every sheet begins on today again.
         openTheSheet()

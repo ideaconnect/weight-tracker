@@ -209,6 +209,28 @@ object Format {
         "a plan to ${if (startKg > targetKg) "lose" else "gain"} " +
             Units.formatWithUnit(abs(startKg - targetKg), unit)
 
+    /** The same as a sentence, with the day it is [by] where that is news: "A plan to lose 7.4 kg." */
+    fun planSentence(plan: Plan, unit: WeightUnit, by: LocalDate? = null): String =
+        planAim(plan.startKg, plan.targetKg, unit).replaceFirstChar { it.uppercaseChar() } +
+            by?.let { " by ${it.format(isoDate)}" }.orEmpty() + "."
+
+    /** For a plan whose first weight turned out to be on the other side of its goal. */
+    fun turnedRound(plan: Plan, unit: WeightUnit): String =
+        "Your goal is ${Units.formatWithUnit(plan.targetKg, unit)}, so from " +
+            "${Units.formatWithUnit(plan.startKg, unit)} this is ${planAim(plan.startKg, plan.targetKg, unit)}."
+
+    /**
+     * Before today's weight is saved for a stopped plan that needs no successor any more. A
+     * weight past the goal is one that reached it.
+     */
+    fun planGoesOn(stats: PlanStats, unit: WeightUnit): String {
+        val weight = Units.formatWithUnit(stats.currentKg, unit)
+        if (stats.reached) return "At $weight you have reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)}."
+        val where = if (stats.aheadKg > PlanMath.TOLERANCE_KG) planVerdict(stats, unit)
+        else "back within ${Units.formatWithUnit(PlanMath.TOLERANCE_KG, unit)} of your plan's line"
+        return "At $weight you are $where, so that plan goes on."
+    }
+
     /**
      * The goal, named at the edge of a chart that does not reach it: "80.0 goal →". A
      * dated goal is further along; an undated one is further down, or up to gain.
@@ -564,23 +586,6 @@ object Format {
         }
     }
 
-    /**
-     * [draftEnergy] said aloud, and null on exactly the same terms.
-     *
-     * The written form spends "≈" and a spaced slash on being short, and a screen
-     * reader gets neither — `ScreenSpeechTest` failed on this line the first time it
-     * shipped, which is what that rule is for. Only the figure needs rewriting; the
-     * sentences after it are already words.
-     */
-    fun spokenDraftEnergy(stats: PlanStats): String? {
-        val written = draftEnergy(stats) ?: return null
-        val word = if (stats.direction > 0) "deficit" else "surplus"
-        return written.replace(
-            "≈${stats.planKcalRounded} kcal / day $word",
-            "about ${stats.planKcalRounded} kcal a day $word",
-        )
-    }
-
     /** The widget-sized version: "−370 kcal / day" for a deficit, "+" for a surplus. */
     fun kcalCompact(stats: PlanStats): String? {
         if (!stats.hasKcal) return null
@@ -588,6 +593,13 @@ object Format {
         val sign = if (stats.direction > 0) "−" else "+"
         return "$sign${stats.neededKcalRounded} kcal / day"
     }
+
+    /** [text] in words: a size is "4 by 2", a dot between two things a pause, "≈" is about. */
+    fun aloud(text: String): String = text
+        .replace("×", " by ")
+        .replace(" · ", ", ")
+        .replace("≈", "about ")
+        .replace(" / day", " a day")
 
     // ---- Health Connect --------------------------------------------------------
 
@@ -875,10 +887,10 @@ object Format {
     fun logHint(typed: KeypadEntry, log: DayLog): String {
         val unit = typed.unit
         val kg = typed.kg
-        val farFrom = kg?.let(log::farFrom)
+        val farFrom = log.farFrom(typed)
         return when {
             typed.isDeadEnd -> weightRange(unit)
-            farFrom != null -> farOff(kg, farFrom, log, unit)
+            kg != null && farFrom != null -> farOff(kg, farFrom, log, unit)
             log.entry != null -> replaces(log.entry, log, unit)
             typed.text.isNotEmpty() -> "Saves to ${if (log.isToday) "today, " else ""}${iso(log.day)}"
             log.example == null -> "Enter ${if (log.isToday) "today's" else "a"} weight in ${unit.label}"
@@ -999,7 +1011,7 @@ object Format {
 
     /** Its pace, and where that pace came from. */
     fun suggestedPace(suggested: SuggestedPlan, unit: WeightUnit): String {
-        val draft = PlanMath.stats(suggested.plan, emptyList(), suggested.plan.startDate)
+        val draft = PlanMath.asked(suggested.plan)
         val why = when (suggested.basis) {
             PaceBasis.OWN -> "the pace you have kept so far"
             PaceBasis.GENTLER -> "gentler than before"

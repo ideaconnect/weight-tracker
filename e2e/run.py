@@ -128,6 +128,8 @@ SCENARIOS = [
      "Somebody who paid is not asked and Google is not contacted. Once the purchase is gone, the question comes before the banner."),
     ("ads-offline", "ConsentTest#aFirstStartWithoutAConnectionAsksAgain",
      "A first start without a connection shows no banner; the next return to the app asks again."),
+    ("ads-banner", "BannerTest",
+     "The banner rests when the app goes to the background and ends with its place on Home. A phone 320 dp wide has the whole of it, and a window narrower than that has none."),
     ("ads-google-form", "ConsentTest#googlesOwnForm",
      "Google's own consent form, from its server. Its page is killed and the question comes back; refused, the banner follows; the app is started again, and from Settings the answer is changed. Needs a connection."),
     ("celebration-once", "BackupTest#celebrationDoesNotReplayAfterRestore",
@@ -145,7 +147,7 @@ SCENARIOS = [
      "Log the first weight by hand; logging again the same day says what it replaces, and replaces it."),
     ("log-past-day", "LoggingTest#aMissedDayIsLoggedFromTheSheet",
      "Yesterday is logged from the calendar behind the date on the log sheet: the sheet and the message name the day, "
-     "today's reminder goes on asking, and the plan's first day keeps its start weight."),
+     "today's reminder goes on asking and opens the sheet on today, and the plan starts at its first day's new weight."),
     ("log-sheet-says", "LoggingTest#theSheetSaysWhatItWillDo",
      "The log sheet says how far a figure is from the last weights and what a save replaces; no figure outside "
      "20 to 400 kg can be saved, and a day still to come is nobody's last weight."),
@@ -155,14 +157,56 @@ SCENARIOS = [
     ("plan-start-weight", "TrackingTest#startingAPlanAsksForTodaysWeight",
      "A plan is pinned to today's weight, so saving a goal with nothing logged asks for it "
      "first, and the answer becomes both the plan's origin and the chart's first reading."),
-    ("plan-start-turned", "TrackingTest#aPlanThatTurnsRoundAsksOnce",
-     "Today's weight is on the other side of the goal: the dialog names the plan it is now, and "
-     "starts that on the second tap."),
+    ("plan-start-turned", "TrackingTest#aPlanThatTurnsRoundSaysSo",
+     "Today's weight is on the other side of the goal: the dialog names the plan it is now, takes "
+     "that back when the weight is stepped back over the goal, and starts what it names."),
     ("plan-same-goal", "TrackingTest#theSameGoalCanBeSetFromTheWeightItWasLeftAt",
      "The last weigh-in is the goal itself and today's is over it: the same goal can be set again."),
     ("plan-start-synced", "TrackingTest#aSyncedWeightIsConfirmedBeforeItBecomesAPlansOrigin",
      "A weight Health Connect supplied for today is offered for confirmation, not taken: "
      "starting from it makes it the user's own entry."),
+    ("plan-round-goal", "PlanSetupTest#aRoundGoalIsReachedFromAnyWeight",
+     "82.4 kg is logged and the goal is 75.0: it steps from half to half, each date is offered with "
+     "its pace, and the date tapped is the date of the plan."),
+    ("plan-typed-weights", "PlanSetupTest#aFarGoalIsSetByTypingBothWeights",
+     "With nothing logged no pace is made up. The goal of 90.7 kg and today's 141.7 are typed, the "
+     "typed figure survives a change of theme, Cancel and back write nothing, and the date is one "
+     "that can be kept."),
+    ("plan-refused-in-dialog", "PlanSetupTest#aRefusalStaysInTheDialog",
+     "A weight that puts the plan out of reach is refused in the dialog that asked for it, with the "
+     "soonest date that would work, and it is still there five seconds later."),
+    ("plan-synced-corrected", "PlanSetupTest#aSyncedWeightCanBeCorrected",
+     "Health Connect's weight for today is not the reader's: they enter their own, and the plan "
+     "starts from that."),
+    ("plan-next-goal", "PlanSetupTest#theNextGoalGoesOnTheSameWay",
+     "\"Set a new goal\" on the trophy, and on the card two weeks later: the editor opens on a goal a "
+     "little further the same way, names the plan, and it starts, to lose and to gain."),
+    ("plan-endings-back", "PlanSetupTest#backOnAnEndingKeepsTracking",
+     "Back on \"Time is up\" and on the trophy is \"Keep tracking\": the plan stays, and neither comes "
+     "back on the next start."),
+    ("plan-stopped-weighed-late", "PlanSetupTest#theSuggestionFollowsTheWeightConfirmed",
+     "The plan suggested for a stopped one is started without a weight for today: a heavier one moves "
+     "its date and keeps its pace, and one back at the old line leaves the old plan running."),
+    ("plan-start-again", "PlanSetupTest#aRunningPlanIsStartedAgainFromToday",
+     "A running plan is started again from today's weight, with the same goal and date."),
+    ("plan-remove-goal", "PlanSetupTest#theGoalIsRemovedAndTheWeightsStay",
+     "The goal is removed after a question. Every weight stays, and the copy in the account loses the "
+     "plan too."),
+    ("plan-first-day-corrected", "PlanSetupTest#aCorrectedFirstDayMovesTheStart",
+     "97.2 typed for 79.2 on the first morning is corrected the day after: the plan starts from the "
+     "corrected weight."),
+    ("plan-choices-saved", "PlanSetupTest#everyWayToFixAPlanIsSaved",
+     "Another date, a pace and no deadline: each is saved as it was tapped, and what was tapped "
+     "survives a change of theme."),
+    ("plan-calendar", "PlanSetupTest#theCalendarTakesOnlyADayToCome",
+     "The calendar, in light and in dark: today and the days before it cannot be chosen, and "
+     "2027-01-05 becomes the date of the plan."),
+    ("cold-start-restored", "PlanSetupTest#aRestoredScreenWaitsForTheData",
+     "Android ended the app in the background: until the database answers, Plan, History and the "
+     "editor do not say that nothing is there, and the screen is in the theme that was chosen."),
+    ("message-kinds", "PlanSetupTest#aMessageLooksLikeWhatItSaysAndStays",
+     "What went wrong has an amber dot and not the green one, and a long message stays until it can "
+     "have been read."),
     ("plan-feasibility", "TrackingTest#aPlanIsGradedWhileItCanStillBeChanged",
      "A plan is graded while it can still be changed: the worked example is a steady pace, "
      "a steeper draft is told so plainly, and one nobody could keep is refused with the "
@@ -364,6 +408,10 @@ SCENARIOS = [
     ("reminder-settings", "ReminderTest#theCardFollowsTheSettings",
      "A change of unit and the switch for the field reach a card already in the shade; a reply sent "
      "after a switch went off saves nothing."),
+    ("reminder-hanging-sync", "ReminderTest#aSyncThatHangsDoesNotHoldTheCard",
+     "Health Connect's answer cannot be stored, and the reminder comes after a few seconds all the same."),
+    ("reminder-muted", "ReminderTest#aMutedChannelIsSaidToBeBlocked",
+     "The channel is muted on Android's own page: Settings and the reminder screen say that nothing will arrive, until it is allowed again."),
     ("reminder-deep-link", "ReminderTest#theTapOpensTheLogSheetOnce",
      "A tap on the card opens the log sheet, once, with the app closed and with it in the background; "
      "a tap on the confirmation opens Home."),
@@ -424,12 +472,15 @@ SCENARIOS = [
      "The phone lands in another time zone: the reminder is due at 08:00 there, and the app has the day it is there."),
     ("temporal-midnight-open", "TemporalTest#theOpenAppNoticesMidnight",
      "The app is left open across midnight with the log sheet up, and the day on both moves on."),
+    ("temporal-editor", "PlanSetupTest#theEditorIsLeftOpenOverMidnight",
+     "The plan editor is left open over midnight: its dates move on, and the plan starts from the new "
+     "day, which has no weight yet and is asked for one."),
 ]
 
 # Health Connect is part of Android since version 14. Older emulators have none, and that is
 # a phone worth testing too.
 NEEDS_HEALTH_CONNECT = {name for name, *_ in SCENARIOS if name.startswith("hc-")} | {
-    "back-navigation", "background-jobs", "history-delete-tombstone", "reminder-health-connect",
+    "back-navigation", "background-jobs", "history-delete-tombstone", "reminder-hanging-sync", "reminder-health-connect",
     "reminder-reply-everywhere", "welcome-survives",
 }
 NEEDS_NO_HEALTH_CONNECT = {"no-health-connect"}

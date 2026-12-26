@@ -53,12 +53,14 @@ that app, so `AllPagesTest` is what holds it. A new connection reaches back 30 d
 no further, because the app does not ask for `READ_HEALTH_DATA_HISTORY`.
 
 A weight is stored in kilograms and rounded in the reader's unit (`Units.asShown`): what
-is kept is exactly the figure on screen. Rounded to 0.1 kg instead, more than half of the
-weights typed in pounds came back as another weight. Every stepper is `Units.stepped`,
-for the same reason. `PlanMath.meets` lets a goal set in one unit be met at the same figure
-in the other: a weight that is a whole tenth of a kilogram is held against the goal as
-kilograms print it. A wider `SAME_KG` is not the way, because it would let somebody weighing
-in pounds arrive a step early. `UnitsTest` walks every weight the app accepts, both ways.
+is kept is exactly the figure on screen. Rounded to 0.1 kg instead, more than half of
+the weights typed in pounds came back as another weight. Every stepper is
+`Units.stepped`, for the same reason. The goal is the exception: it goes to the next .0
+or .5 (`Units.toNextHalf`), or 77.4 never comes to 75.0. `PlanMath.meets` lets a goal
+set in one unit be met at the same figure in the other: a weight that is a whole tenth
+of a kilogram is held against the goal as kilograms print it. A wider `SAME_KG` is not
+the way, because it would let somebody weighing in pounds arrive a step early.
+`UnitsTest` walks every weight the app accepts, both ways.
 
 Signs: a gain plan uses the same maths with the sign reversed (`direction`), and "ahead"
 always means the good side of the plan line. What is printed is about the weight:
@@ -157,14 +159,13 @@ five bad mornings. The plan's own rate says it while the editor is still open.
 
 `PlanMath.pace` grades that figure into `PlanPace`: STEADY, STEEP above
 `PlanMath.STEEP_KCAL` (1000, about a kilo a week), OUT_OF_REACH above
-`MAX_ACTIONABLE_KCAL`. Steep is described and allowed — §12 says the app does not
-scold, and a hard plan is somebody's to choose. Out of reach is refused, in the
-editor where it can still be changed and again in `AppViewModel`, which grades the
-plan as it would really be written: a new plan is pinned to the weight confirmed on
-the dialog *after* the editor has gone, and an edit keeps §3's origin, so neither
-path is graded on what the editor saw. The refusal carries its own way out —
-`PlanMath.earliestActionableDate`, the fewest days that clear the threshold — because
-it also has to work as a toast, where there is nowhere else to put it.
+`MAX_ACTIONABLE_KCAL`. Steep is described and allowed — §12 says the app does not scold,
+and a hard plan is somebody's to choose. Out of reach is refused by one function,
+`refusal` in `ui/PlanDraft.kt`, on the plan as it would really be written. The editor
+asks it on every change, and the start dialog for every weight entered, because a new
+plan is pinned to the weight confirmed after the editor has gone. The reason stands in
+the dialog, over the button it switches off, with its own way out:
+`PlanMath.earliestActionableDate`, the fewest days that clear the threshold.
 
 On the morning a plan is created the two figures are the same number, which is what
 lets the editor quote something Home will repeat that day; they part company
@@ -290,8 +291,10 @@ and not about the plan, on Home, the 4x2 and the 4x4.
 
 - The chart must derive its geometry from the `DrawScope`'s own `size`, not from
   a state-backed measurement, or it misses its first frame.
-- Gate the home screen on `state.loading`; otherwise a cold start flashes the
-  day-one empty screen before the database answers.
+- Every destination in `AppNav` is a `screen(…)`, which draws nothing while
+  `state.loading`. A plain `composable` says "No plan yet" for a moment whenever Android
+  brings the app back. The state before the database has answered carries the theme from
+  `ThemePrefs`, so write that first when the theme changes.
 - `ThemePrefs` mirrors the theme choice into SharedPreferences so `MainActivity`
   can paint the launch window before the first frame. Section 12 wants true
   black on AMOLED, and a white flash undoes that. Keep the mirror in step when
@@ -506,6 +509,9 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   to ask" may have been said in another country.
   It is yes after a refusal too, and the banner stays: Google serves limited ads at most after
   a full one. That is the owner's decision and what the privacy policy says, so do not hide it.
+- Google draws nothing in a place narrower than the 320 dp of its banner, and on a 320 dp
+  phone the padding left it 288. `AdBanner` therefore takes its own width
+  (`requiredSize`), and Home offers no place at all in a window narrower than the banner.
 - The banner asks for 320x50, as §10 has it, and which picture comes back is Google's
   choice. The test creative names its own size, and it has said "468x60" both before and
   after `AdView` was given `WRAP_CONTENT`: Compose hands the view its exact 320x50 box
@@ -696,33 +702,47 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   to asking to be snoozed within the hour.
 - A plan is not started until today has a weight. §3 pins startDate and startKg at
   creation, so the whole plan line hangs off what the user weighs that day; from a
-  reading taken last week the line is drawn through a number that is no longer true
-  and day one can already be behind. `PlanMath.startWeightNeed` is the gate and
-  `Overlay.StartPlan` carries the draft to the dialog that answers it. A synced
-  weight is CONFIRM_SYNCED, not READY, for the same reason the reminder does not
-  claim it. `AppViewModel.startPlan` writes the confirmed weight as today's entry
-  *and* as the plan's origin, so the two cannot disagree; `savePlan` remains the
-  edit path and leaves a running plan's origin alone. A weight on the other side of the goal
-  turns the plan round: `PlanMath.turnsRound` keeps the dialog up, and from then on it and its
-  button name the plan being started. Refused outright, somebody back over an old goal could
-  not start at all; said in a toast, whoever missed it started the other plan.
+  reading taken last week the line is drawn through a number that is no longer true and
+  day one can already be behind. `PlanMath.startWeightNeed` is the gate and
+  `Overlay.StartPlan` carries the draft to the dialog that answers it. A synced weight
+  is CONFIRM_SYNCED, not READY, for the same reason the reminder does not claim it.
+  `AppViewModel.startPlan` writes the confirmed weight as today's entry *and* as the
+  plan's origin, so the two cannot disagree; `savePlan` remains the edit path and leaves
+  a running plan's origin alone. A weight on the other side of the goal turns the plan
+  round. `PlanDraft.startFrom` says what a weight comes to: a new plan (turned round or
+  not), the old one going on, or a refusal. The dialog shows it for every weight entered
+  and `AppViewModel.startPlan` acts on the same answer, so neither has a rule of its
+  own. A draft that is `suggested` is worked out again from the weight confirmed;
+  without a date it gets one then.
 - A finished plan is not a plan to edit. Both endings — the trophy and the missed
-  deadline — route to `Routes.PLAN_RESTART`, which is the same screen with
-  `restart = true`: the old plan supplies the goal to aim at again, and everything
-  else begins today. Reopening the plain editor instead kept the old pinned origin,
-  so the next plan's line started at a weight two months old and was behind on its
-  first day. The route is an optional argument (`planEdit?restart={restart}`) so
-  `Routes.PLAN_EDIT` still names the same destination — but `currentRoute` is then
-  the *pattern*, so never compare it to `PLAN_EDIT`.
+  deadline — route to `Routes.PLAN_RESTART`, which is the same screen with `restart =
+  true`: a missed or stopped plan supplies the goal to aim at again, a reached one the
+  goal after it (`PlanMath.nextGoal`), and everything else begins today. "Start again
+  from today" in the editor of a running plan does the same. Reopening the plain editor
+  instead kept the old pinned origin, so the next plan's line started at a weight two
+  months old and was behind on its first day. The route is an optional argument
+  (`planEdit?restart={restart}`) so `Routes.PLAN_EDIT` still names the same destination
+  — but `currentRoute` is then the *pattern*, so never compare it to `PLAN_EDIT`.
 - An edit keeps the plan's first day, so the new line runs through weeks already lived,
   and some edits are over the moment they are saved: a faster pace can put the end in
   the past, and a much lower goal leaves the last seven days outside its band.
   `PlanMath.overOnceSaved` is the question, asked by the editor on every change, and
   the answer turns "Save plan" into "Start this plan", from today. Without it the app
   accepted the edit and showed "Time is up" or "Plan stopped" as the next screen.
-- The start weight follows a second weigh-in on the plan's first day only to where the
-  plan could have been started from (`PlanMath.startedFrom`). Moved blindly, 74.8 logged
-  over 75.5 turned a plan down to 75.0 into a plan to gain 0.2 kg.
+- The start weight follows whatever the plan's first day holds, also when it is
+  corrected weeks later or by a sync, but only to where the plan could have been started
+  from (`PlanMath.startedFrom`). Moved blindly, 74.8 logged over 75.5 turned a plan down
+  to 75.0 into a plan to gain 0.2 kg.
+- The dates in the editor are `PlanMath.dateOptions`, one for each of `OFFERED_PACES`.
+  Fixed distances from today were all refused for a far goal and months too long for a
+  near one.
+- `showToast` is for what was done and `showFailure` for what was not: the dot is green
+  or amber by that, and a message stays as long as its text takes to read (`Toast`).
+- Every colour role of Material is named in `Theme.kt`. One left out is Material's
+  lavender, and it shows in the calendar or the reminder's clock first.
+- A test that brings the app back as a new process replaces only `AppViewModel` in the
+  activity's store. Clearing the whole store also drops what the screens have saved,
+  which Android does not do (`cold-start-restored`).
 - An ending screen is a takeover, not a layer: Home is still composed underneath it and
   still hit-testable. `Modifier.pane` on their root therefore consumes touches, and what
   is behind an ending, a sheet or a dialog is silent (`silentWhile`). A test cannot find
@@ -795,8 +815,8 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   catch it. Editing, deleting and starting a plan follow the same order. The toast
   is the one thing that still waits, because it says the widgets are updated.
 - A weight is typed or stepped in one place, `KeypadEntry` and `WeightInput`
-  (`WeightPad.kt`), on the log sheet and on the edit sheet. What they hand on is
-  kilograms: `saveWeight(kg, date)` never sees the text.
+  (`WeightPad.kt`), on the log sheet, the edit sheet, the plan editor and the start
+  dialog. What they hand on is kilograms: `saveWeight(kg, date)` never sees the text.
 - A widget is pinned by the launcher's dialog, and the dialog takes a moment. The
   E2E placement helper polled for its button by label with the gallery's own "Add
   to home screen" among the candidates, and until the dialog was up that button
@@ -860,6 +880,12 @@ Taking a permission back kills the app, and the test with it. `as_installed` in
 "permission gone" is tested as one that is not there. The Compose rule drives the app's
 frame clock: while a test waits on UiAutomator alone no `LaunchedEffect` runs, so pump
 Compose in the wait.
+
+A scenario runs in the app's process and ends with it. What must survive the end of the
+process, a restart of the phone or R8 is tested from outside: the module `outside/`, run
+by `e2e/outside.py`. It sees texts and descriptions only, and no test tags. A new screen
+or anything read by reflection belongs in its `FirstDayTest`, because a class that R8
+takes away is missing in no other build.
 
 ## Configuration
 

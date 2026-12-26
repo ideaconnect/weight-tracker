@@ -65,6 +65,21 @@ object Units {
     fun stepped(kg: Float, steps: Float, unit: WeightUnit): Float =
         asShown(fromDisplay(toDisplay(kg, unit) + steps, unit), unit).coerceIn(MIN_KG, MAX_KG)
 
+    /** The goal nearest to [kg] that ends in .0 or .5 for the reader. */
+    fun onHalf(kg: Float, unit: WeightUnit): Float = halves((toDisplay(kg, unit) * 2f).roundToInt(), unit)
+
+    /**
+     * [kg] moved to the next half up, or down where [direction] is negative. Not by a half: that
+     * keeps the .4 of 77.4 on every step, and a round goal is out of reach.
+     */
+    fun toNextHalf(kg: Float, direction: Int, unit: WeightUnit): Float {
+        val tenths = (toDisplay(kg, unit) * 10f).roundToInt()
+        return halves(if (direction > 0) tenths / 5 + 1 else (tenths + 4) / 5 - 1, unit)
+    }
+
+    private fun halves(count: Int, unit: WeightUnit): Float =
+        fromDisplay(count / 2f, unit).coerceIn(MIN_KG, MAX_KG)
+
     const val MIN_KG = 20f
     const val MAX_KG = 400f
 

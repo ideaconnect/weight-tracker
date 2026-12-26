@@ -79,6 +79,10 @@ internal class WidgetStates private constructor(
     /** Losing so slowly that the goal is years off. */
     val slow = plan(days = null).let { data(it, readings(it, end = it.startKg - 0.8f, endDay = DAY)) }
 
+    /** The morning it was made: a rate, and no line to be ahead of or behind. */
+    val startedToday = Plan(TODAY, kg(now), kg(goal), PlanMode.BY_DATE, TODAY.plusDays(95), ratePerWeek = null)
+        .let { data(it, listOf(WeightEntry(TODAY, it.startKg, EntrySource.MANUAL))) }
+
     val gain = plan(from = 2 * now - start, to = 2 * now - goal).let { data(it, readings(it, last = kg(now))) }
     val locked = running.copy(unlocked = false)
     val noPlan = data(null, running.entries)
@@ -90,7 +94,7 @@ internal class WidgetStates private constructor(
     val all: Map<String, WidgetData> = mapOf(
         "running" to running, "behind" to behind, "out-of-reach" to outOfReach, "stopped" to stopped, "missed" to missed,
         "reached" to reached, "undated" to undated, "slow" to slow, "gain" to gain, "locked" to locked,
-        "no-plan" to noPlan, "no-reading" to noReading, "empty" to empty,
+        "started-today" to startedToday, "no-plan" to noPlan, "no-reading" to noReading, "empty" to empty,
     )
 
     companion object {

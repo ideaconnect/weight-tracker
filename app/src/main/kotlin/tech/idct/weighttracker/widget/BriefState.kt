@@ -93,7 +93,7 @@ internal fun NoPlanState(data: WidgetData, look: WidgetLook, design: BriefDesign
 
 /** How the lines of a [BriefState] came out, at the type sizes they really have. */
 internal class BriefLayout(
-    c: Cell,
+    private val c: Cell,
     design: BriefDesign,
     weight: String?,
     goal: String?,
@@ -133,15 +133,23 @@ internal class BriefLayout(
     )
     val under = c.type.fit(listOf(note), c.lineWidth)
 
-    private val detailH = c.lineH(noteSp * k) + gap
-    private val spare = c.height - (if (weight == null) 0f else c.lineH(weightSp * k) + gap) - c.lineH(noteSp * k)
+    /** How many whole lines the height has room for beside those two. */
+    private val spare = if (oneRow) 0 else {
+        val used = (if (weight == null) 0f else c.lineH(weightSp * k) + gap) + c.lineH(noteSp * k)
+        ((c.height - used) / (c.lineH(noteSp * k) + gap)).toInt().coerceAtLeast(0)
+    }
 
-    /** What is left of the height, spent on whole extra lines or not at all. */
-    val details: List<Pair<Line, Part>> = (if (oneRow) emptyList() else details(under.text(note).orEmpty()))
-        .map { Part(it, noteSp * k, Keep.IF_ROOM, floor = NOTE_FLOOR) }
-        .map { c.type.fit(listOf(it), c.lineWidth) to it }
+    /** The goal on a line of its own, where the weight leaves it no room. */
+    val goalBelow: Pair<Line, Part>? =
+        goal?.takeIf { spare > 0 && this.goal !in top }?.let(::ownLine)?.takeIf { (line, part) -> part in line }
+
+    val details: List<Pair<Line, Part>> = details(under.text(note).orEmpty())
+        .map(::ownLine)
         .filter { (line, part) -> part in line }
-        .take((spare / detailH).toInt().coerceAtLeast(0))
+        .take(if (goalBelow == null) spare else spare - 1)
+
+    private fun ownLine(text: String) =
+        Part(text, noteSp * k, Keep.IF_ROOM, floor = NOTE_FLOOR).let { c.type.fit(listOf(it), c.lineWidth) to it }
 
     private companion object {
         const val NOTE_FLOOR = 0.85f
@@ -167,6 +175,8 @@ private fun BriefState(
         notes, details,
     )
     val muted = look.colour { muted }
+    val goalSpoken = goalKg?.let { "goal " + Units.formatWithUnit(it, data.unit) }
+    val unsaid = goalSpoken.takeIf { b.goal !in b.top && b.goalBelow == null }
 
     Column(
         modifier = GlanceModifier.fillMaxSize(),
@@ -177,19 +187,23 @@ private fun BriefState(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = if (b.oneRow) Alignment.CenterVertically else Alignment.Bottom,
         ) {
-            Figure(b.top, b.weight, look.colour { onSurface })
+            Figure(
+                b.top, b.weight, look.colour { onSurface },
+                spoken = data.latestKg?.let { spokenWeight(it, data.unit, listOfNotNull(unsaid)) },
+            )
             // Two texts and no separator: "·" is one of the glyphs that a reader would hear
             // spelled out, and a row needs none.
             Push(b.top, b.goal)
-            Figure(
-                b.top, b.goal, muted, align = TextAlign.End,
-                spoken = goalKg?.let { "goal " + Units.formatWithUnit(it, data.unit) },
-            )
+            Figure(b.top, b.goal, muted, align = TextAlign.End, spoken = goalSpoken)
             Push(b.top, b.note)
             Figure(b.top, b.note, noteColour, align = TextAlign.End)
         }
         if (b.oneRow) return@Column
         if (b.weight in b.top) Spacer(GlanceModifier.height(b.gap.dp))
+        b.goalBelow?.let { (line, part) ->
+            Figure(line, part, muted, spoken = goalSpoken)
+            Spacer(GlanceModifier.height(b.gap.dp))
+        }
         Figure(b.under, b.note, noteColour)
         b.details.forEach { (line, part) ->
             Spacer(GlanceModifier.height(b.gap.dp))

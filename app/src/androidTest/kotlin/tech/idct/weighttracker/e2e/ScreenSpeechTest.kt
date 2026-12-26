@@ -483,10 +483,16 @@ class ScreenSpeechTest : E2eTestBase() {
 
     // ---- what changes while somebody listens --------------------------------
 
-    private fun assertSaidWhenItChanges(what: SemanticsMatcher) {
+    /** [opensKeypad]: a figure that a tap opens the keypad for says so, and is no button otherwise. */
+    private fun assertSaidWhenItChanges(what: SemanticsMatcher, opensKeypad: Boolean = false) {
         val node = compose.onNode(what).fetchSemanticsNode().config
         assertEquals("${what.description} is said when it changes", LiveRegionMode.Polite, node.getOrNull(SemanticsProperties.LiveRegion))
-        assertTrue("${what.description} is not a button", SemanticsActions.OnClick !in node)
+        val tap = node.getOrNull(SemanticsActions.OnClick)?.label
+        assertEquals("what a tap on ${what.description} does", "type it".takeIf { opensKeypad }, tap)
+        assertEquals("${what.description} is a button", opensKeypad, SemanticsActions.OnClick in node)
+        val said = node.getOrNull(SemanticsProperties.ContentDescription)
+            ?: node.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+        assertTrue("$said is read as symbols", said.none(Speech::readsAsSymbols))
     }
 
     @Test
@@ -509,8 +515,8 @@ class ScreenSpeechTest : E2eTestBase() {
         tapTab("Plan")
         tap("Edit")
         waitFor("Target weight")
-        tapByDescription("Lower the target by 0.5")
-        assertSaidWhenItChanges(hasText("74.5") and hasText("kg"))
+        tapByDescription("Lower by 0.5")
+        assertSaidWhenItChanges(hasText("74.5") and hasText("kg"), opensKeypad = true)
     }
 
     /** The stepper of the start dialog is between a button that lowers and one that raises. */
@@ -526,7 +532,7 @@ class ScreenSpeechTest : E2eTestBase() {
         waitFor("What do you weigh today?")
         assertAlone("What do you weigh today?", "Target weight")
         tapByDescription("Raise by 1.0")
-        assertSaidWhenItChanges(hasTestTag("start-weight") and hasText("83.0"))
+        assertSaidWhenItChanges(hasTestTag("start-weight") and hasText("83.0"), opensKeypad = true)
         // A step is not a choice.
         val step = compose.onNode(hasContentDescription("Raise by 1.0")).fetchSemanticsNode().config
         assertEquals(Role.Button, step[SemanticsProperties.Role])

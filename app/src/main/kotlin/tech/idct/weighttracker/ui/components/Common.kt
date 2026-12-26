@@ -59,8 +59,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import tech.idct.weighttracker.ui.components.aloud
-import tech.idct.weighttracker.ui.components.readAloud
+import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 
@@ -131,6 +130,52 @@ fun WtRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) { content() }
+}
+
+/**
+ * A row of Settings or of the account: what it is and what stands behind it, and at the other
+ * side how it stands. The icon and the words are one item of the row. A long word such as an
+ * address takes a line for itself, and would leave the icon alone above it.
+ */
+@Composable
+fun LabelledRow(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+    /** For what cannot be undone. */
+    danger: Boolean = false,
+    background: Color = WtTheme.colors.surface,
+    verticalPadding: Dp = 14.dp,
+    onClick: (() -> Unit)? = null,
+    end: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = WtTheme.colors
+    WtRow(modifier, background, verticalPadding = verticalPadding, onClick = onClick) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, Modifier.size(21.dp), tint = if (danger) colors.behind else colors.muted)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    label,
+                    style = TextStyle(fontSize = 14.5.sp),
+                    color = if (danger) colors.behind else colors.onSurface,
+                )
+                if (note != null) {
+                    Text(
+                        note,
+                        style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
+                        color = colors.muted,
+                        modifier = Modifier.readAloud(note),
+                    )
+                }
+            }
+        }
+        end()
+    }
 }
 
 /** Two texts at the two ends of a line, and under each other where one line is too short for both. */
@@ -216,12 +261,9 @@ fun Modifier.choice(selected: Boolean?, onClick: () -> Unit): Modifier =
     if (selected == null) clickable(role = Role.Button, onClick = onClick)
     else selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
 
-/** [text] in words: a size is "4 by 2" and a dot between two things a pause. */
-fun aloud(text: String): String = text.replace("×", " by ").replace(" · ", ", ")
-
 /** For a text that is written tighter than it is said. */
 fun Modifier.readAloud(text: String): Modifier =
-    if (aloud(text) == text) this else semantics { contentDescription = aloud(text) }
+    if (Format.aloud(text) == text) this else semantics { contentDescription = Format.aloud(text) }
 
 /**
  * For a small label with §12's 44 dp around it, on a line of text: it takes a line's height and
