@@ -10,5 +10,6 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen|keyguard"
     android:description="@string/widget_glance_compact_desc"
+    android:previewImage="@drawable/widget_preview_glance_compact"
     android:previewLayout="@layout/widget_preview_glance_compact"
     android:initialLayout="@layout/glance_default_loading_layout" />

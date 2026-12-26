@@ -9,9 +9,11 @@ import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.PlanStats
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.widget.WidgetKind
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
@@ -400,6 +402,97 @@ class FormatPlanCopyTest {
         // No projection, no sentence: the line is hidden rather than left hanging
         // on a label with nothing after it.
         assertEquals("", Format.projection(stats(entry(start, 82.4f))))
+    }
+
+    /** A widget keeps the room of the figure for the words that replace it, and no more. */
+    @Test
+    fun `out of reach takes no more room than the figure it replaces`() {
+        val figure = "−${PlanMath.MAX_ACTIONABLE_KCAL.toInt() - 20} kcal / day"
+        assertEquals("−1980 kcal / day", figure)
+        assertTrue(Format.OUT_OF_REACH.length <= figure.length)
+
+        val near = LocalDate.of(2026, 11, 28)
+        val steep = stats(entry(start, 82.4f), *lastWeek(0.55f, near), today = near)
+        assertEquals("Out of reach", Format.kcalCompact(steep))
+        assertEquals("Out of reach", Format.kcalNeeded(steep))
+    }
+
+    @Test
+    fun `a day a year away or more is given with its year`() {
+        fun short(date: String) = Format.shortDate(LocalDate.parse(date), day57)
+        assertEquals("11-10", short("2026-11-10"))
+        assertEquals("the same day of next year is still ahead", "08-26", short("2027-08-26"))
+        assertEquals("2027-08", short("2027-08-27"))
+        assertEquals("2029-02", short("2029-02-14"))
+        assertEquals("an old one is not a date to come", "06-01", short("2026-06-01"))
+    }
+
+    // ---- the 4x4's three figures ---------------------------------------------
+
+    private fun tiles(stats: PlanStats) = Format.tiles(stats, kg).map { it.label to it.value }
+
+    @Test
+    fun `a running plan has what is left, a day's share and its finish`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals(listOf("Left" to "4.2 kg", "Per day" to "0.04", "On pace" to "11-10"), tiles(s))
+        val (left, perDay, pace) = Format.tiles(s, kg)
+        assertEquals("4.2", left.short)
+        assertNull("nothing about the plan in it", left.tone)
+        assertTrue(perDay.spoken, perDay.spoken.endsWith(" a day"))
+        assertEquals("with its year, for whoever hears it", "2026-11-10", pace.spoken)
+        assertEquals(Tone.GOOD, pace.tone)
+
+        val slow = s.copy(projectedFinish = LocalDate.of(2029, 2, 14))
+        assertEquals("On pace" to "2029-02", tiles(slow).last())
+        assertEquals("2029-02-14", Format.tiles(slow, kg).last().spoken)
+        assertEquals("no finish date yet", Format.tiles(s.copy(projectedFinish = null), kg).last().spoken)
+
+        val behind = stats(entry(start, 82.4f), entry(day57, 80.3f))
+        assertEquals("section 6 lists the projected finish", Tone.BAD, Format.tiles(behind, kg).last().tone)
+    }
+
+    /** It had "—" under "Per day" and under "On pace" for as long as the goal was held. */
+    @Test
+    fun `a reached plan says how the week went and how long the goal is held`() {
+        fun held(days: Long, now: Float = 75.0f) = stats(
+            entry(start, 82.4f), entry(day57, 75.0f), entry(day57.plusDays(days), now),
+            today = day57.plusDays(days),
+        )
+        assertEquals("Reached" to "today", tiles(held(0)).last())
+        assertEquals("Held for" to "1 day", tiles(held(1)).last())
+        assertEquals(
+            listOf("Goal" to "75.0 kg", "vs last week" to "+0.2", "Held for" to "9 days"),
+            tiles(held(9, now = 75.2f).copy(weekChangeKg = -0.2f)),
+        )
+        assertEquals(
+            "a weight that went back up is not held", "Since goal" to "9 days", tiles(held(9, now = 79f)).last(),
+        )
+    }
+
+    @Test
+    fun `a plan without a date has the week in place of a day's share`() {
+        val s = PlanMath.stats(
+            undated,
+            listOf(entry(start, 82.4f), entry(day57.minusDays(7), 79.9f), entry(day57, 79.2f)), day57,
+        )
+        assertEquals(listOf("Left", "vs last week", "On pace"), tiles(s).map { it.first })
+        val week = Format.tiles(s, kg)[1]
+        assertEquals("−0.7", week.value)
+        assertEquals("0.7 kg down on last week", week.spoken)
+        assertEquals("the same colour as on Home", Format.weekTone(s, kg), week.tone)
+    }
+
+    /** Only the phone's maker decides whether a lock screen takes a widget. */
+    @Test
+    fun `the lock screen is offered only as far as the phone allows it`() {
+        assertTrue("if your phone" in Format.LOCK_SCREEN_OFFER)
+        assertTrue("on phones that" in Format.LOCK_SCREEN_NOTE)
+        WidgetKind.entries.forEach { kind ->
+            assertFalse(kind.title, "lock" in kind.title.lowercase())
+            assertFalse(kind.sizeLabel, "lock" in kind.sizeLabel.lowercase())
+        }
+        assertEquals("4×1 · Glance", WidgetKind.GLANCE.sizeLabel)
+        assertEquals("2×1 · Glance", WidgetKind.GLANCE_COMPACT.sizeLabel)
     }
 
     /**

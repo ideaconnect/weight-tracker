@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.domain.Units
@@ -74,7 +75,6 @@ import tech.idct.weighttracker.widget.WidgetKind
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
-import kotlin.math.abs
 
 /** A question in the middle of the window. What it holds is a [DialogPanel]. */
 @Composable
