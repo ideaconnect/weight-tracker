@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.e2e
 
 import android.content.Context
+import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -162,14 +163,24 @@ class AccountStepsTest : E2eTestBase() {
         val field = compose.onNodeWithTag("PASSWORD · AT LEAST 6 CHARACTERS")
         typeInto("PASSWORD · AT LEAST 6 CHARACTERS", PASSWORD)
         field.assertTextContains("•".repeat(PASSWORD.length))
+        // The keyboard is told as well: it shows what is typed among its suggestions, and learns it.
+        assertEquals(EditorInfo.TYPE_TEXT_VARIATION_PASSWORD, askedOfTheKeyboard())
         tapByDescription("Show password")
         field.assertTextContains(PASSWORD)
+        assertEquals("also while it can be read", EditorInfo.TYPE_TEXT_VARIATION_PASSWORD, askedOfTheKeyboard())
         tapByDescription("Hide password")
         field.assertTextContains("•".repeat(PASSWORD.length))
         tap("Create account")
         waitFor("Check your email")
         typeInto("CODE", " 123 456 7\n")
         compose.onNodeWithTag("CODE").assertTextContains("123456")
+    }
+
+    /** What kind of text the field with the cursor says it is for. */
+    private fun askedOfTheKeyboard(): Int = onActivity { activity ->
+        val asked = EditorInfo()
+        activity.window.decorView.findFocus().onCreateInputConnection(asked)
+        asked.inputType and EditorInfo.TYPE_MASK_VARIATION
     }
 
     /** The same with the app really left, which takes a start that can be left. */

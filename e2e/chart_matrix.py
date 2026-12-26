@@ -10,7 +10,7 @@ for the eye. Run it after touching the framing or the scale of either chart.
 
 import sys
 
-from device import FILES, PKG, ROOT, build_and_install, devices
+from device import FILES, PKG, ROOT, arguments, build_and_install, devices
 
 OUT = ROOT / "e2e" / "report" / "chart-matrix"
 TEST = "tech.idct.weighttracker.e2e.ChartMatrixTest"
@@ -35,6 +35,7 @@ def sheet(pictures, out):
 
 
 def main():
+    arguments(__doc__, "--skip-build")
     device = devices()[0]
     if "--skip-build" not in sys.argv:
         build_and_install([device])

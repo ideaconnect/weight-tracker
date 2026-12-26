@@ -61,10 +61,12 @@ import androidx.test.uiautomator.Until
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
-import org.junit.After
 import org.junit.Assert.assertNotEquals
+import org.junit.AssumptionViolatedException
 import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.data.account.SupabaseAuth
 import tech.idct.weighttracker.data.account.SupabaseClient
@@ -86,6 +88,7 @@ import tech.idct.weighttracker.ui.theme.WtTheme
 import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetPalette
+import tech.idct.weighttracker.widget.WidgetUpdater
 import tech.idct.weighttracker.work.Reminder
 import tech.idct.weighttracker.work.ReminderReceiver
 import java.io.File
@@ -151,37 +154,39 @@ abstract class E2eTestBase {
         if (realServer == null) standInAccount()
     }
 
-    @After
-    fun stopServer() {
-        SupabaseClient.urlForTests = null
-        if (serverStarted) server.close()
-    }
-
-    @After
-    fun tearDownScenario() {
-        scenario?.close()
-        scenario = null
-        AdConsent.platformForTests = null
-    }
-
     /**
-     * A scenario that failed half-way through a fortnight of time travel must not
-     * leave the emulator — and every scenario after it — living in the future.
+     * What is cleared up after a scenario, however it went, and what is kept of one that went
+     * wrong. A rule and not an `@After`: those have closed the app before anybody hears of a
+     * failure, and the picture of it showed the launcher.
      */
-    @After
-    fun restoreDeviceClock() {
-        runCatching { clock.release() }
-    }
+    @get:Rule(order = 1)
+    val ending = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) {
+            runCatching { device.takeScreenshot(File(pictures, "99-at-failure.png")) }
+        }
 
-    /**
-     * Cleanup belongs here, not at the end of the happy path: a scenario that
-     * failed half-way used to leave a live, verified account on the real project,
-     * reachable with a password committed in this repository.
-     */
-    @After
-    fun deleteOwnedAccounts() {
-        ownedAccounts.forEach { email -> runCatching { deleteUser(email) } }
-        ownedAccounts.clear()
+        /** To JUnit a test that was called off is one that passed. `run.py` looks for this file. */
+        override fun skipped(e: AssumptionViolatedException, description: Description) =
+            File(pictures, "skipped.txt").writeText(e.message.orEmpty())
+
+        override fun finished(description: Description) {
+            try {
+                scenario?.close()
+            } finally {
+                scenario = null
+                AdConsent.platformForTests = null
+                SupabaseClient.urlForTests = null
+                WidgetUpdater.pinsForTests = null
+                if (serverStarted) runCatching { server.close() }
+                // A scenario that failed half-way through a fortnight of time travel must not
+                // leave the emulator, and every scenario after it, living in the future.
+                runCatching { clock.release() }
+                // Nor a live, verified account on the real project, reachable with a password
+                // that is committed in this repository.
+                ownedAccounts.forEach { email -> runCatching { deleteUser(email) } }
+                ownedAccounts.clear()
+            }
+        }
     }
 
     /**
@@ -392,9 +397,10 @@ abstract class E2eTestBase {
         width: Dp? = null,
         fontScale: Float? = null,
         height: Dp? = null,
+        behind: Boolean = false,
         content: @Composable () -> Unit,
     ) = draw { _ ->
-        WeightTrackerTheme(themeChoice = ThemeChoice.LIGHT, behindPlan = false) {
+        WeightTrackerTheme(themeChoice = ThemeChoice.LIGHT, behindPlan = behind) {
             Window(width, height, fontScale) {
                 Box(Modifier.fillMaxSize().background(WtTheme.colors.background).safeDrawingPadding()) { content() }
             }
@@ -613,6 +619,15 @@ abstract class E2eTestBase {
     protected fun assertNotVisible(text: String) {
         val nodes = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes()
         check(nodes.isEmpty()) { "\"$text\" should not be on screen, but is" }
+    }
+
+    /** The same for three seconds, for a message that something still under way may bring. */
+    protected fun assertStaysAway(text: String) {
+        val until = SystemClock.uptimeMillis() + 3_000
+        while (SystemClock.uptimeMillis() < until) {
+            compose.waitForIdle()
+            assertNotVisible(text)
+        }
     }
 
     protected fun typeInto(tag: String, value: String) {
@@ -880,8 +895,9 @@ abstract class E2eTestBase {
     protected fun screenshot(name: String) {
         compose.waitForIdle()
         SystemClock.sleep(350)
-        val dir = File(app.getExternalFilesDir(null), "e2e").apply { mkdirs() }
         shot += 1
-        device.takeScreenshot(File(dir, "%02d-%s.png".format(shot, name)))
+        device.takeScreenshot(File(pictures, "%02d-%s.png".format(shot, name)))
     }
+
+    private val pictures get() = File(app.getExternalFilesDir(null), "e2e").apply { mkdirs() }
 }

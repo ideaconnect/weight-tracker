@@ -872,12 +872,14 @@ class FormatPlanCopyTest {
         assertEquals("Per week" to "0.03", Format.rateTile(s, kg))
         assertEquals("0.03 kg a week", Format.spokenRateTile(s, kg))
         assertEquals("in pounds it is still a figure", "0.01 lb / day needed", Format.rateNeeded(s, WeightUnit.LB))
+        assertEquals("0.03 kg per week from today", Format.rateFromToday(s.neededPerDay, kg))
 
         val less = stats(entry(start, 82.4f), entry(day57, 75.05f))
         assertFalse(less.reached)
         assertEquals("under 0.01 kg / week needed", Format.rateNeeded(less, kg))
         assertEquals("Per week" to "<0.01", Format.rateTile(less, kg))
         assertEquals("under 0.01 kg a week", Format.spokenRateTile(less, kg))
+        assertEquals("under 0.01 kg per week from today", Format.rateFromToday(less.neededPerDay, kg))
     }
 
     @Test
@@ -885,6 +887,7 @@ class FormatPlanCopyTest {
         val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertEquals("0.04 kg / day needed", Format.rateNeeded(s, kg))
         assertEquals("0.04 kg a day needed", Format.spokenRateNeeded(s, kg))
+        assertEquals("0.04 kg per day from today", Format.rateFromToday(s.neededPerDay, kg))
         assertEquals("0.04 kg", Format.neededPerDay(s, kg))
         assertEquals("0.31 kg", Format.neededPerWeek(s, kg))
         assertEquals("Per day" to "0.04", Format.rateTile(s, kg))

@@ -22,6 +22,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CountDownLatch
 
 /**
  * The one copy an account holds: when it is sent, whose it is, and what comes back out of it.
@@ -119,6 +120,65 @@ class CloudCopyTest : E2eTestBase() {
         assertNotVisible("The backup and this phone differ")
         assertEquals(78.6, lastKg(), 0.001)
         screenshot("own-copy-replaced-without-a-question")
+    }
+
+    /** The answer comes seconds later, and by then its message would lie on the keys or the buttons. */
+    @Test
+    fun aLateAnswerIsNotSaidOverWhatIsOpen() {
+        val open = mapOf<String, () -> Unit>(
+            "keypad" to {
+                device.pressBack()
+                tapTab("Home")
+                tapByDescription("Log weight")
+                waitFor("Save")
+            },
+            "question" to {
+                tapInScroll("Delete account")
+                waitFor("Delete this account?")
+            },
+        )
+        open.values.forEachIndexed { before, openIt ->
+            signedIn(backup = false)
+            val answer = CountDownLatch(1)
+            server.holds = "POST /rest/v1/backups" to answer
+            launchApp()
+            openAccount()
+            setTheBackupSwitch()
+            pollUntil(timeoutMs = 20_000) { server.holding }
+            openIt()
+            answer.countDown()
+            waitForUploads(before + 1)
+            pollUntil { !server.holding }
+            assertStaysAway("Backed up")
+            screenshot("nothing-over-the-${open.keys.elementAt(before)}")
+        }
+    }
+
+    /** The conflict comes up over a question that is still open once it is settled. */
+    @Test
+    fun theAnswerToOneQuestionIsNotSaidOverAnother() {
+        signedIn(backup = false)
+        server.holdsAnotherDevicesCopy(EMAIL)
+        launchApp()
+        openAccount()
+        waitFor("Last backup date:")
+        val answer = CountDownLatch(1)
+        server.holds = "GET /rest/v1/backups" to answer
+        setTheBackupSwitch()
+        pollUntil(timeoutMs = 20_000) { server.holding }
+        tapInScroll("Delete account")
+        waitFor("Delete this account?")
+        server.holds = null
+        answer.countDown()
+
+        waitFor("The backup and this phone differ")
+        tap("Keep this phone's data")
+        waitForUploads(1)
+        assertStaysAway("Backed up")
+        waitFor("Delete this account?")
+        screenshot("one-question-left")
+        tap("Cancel")
+        waitFor("Verified")
     }
 
     private fun expireToken() {

@@ -277,8 +277,8 @@ class FormatReminderTest {
     ) = Format.reminderLine(entries, plan, unit, on)
 
     /**
-     * Every state the card can be posted in, and both numbers in it wherever they fit. The
-     * sentences of [Format.reminderBody] lost the second one: the shade shows one line.
+     * Every state the card can be posted in, and both numbers in it. The sentences of
+     * [Format.reminderBody] lost the second one: the shade shows one line.
      */
     @Test
     fun `the collapsed line has the plan's number and the weight beside it`() {
@@ -292,37 +292,41 @@ class FormatReminderTest {
         val keptUp = listOf(entry(start, 82.4f), entry(LocalDate.of(2026, 7, 30), 75.6f))
 
         assertEquals("Log today's weight to start the chart.", line(emptyList()))
-        assertEquals("Yesterday 79.2 kg", line(off(yesterday, 79.2f), plan = null))
-        assertEquals("79.2 kg on 2026-08-20", line(off(before, 79.2f), plan = null))
+        assertEquals("79.2 kg yesterday", line(off(yesterday, 79.2f), plan = null))
+        assertEquals("79.2 kg on 08-20", line(off(before, 79.2f), plan = null))
+        val lastYear = listOf(entry(today.minusYears(1), 79.2f))
+        assertEquals("a year ago the month and the day are not enough", "79.2 kg on 2025-08-27", line(lastYear, plan = null))
 
-        assertEquals("Target 79.6 kg, yesterday 79.2 kg", line(off(yesterday, 79.2f)))
-        assertEquals("0.7 kg behind plan, 80.3 kg on 2026-08-20", line(off(before, 80.3f)))
-        assertEquals("0.4 kg ahead of plan, Health Connect 79.2 kg", line(listOf(entry(start, 82.4f), synced(79.2f))))
-        assertEquals("On plan, 79.6 kg on 2026-08-20", line(off(before, 79.6f)))
-        assertEquals("Starting from today, yesterday 82.4 kg", line(listOf(entry(yesterday, 82.4f)), fresh))
+        assertEquals("Target 79.6 kg, 79.2 kg yesterday", line(off(yesterday, 79.2f)))
+        assertEquals("0.7 kg behind, 80.3 kg on 08-20", line(off(before, 80.3f)))
+        assertEquals("0.4 kg ahead, 79.2 kg synced", line(listOf(entry(start, 82.4f), synced(79.2f))))
+        assertEquals("On plan, 79.6 kg on 08-20", line(off(before, 79.6f)))
+        assertEquals("Starts from today, 82.4 kg yesterday", line(listOf(entry(yesterday, 82.4f)), fresh))
 
         // Up is the good side here, and the target is a weight all the same.
-        assertEquals("Target 60.6 kg, yesterday 60.1 kg", line(listOf(entry(start, 58f), entry(yesterday, 60.1f)), gain))
+        assertEquals("Target 60.6 kg, 60.1 kg yesterday", line(listOf(entry(start, 58f), entry(yesterday, 60.1f)), gain))
         assertEquals(
-            "0.5 kg behind plan, 60.1 kg on 2026-08-25",
+            "0.5 kg behind, 60.1 kg on 08-25",
             line(listOf(entry(start, 58f), entry(today.minusDays(2), 60.1f)), gain),
         )
 
-        assertEquals("4.2 kg to the goal, yesterday 79.2 kg", line(off(yesterday, 79.2f), open))
-        assertEquals("Plan stopped, 81.0 kg on 2026-08-20", line(off(before, 81.0f)))
+        assertEquals("4.2 kg to go, 79.2 kg yesterday", line(off(yesterday, 79.2f), open))
+        assertEquals("Plan stopped, 81.0 kg on 08-20", line(off(before, 81.0f)))
         // The goal is the level to hold, so it is what the weight is read against.
-        assertEquals("Goal 75.0 kg, yesterday 74.9 kg", line(off(yesterday, 74.9f)))
+        assertEquals("Goal 75.0 kg, 74.9 kg yesterday", line(off(yesterday, 74.9f)))
         assertEquals(
-            "Goal 75.0 kg, yesterday 75.6 kg",
+            "Goal 75.0 kg, 75.6 kg yesterday",
             line(listOf(entry(start, 82.4f), entry(today.minusDays(2), 74.9f), entry(yesterday, 75.6f))),
         )
-        // Two numbers of its own already, so the weight waits for the whole card.
-        assertEquals("Target date passed, 0.5 kg to go", line(keptUp + entry(yesterday, 75.5f), lapsed))
+        assertEquals("0.5 kg to go, 75.5 kg yesterday, time is up", line(keptUp + entry(yesterday, 75.5f), lapsed))
     }
 
-    /** A line that is cut is the fault, so its length is a promise, in both units. */
+    /**
+     * A phone 360 dp wide with Android 13 shows "Target 79.6 kg, 79.4 kg y…". So whatever the
+     * weights and the unit are, the two numbers come before that.
+     */
     @Test
-    fun `the collapsed line always fits`() {
+    fun `the collapsed line has said both numbers before a narrow phone cuts it`() {
         val heavy = plan.copy(startKg = 142f, targetKg = 130f)
         val gain = plan.copy(startKg = 58f, targetKg = 65f)
         val plans = listOf(plan, heavy, gain).flatMap {
@@ -341,7 +345,15 @@ class FormatReminderTest {
                 }
             }
         }
-        val tooLong = lines.filter { it.length > Format.REMINDER_LINE_CHARS }
-        assertEquals("too long for one line", emptyList<String>(), tooLong)
+        val numbers = Regex("""\d+\.\d (kg|lb)""")
+        val cut = lines.filter { numbers.findAll(it).last().range.last >= 26 }
+        assertEquals("a number at the end of the line", emptySet<String>(), cut.toSet())
+        val single = lines.filter { numbers.findAll(it).count() < 2 }
+        // The weight alone is a card without a plan.
+        val words = listOf("On plan", "Plan stopped", "Starts from today")
+        assertEquals(
+            "a number is missing", emptyList<String>(),
+            single.filterNot { line -> words.any(line::startsWith) || numbers.matchesAt(line, 0) && ", " !in line },
+        )
     }
 }

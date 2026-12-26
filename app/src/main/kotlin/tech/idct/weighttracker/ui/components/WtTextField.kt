@@ -90,10 +90,16 @@ fun WtTextField(
             VisualTransformation.None
         },
         keyboardOptions = KeyboardOptions(
-            // Not NumberPassword: IMEs treat password fields as sensitive and
-            // hide the clipboard suggestion, which is how most people enter a
-            // code they just copied out of their mail app.
-            keyboardType = if (code) KeyboardType.Number else keyboardType,
+            keyboardType = when {
+                // Not NumberPassword: IMEs treat password fields as sensitive and
+                // hide the clipboard suggestion, which is how most people enter a
+                // code they just copied out of their mail app.
+                code -> KeyboardType.Number
+                // The dots are only what the app draws. Told that this is text, a keyboard shows
+                // the password among its suggestions and may learn it. Also while it is revealed.
+                password -> KeyboardType.Password
+                else -> keyboardType
+            },
             imeAction = imeAction,
         ),
         // Overriding this unconditionally left the IME's Done key inert on every

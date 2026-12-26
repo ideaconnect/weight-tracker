@@ -26,6 +26,7 @@ import tech.idct.weighttracker.ui.screens.WidgetsScreen
 import tech.idct.weighttracker.widget.SamplePlan
 import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.widget.WidgetKind
+import tech.idct.weighttracker.widget.WidgetUpdater
 import java.util.concurrent.ConcurrentHashMap
 
 /** The gallery in the app: what it shows of each plan, and where it leads. */
@@ -202,5 +203,20 @@ class WidgetGalleryTest : E2eTestBase() {
         compose.onNodeWithTag("widget-GLANCE").performScrollTo().performClick()
         waitFor("Add the 4×1 glance")
         assertTrue(shows("Add to home screen"))
+    }
+
+    /** Some launchers take no widget from an app, and a button that does nothing would not say so. */
+    @Test
+    fun aLauncherThatTakesNoWidgetsIsNamed() {
+        WidgetUpdater.pinsForTests = false
+        resetApp(seed = true, unlock = true)
+        launchApp()
+        openWidgetGallery()
+        compose.onNodeWithTag("widget-RING").performScrollTo().performClick()
+        waitFor("Add to home screen")
+        tap("Add to home screen")
+        waitFor("Your launcher doesn't support adding widgets from apps")
+        waitUntilGone("Add to home screen")
+        screenshot("a-launcher-without-widgets")
     }
 }

@@ -394,11 +394,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What was just done, or has come of it, once there is an answer. */
-    private fun confirm(done: String) = confirm(Toast(done))
+    private fun confirm(done: String, since: Int = endingsLeft) = confirm(Toast(done), since)
 
-    /** Not said where a sheet or a question was opened in the meantime: it would lie on its buttons. */
-    private fun confirm(message: Toast) {
-        if (overlay is Overlay.None) show(message)
+    /**
+     * Not said where a sheet or a question was opened in the meantime: it would lie on its
+     * buttons. Nor where an ending was read and left [since], which is then the older news.
+     */
+    private fun confirm(message: Toast, since: Int = endingsLeft) {
+        if (overlay is Overlay.None && accountQuestion == null && endingsLeft == since) show(message)
+    }
+
+    /** The Account screen has questions of its own, which are not an [Overlay]. */
+    private var accountQuestion: Any? = null
+
+    /** [question] names this opening of it, so that a screen on its way out closes only its own. */
+    fun questionOpened(question: Any) {
+        accountQuestion = question
+        hideMessage()
+    }
+
+    fun questionClosed(question: Any) {
+        if (accountQuestion === question) accountQuestion = null
+    }
+
+    /**
+     * Said here and not left to the screen, which closes its question when it is drawn next:
+     * a quick server has answered by then, and nobody heard that the backup was deleted.
+     */
+    private fun questionAnswered() {
+        accountQuestion = null
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -459,6 +483,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun writeDown(kg: Float, day: LocalDate, message: suspend () -> String) {
         viewModelScope.launch {
+            val since = endingsLeft
             repo.saveManualEntry(day, kg)
             // The sheet closes on the save, not on everything that follows it. The
             // write-back and the widget redraw below take as long as Health Connect
@@ -474,7 +499,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // only changes the numbers in it.
             if (day == LocalDate.now()) Reminder.answered(getApplication())
             else Reminder.refreshIfShowing(getApplication())
-            confirm(message())
+            // The weight may have ended the plan, and the ending be read and left by now.
+            confirm(message(), since)
         }
     }
 
@@ -493,6 +519,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteEntry(date: LocalDate) {
         viewModelScope.launch {
+            val since = endingsLeft
             repo.deleteEntry(date)
             dismissOverlay()
             syncService.deleteWritten(date)
@@ -501,7 +528,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Reminder.refreshIfShowing(getApplication())
             // The tombstone is the part worth saying: the row is gone AND the day
             // is now held empty against the next sync.
-            confirm("Entry removed · the day stays empty until you log it")
+            confirm("Entry removed · the day stays empty until you log it", since)
         }
     }
 
@@ -522,11 +549,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return false
         }
         viewModelScope.launch {
+            val since = endingsLeft
             // As it is by now, and not at all once it has been deleted.
             repo.savePlan((repo.plan() ?: return@launch).changed())
             WidgetUpdater.updateAll(getApplication())
             Reminder.refreshIfShowing(getApplication())
-            confirm(Format.planSaved(widgetsShowIt()))
+            confirm(Format.planSaved(widgetsShowIt()), since)
         }
         return true
     }
@@ -557,6 +585,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return false
         }
         viewModelScope.launch {
+            val since = endingsLeft
             if (start is PlanStart.New) repo.startPlan(start.plan) else repo.saveManualEntry(today, kg)
             // Closed on what is stored, not on the fan-out after it — see saveWeight.
             dismissOverlay()
@@ -570,7 +599,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     start is PlanStart.New -> "Plan started from $weight today"
                     start is PlanStart.OldGoesOn && start.stats.reached -> "Logged $weight"
                     else -> "Logged $weight · your plan goes on"
-                }
+                },
+                since,
             )
         }
         return true
@@ -780,6 +810,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * still signed in to an account that was gone.
      */
     private fun leaveAccount(way: Leaving, done: String, leave: suspend () -> String?) {
+        questionAnswered()
         if (leaving != null) return
         leaving = way
         accountError = null
@@ -790,7 +821,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (failure == null) {
                 forgetAccountTalk()
                 repo.updateSettings { it.copy(signedInEmail = null, backupEnabled = false) }
-                showToast(done)
+                confirm(done)
             } else {
                 sessionEndExpected = false
                 // For whoever has left the screen that shows [accountError].
@@ -819,6 +850,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun answerBackupQuestion(yes: Boolean) {
+        questionAnswered()
         backupQuestionOpen = false
         if (yes) setBackupEnabled(true)
     }
@@ -830,6 +862,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun putOffBackupConflict() {
+        questionAnswered()
         backupConflictPutOff = true
     }
 
@@ -848,10 +881,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Restore runs here rather than in the screen's own scope: on the composable's
      * scope, navigating away cancelled it half-way through replacing the database.
      */
-    fun backupRestore() =
+    fun backupRestore() {
+        questionAnswered()
         runBackup("Everything restored from the backup") { backup.restore() }
+    }
 
-    fun backupClear() = runBackup("Backed-up data deleted, backup is off") { backup.clear() }
+    fun backupClear() {
+        questionAnswered()
+        runBackup("Backed-up data deleted, backup is off") { backup.clear() }
+    }
 
     private fun runBackup(successMessage: String, block: suspend () -> BackupService.Result) {
         if (backupBusy) return
@@ -880,7 +918,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 backupMessage = null
                 if (successMessage != null) {
                     WidgetUpdater.updateAll(getApplication())
-                    showToast(successMessage)
+                    confirm(successMessage)
                 }
             }
 
@@ -905,14 +943,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- celebration -------------------------------------------------------
 
+    /** How often one was read and left. */
+    private var endingsLeft = 0
+
+    /**
+     * What was done before the ending is old by the time it is left, and would be said on the
+     * button of the next screen. What went wrong is still news.
+     */
+    private fun leaveEnding() {
+        endingsLeft++
+        if (toast?.failed == false) hideMessage()
+    }
+
     /** §12: once. Dismissing writes the plan's key so it never replays. */
     fun dismissSuccess() {
+        leaveEnding()
         val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(celebratedPlanKey = key) })
     }
 
     /** The same bookkeeping for the ending that is not a celebration. */
     fun dismissMissed() {
+        leaveEnding()
         val key = ui.value.plan?.key ?: return
         mutateSettings({ it.copy(missedPlanKey = key) })
     }

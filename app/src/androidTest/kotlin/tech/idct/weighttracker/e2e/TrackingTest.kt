@@ -2,7 +2,11 @@ package tech.idct.weighttracker.e2e
 
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -129,6 +133,17 @@ class TrackingTest : E2eTestBase() {
         assertEquals("the fixture's week", Tone.GOOD, Format.weekTone(stats, WeightUnit.KG))
         assertEquals(colours.onTrack, colourOf(Format.weekChange(stats, WeightUnit.KG)))
         assertEquals(colours.behind, colourOf(Format.aheadLine(stats, WeightUnit.KG)))
+        // The readings, their band and the mark on today, and nothing left in the other colour.
+        val chart = compose.onNodeWithTag("chart").captureToImage().toPixelMap()
+        val drawn = (0 until chart.height).flatMap { y -> (0 until chart.width).map { x -> chart[x, y] } }
+        val under = drawn.groupingBy { it }.eachCount().maxBy { it.value }.key
+        listOf(1f to "the readings", 0.8f to "the mark on today", 0.09f to "the band").forEach { (alpha, what) ->
+            fun count(status: Color) = status.copy(alpha = alpha).compositeOver(under).let { ink ->
+                drawn.count { abs(it.red - ink.red) + abs(it.green - ink.green) + abs(it.blue - ink.blue) < 0.012f }
+            }
+            assertTrue("$what in amber: ${count(colours.behind)} px", count(colours.behind) > 200)
+            assertEquals("$what in green", 0, count(colours.onTrack))
+        }
         screenshot("behind-home")
         tapTab("Plan")
         waitFor("Left to go")
@@ -511,6 +526,17 @@ class TrackingTest : E2eTestBase() {
         waitFor("0.04 kg per day from today")
         waitFor("The plan line runs at 0.34 kg a week", substring = true)
         screenshot("plan-draft-steady")
+
+        // From 82.4 and now at 79.2, a goal of 79.5 is met: no rate from today, and none of nought.
+        repeat(9) { tap("+") }
+        waitFor("Goal reached")
+        listOf("per day from today", "per week from today", "kcal").forEach(::assertNotVisible)
+        screenshot("plan-draft-goal-met")
+        tapInScroll("At a pace")
+        waitFor("Goal reached")
+        tapInScroll("By a date")
+        repeat(9) { tap("−") }
+        waitFor("a steady pace", substring = true)
 
         // Down to a pace more than most guidance suggests, one 0.5 kg step at a time.
         repeat(26) { tap("−") }

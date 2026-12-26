@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from device import PKG, ROOT, devices
+from device import PKG, ROOT, arguments, devices
 
 RELEASE = PKG.removesuffix(".debug")
 TESTS = "tech.idct.weighttracker.outside"
@@ -96,7 +96,7 @@ CHECKS = {"coming-back": coming_back, "restart": restart, "release": release}
 
 
 def main():
-    names = sys.argv[1:] or list(CHECKS)
+    names = arguments(__doc__) or list(CHECKS)
     unknown = [n for n in names if n not in CHECKS]
     if unknown:
         sys.exit(f"unknown: {', '.join(unknown)}. There are {', '.join(CHECKS)}.")

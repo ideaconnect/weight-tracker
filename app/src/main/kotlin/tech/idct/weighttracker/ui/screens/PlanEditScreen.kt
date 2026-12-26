@@ -123,6 +123,8 @@ fun PlanEditScreen(
     // A new one begins at a weight that is provisional here and confirmed by the start dialog.
     val draft = edited ?: PlanMath.newPlan(today, currentKg, targetKg, mode, targetDate, ratePerWeek)
     val nowhere = PlanMath.validateTarget(draft.startKg, targetKg) != null
+    // The weight there is meets an easier goal already, and then nothing is asked for from today.
+    val met = edited != null && PlanMath.stats(edited, state.entries, today).reached
 
     // A goal at the start weight is refused only where that weight is known: judged on the last
     // weigh-in, it shut out somebody who once stopped at 75.0, is back at 77.5 and wants 75.0 again.
@@ -202,7 +204,7 @@ fun PlanEditScreen(
                         val perWeek = PlanMath.asked(draft.copy(targetDate = option)).planRatePerDay * 7f
                         DateOptionRow(
                             date = option.format(Format.isoDate),
-                            note = if (nowhere) "" else "${Units.format(perWeek, unit, 2)} ${unit.label}/wk",
+                            note = if (nowhere) "" else "${Format.rate(perWeek, unit)}/wk",
                             selected = option == targetDate,
                             onClick = { pickedDate = option },
                         )
@@ -220,14 +222,16 @@ fun PlanEditScreen(
                         "Pick one, or start without: with your weight it is set for about " +
                             "${Units.formatWithUnit(PlanMath.OFFERED_PACES[USUAL_DATE], unit)} a week.",
                     )
+                } else if (met) {
+                    GoalIsMet()
                 } else if (!nowhere) {
                     // Two different figures, and they are not interchangeable: what the user
                     // must do from today, and what the plan line itself runs at.
                     val perDay = abs(currentKg - targetKg) / PlanMath.dayIndex(today, targetDate)
                     val perWeek = PlanMath.asked(draft).planRatePerDay * 7f
                     Consequence(
-                        "${Units.formatWithUnit(perDay, unit, 2)} per day from today",
-                        "The plan line runs at ${Units.formatWithUnit(perWeek, unit, 2)} " +
+                        Format.rateFromToday(perDay, unit),
+                        "The plan line runs at ${Format.rate(perWeek, unit)} " +
                             "a week, drawn on the chart as the dashed line.",
                     )
                 }
@@ -258,7 +262,8 @@ fun PlanEditScreen(
                 }
                 // Asked of PlanMath rather than recomputed, so the date previewed here is
                 // the date the saved plan derives.
-                PlanMath.targetDate(draft)?.takeIf { !nowhere }?.let { date ->
+                if (met) GoalIsMet()
+                else PlanMath.targetDate(draft)?.takeIf { !nowhere }?.let { date ->
                     Consequence(
                         "Target reached around ${date.format(Format.isoDate)}",
                         "Fixing the pace lets the date move. The chart still draws the plan line.",
@@ -275,7 +280,7 @@ fun PlanEditScreen(
 
         // What it asks for in energy, under the controls that decide it and above the button
         // that commits it.
-        if (problem == null) effort(draft)?.let { PlanNoteText(it, Modifier.padding(horizontal = 4.dp)) }
+        if (problem == null && !met) effort(draft)?.let { PlanNoteText(it, Modifier.padding(horizontal = 4.dp)) }
         Spacer(Modifier.height(4.dp))
         PrimaryButton(
             label = if (edited == null) "Start this plan" else "Save plan",
@@ -339,6 +344,12 @@ private fun Field(label: String, content: @Composable ColumnScope.() -> Unit) {
         content()
     }
 }
+
+@Composable
+private fun GoalIsMet() = Consequence(
+    "Goal reached",
+    "The weight you logged last meets it, so the plan ends when you save it.",
+)
 
 /** What follows from the choice above it. */
 @Composable

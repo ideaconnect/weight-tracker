@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -621,6 +622,9 @@ class ScreenSpeechTest : E2eTestBase() {
         rows.forEach { row ->
             assertTrue("a history row is not a sentence: \"$row\"", shaped.matches(row))
         }
+        // And what a double tap does, which the pencil at its end shows to everybody else.
+        val row = compose.onAllNodes(hasContentDescription(rows.first())).onFirst().fetchSemanticsNode()
+        assertEquals("edit", row.config[SemanticsActions.OnClick].label)
     }
 
     private companion object {

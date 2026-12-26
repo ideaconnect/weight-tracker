@@ -25,7 +25,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.R
+import tech.idct.weighttracker.domain.PlanMath
+import tech.idct.weighttracker.domain.Point
 import tech.idct.weighttracker.domain.WeightUnit
+import tech.idct.weighttracker.ui.chart.Plot
 import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetLook
@@ -35,6 +38,7 @@ import tech.idct.weighttracker.widget.card
 import tech.idct.weighttracker.widget.chartFrame
 import tech.idct.weighttracker.widget.launchIntent
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -183,6 +187,86 @@ class WidgetLookTest {
     ): Bitmap = WidgetPainter.sparkline(
         720, heightDp * 2, chartFrame(app, data.stats!!, data), data.stats!!, day, density = 2f, axes = axes,
     )
+
+    private fun plan(off: Float, last: Float = off): WidgetData = WidgetStates.kilograms.running.let { data ->
+        val plan = data.plan!!
+        val line = data.entries.mapIndexed { day, entry ->
+            val on = PlanMath.planKgAt(plan, day)
+            entry.copy(kg = on + if (day == data.entries.lastIndex) last else off * day / data.entries.lastIndex)
+        }
+        data.copy(entries = line, stats = PlanMath.stats(plan, line, data.today))
+    }
+
+    /**
+     * Every line on it, where [ChartFrame] has it, on a chart without scales: that one is all
+     * plot. The colours are judged loosely, because most of these lines let through what is
+     * under them.
+     */
+    @Test
+    fun aChartDrawsThePlanTheReadingsAndWhereTheyLead() = mapOf(
+        "ahead" to plan(off = -1.5f), "behind" to plan(off = 0.5f, last = 0.7f),
+    ).forEach { (name, data) ->
+        val stats = data.stats!!
+        assertEquals("the case itself", name == "behind", stats.behind)
+        val palette = WidgetPalette(dark = false, behind = stats.behind)
+        val frame = chartFrame(app, stats, data)
+        val win = frame.sparkline
+        val weights = frame.weights(win)
+        val (width, height) = 720 to 400
+        val chart = WidgetPainter.sparkline(width, height, frame, stats, palette, density = 2f)
+        val plot = Plot(
+            left = 6f, top = 10f, width = width - 12f - 5.2f, height = height - 20f, win = win,
+            lo = weights.lo, hi = weights.hi + maxOf(0.2f, (weights.hi - weights.lo) * 0.04f),
+        )
+
+        fun Int.hasHueOf(colour: Int) =
+            listOf<(Int) -> Int>(Color::red, Color::green, Color::blue).all { abs(it(this) - it(colour)) < 26 }
+        fun Int.isLike(colour: Int) = Color.alpha(this) > 150 && hasHueOf(colour)
+
+        /** How much of a line has [colour], pixel by pixel from its first day to its last. */
+        fun share(line: List<Point>, from: Float, colour: Int): Float {
+            val seen = (plot.x(from).toInt() + 1 until plot.x(line.last().day).toInt()).map { x ->
+                val day = win.x0 + (x + 0.5f - plot.left) / plot.width * win.width
+                val i = line.indexOfLast { it.day <= day }.coerceIn(0, line.size - 2)
+                val (a, b) = line[i] to line[i + 1]
+                chart.getPixel(x, plot.y(a.kg + (b.kg - a.kg) * (day - a.day) / (b.day - a.day)).toInt())
+            }
+            return seen.count { it.isLike(colour) }.toFloat() / seen.size
+        }
+
+        val today = frame.today.toFloat()
+        val planLine = frame.planLine(win)
+        val readings = frame.readings.map { (day, entry) -> Point(day.toFloat(), entry.kg) }
+        val trend = frame.trendLine(win)
+        assertTrue("$name: the readings", share(readings, readings.first().day, palette.accent) > 0.95f)
+        assertTrue("$name: the plan, dashed", share(planLine, today + 3, palette.muted) in 0.35f..0.75f)
+        assertTrue("$name: the trend, dotted and in its own colour", share(trend, today + 3, palette.trend) in 0.2f..0.6f)
+
+        val mark = plot.x(today).toInt()
+        val dashes = (plot.top.toInt() until plot.bottom.toInt()).count { chart.getPixel(mark, it).isLike(palette.accent) }
+        assertTrue("$name: today, $dashes px of it", dashes > plot.height * 0.35f)
+
+        // The band is only a tint, as wide as the plan allows and no wider.
+        val ahead = (frame.today + 8 until win.x1.toInt() - 8)
+        fun tint(day: Int, off: Float) = chart.getPixel(plot.x(day.toFloat()).toInt(), plot.y(PlanMath.planKgAt(stats.plan, day) + off).toInt())
+        val band = ahead.map { tint(it, 0.3f) }.filter { Color.alpha(it) in 1..60 && it.hasHueOf(palette.accent) }
+        assertTrue("$name: the band", band.size > ahead.count() * 0.8f)
+        assertTrue("$name: and nothing over it", ahead.count { tint(it, 0.8f) == 0 } > ahead.count() * 0.7f)
+
+        val other = WidgetPalette(dark = false, behind = !stats.behind).accent
+        assertEquals("$name: nothing in the other colour", 0, chart.count(other))
+    }
+
+    /** The latest dot is larger than the others, and on the first day it stands on the axis. */
+    @Test
+    fun onTheFirstDayTheWeightBesideTheDotIsWhole() = listOf(1f, 1.5f, 2f).forEach { fontScale ->
+        val chart = chart(200, axes(fontScale), WidgetStates.kilograms.startedToday)
+        val rows = 0 until chart.height * 3 / 4
+        val dot = rows.flatMap { y -> (0 until chart.width).filter { chart.getPixel(it, y) == day.accent } }.min()
+        // They all end below each other, and most of them have no dot beside them.
+        val figures = rows.flatMap { y -> (0 until dot + 8).filter { chart.getPixel(it, y) == day.muted } }.max()
+        assertTrue("at ${fontScale}x they end at $figures and the dot begins at $dot", figures + 2 <= dot)
+    }
 
     /** The height of the tallest figure in the gutter left of the plot, in pixels. */
     private fun figureHeight(chart: Bitmap): Int {

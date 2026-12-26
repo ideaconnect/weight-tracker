@@ -362,7 +362,7 @@ object Format {
     fun spokenWeekPace(stats: PlanStats, unit: WeightUnit): String {
         if (stats.reached || !stats.dated) return weekPace(stats, unit).lowercase()
         val verb = if (stats.hasRate) "asks" else "asked"
-        return "the plan $verb ${Units.format(stats.planRatePerDay * 7f, unit, 2)} ${unit.label} a week"
+        return "the plan $verb ${rate(stats.planRatePerDay * 7f, unit)} a week"
     }
 
     /**
@@ -426,7 +426,7 @@ object Format {
         !stats.dated -> "Open-ended goal"
         else -> {
             val verb = if (stats.hasRate) "asks" else "asked"
-            "Plan $verb ${Units.format(stats.planRatePerDay * 7f, unit, 2)} / week"
+            "Plan $verb ${bareRate(stats.planRatePerDay * 7f, unit)} / week"
         }
     }
 
@@ -464,13 +464,18 @@ object Format {
     /** What the plan still asks for, and per what. */
     private class Asked(val kg: Float, val per: String)
 
+    private fun asked(stats: PlanStats, unit: WeightUnit): Asked = asked(stats.neededPerDay, unit)
+
     /** By the day, or by the week when a day's share is too small to print. */
-    private fun asked(stats: PlanStats, unit: WeightUnit): Asked =
-        if (Units.isNoChange(stats.neededPerDay, unit, 2)) Asked(stats.neededPerWeek, "week")
-        else Asked(stats.neededPerDay, "day")
+    private fun asked(perDay: Float, unit: WeightUnit): Asked =
+        if (Units.isNoChange(perDay, unit, 2)) Asked(perDay * 7f, "week") else Asked(perDay, "day")
+
+    /** What a date in the editor would ask for, in the figure Home has once it is saved. */
+    fun rateFromToday(perDay: Float, unit: WeightUnit): String =
+        asked(perDay, unit).let { "${rate(it.kg, unit)} per ${it.per} from today" }
 
     /** A rate to two decimals. One too small for that still asks for something. */
-    private fun rate(kg: Float, unit: WeightUnit): String =
+    fun rate(kg: Float, unit: WeightUnit): String =
         if (Units.isNoChange(kg, unit, 2)) "under 0.01 ${unit.label}" else Units.formatWithUnit(kg, unit, 2)
 
     /** The Plan screen's two rows. Only a running plan asks for anything. */
@@ -484,9 +489,12 @@ object Format {
     fun rateTile(stats: PlanStats, unit: WeightUnit): Pair<String, String> {
         if (!stats.hasRate) return "Per day" to "—"
         val asked = asked(stats, unit)
-        val figure = if (Units.isNoChange(asked.kg, unit, 2)) "<0.01" else Units.format(asked.kg, unit, 2)
-        return "Per ${asked.per}" to figure
+        return "Per ${asked.per}" to bareRate(asked.kg, unit)
     }
+
+    /** [rate] where the unit is said elsewhere. */
+    private fun bareRate(kg: Float, unit: WeightUnit): String =
+        if (Units.isNoChange(kg, unit, 2)) "<0.01" else Units.format(kg, unit, 2)
 
     /** And aloud, where there is no column heading to borrow the unit from. */
     fun spokenRateTile(stats: PlanStats, unit: WeightUnit): String =
@@ -876,36 +884,38 @@ object Format {
         return parts.joinToString(" ")
     }
 
-    /** What the one line of a collapsed notification holds at the default text size. */
-    const val REMINDER_LINE_CHARS = 45
-
     /**
      * [reminderBody] in one line, for a card that is not opened: the plan's number, then the
-     * weight to hold against it. Where the two do not fit, the first one stands alone. The
-     * sentences are a tap away, and cut in the middle they lost the second number.
+     * weight to hold against it. The sentences are a tap away, and cut in the middle they lost
+     * the second number. A phone 360 dp wide with Android 13 cuts the line after 25 characters
+     * or so, and by then both numbers are said. What it cuts is the word for when the weight is
+     * from.
      */
     fun reminderLine(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
         val last = entries.lastOrNull { !it.date.isAfter(today) }
             ?: return reminderBody(entries, plan, unit, today)
         val weight = Units.formatWithUnit(last.kg, unit)
         val weighed = when {
-            last.date == today.minusDays(1) -> "yesterday $weight"
+            last.date == today.minusDays(1) -> "$weight yesterday"
+            last.date > today.minusYears(1) && last.date < today -> "$weight on ${last.date.format(monthDay)}"
             last.date < today -> "$weight on ${last.date.format(isoDate)}"
-            else -> "Health Connect $weight"
+            else -> "$weight synced"
         }
-        val aim = plan?.let { PlanMath.stats(it, entries, today) }?.let { stats ->
+        val stats = plan?.let { PlanMath.stats(it, entries, today) }
+        val aim = stats?.let {
             when {
                 stats.reached -> spokenGoal(stats, unit)
                 stats.stopped -> STOPPED
+                stats.targetDatePassed || !stats.dated ->
+                    "${Units.formatWithUnit(stats.leftKg, unit)} to go"
                 // Before the scale, off yesterday's weight, there is no verdict: see reminderBody.
-                stats.hasRate && stats.scheduleStarted && last.date == today.minusDays(1) ->
+                stats.scheduleStarted && last.date == today.minusDays(1) ->
                     "target ${Units.formatWithUnit(stats.planKgToday, unit)}"
-                else -> planVerdict(stats, unit)
+                else -> aheadLine(stats, unit)
             }
         }
-        val both = listOfNotNull(aim, weighed).joinToString(", ")
-        return (if (both.length <= REMINDER_LINE_CHARS) both else aim ?: weighed)
-            .replaceFirstChar { it.uppercaseChar() }
+        val over = "time is up".takeIf { stats?.missed == true }
+        return listOfNotNull(aim, weighed, over).joinToString(", ").replaceFirstChar { it.uppercaseChar() }
     }
 
     /**
@@ -1065,7 +1075,7 @@ object Format {
             PaceBasis.GENTLER -> "gentler than before"
             PaceBasis.SAME -> "the same pace as before"
         }
-        return "${Units.formatWithUnit(draft.planRatePerDay * 7f, unit, 2)} a week from " +
+        return "${rate(draft.planRatePerDay * 7f, unit)} a week from " +
             "${Units.formatWithUnit(suggested.plan.startKg, unit)}, $why."
     }
 

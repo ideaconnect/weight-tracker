@@ -263,7 +263,7 @@ class LayoutTest : E2eTestBase() {
     fun theRarerQuestionsKeepTheirButtons() = largeText.forEach { scale ->
         val at = "at ${scale}x"
         fun drawn(content: @Composable () -> Unit) =
-            show(smallest.first, scale, smallest.second, content)
+            show(smallest.first, scale, smallest.second, content = content)
 
         fun startWeight(
             need: StartWeightNeed,
@@ -396,7 +396,7 @@ class LayoutTest : E2eTestBase() {
             },
         )
         drawn.forEach { (name, screen) ->
-            show(smallest.first, scale, smallest.second, screen)
+            show(smallest.first, scale, smallest.second, content = screen)
             assertScreen("$name $at")
         }
     }
@@ -410,7 +410,9 @@ class LayoutTest : E2eTestBase() {
         val heavy = planInPounds(nowKg = 141.7f)
         for (width in listOf(320.dp, 360.dp)) for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
             val at = "on $width at ${scale}x"
-            show(width, scale) { WeightChart(heavy.entries, heavy.stats, heavy.settings.unit, heavy.today) }
+            show(width, scale, behind = heavy.stats?.behind == true) {
+                WeightChart(heavy.entries, heavy.stats, heavy.settings.unit, heavy.today)
+            }
             assertTextsAreWhole("the chart $at")
             val chart = compose.onNodeWithTag("chart")
             for (across in listOf(0.15f, 0.55f, 0.95f)) {

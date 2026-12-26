@@ -235,6 +235,8 @@ class PlanSetupTest : E2eTestBase() {
         waitFor("A new plan")
         waitFor("73.0")
         waitFor("A plan to lose 1.8 kg. Starts today, from the 74.8 kg you logged.")
+        // What the ending kept back is not said now, over the button of this screen.
+        assertStaysAway("Logged 74.8 kg")
         screenshot("the-next-goal")
         tapInScroll("Start this plan")
         waitFor("Lost so far")
@@ -433,7 +435,8 @@ class PlanSetupTest : E2eTestBase() {
         waitFor("Target weight")
         assertEquals(other.toString(), chosenDate())
         tapInScroll("Save plan")
-        waitFor("Plan saved · chart and widgets updated")
+        // The widgets are locked here, so the message does not speak of them.
+        waitFor("Plan saved · chart updated")
         assertEquals(other, plan().targetDate)
 
         openEditor()

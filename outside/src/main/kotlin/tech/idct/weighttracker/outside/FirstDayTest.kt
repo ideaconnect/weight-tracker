@@ -26,11 +26,13 @@ class FirstDayTest : OutsideTestBase() {
         tap("Log first weight")
         "82.4".forEach { tapKey(it) }
         tap("Save")
+        // The sheet shows the same weight, and takes no taps on its way out.
+        assertTrue("the sheet closes", device.wait(Until.gone(By.pkg(app).desc("decimal point")), 10_000))
         waitFor("82.4")
 
         tap("Set a goal")
         waitFor("Target weight")
-        repeat(4) { tapDescribed("Lower the target") }
+        repeat(4) { tapDescribed("Lower by 0.5") }
         tap("Start this plan")
         if (isShown("What do you weigh today?")) tapLast("Start this plan")
         waitFor("Lost so far")
