@@ -76,6 +76,10 @@ class TrackingTest : E2eTestBase() {
         waitFor("Delete every entry and your plan?")
         waitFor("removed from this phone and cannot be recovered", substring = true)
         screenshot("confirm-wipe")
+        tap("Keep my data")
+        waitUntilGone("Delete every entry and your plan?")
+        assertTrue("nothing was deleted", runBlocking { repo.entries().isNotEmpty() && repo.plan() != null })
+        tap("Delete all data")
         tap("Delete everything")
 
         waitFor("All data deleted")

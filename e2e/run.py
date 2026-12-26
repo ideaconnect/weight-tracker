@@ -62,6 +62,8 @@ SCENARIOS = [
      "Signing in to an address that was never verified while the mail limit is reached: no code is promised, and the reason is there."),
     ("account-form-kept", "AccountStepsTest#theFormIsStillThereAfterTheMailWasRead",
      "The address, the panel and half a code survive the screen being rebuilt; a code read too late is refused and a new one works."),
+    ("account-typing", "AccountStepsTest#aPasswordCanBeSeenAndACodePasted",
+     "The eye shows the password and hides it again; a code pasted with spaces keeps its six digits."),
     ("account-mail-trip", "AccountStepsTest#theCodePanelWaitsWhileTheMailIsRead",
      "Leave the app for the mail and come back: the code panel is still there, with the address."),
     ("sign-in-offline", "AccountStepsTest#signingInWithoutAConnectionKeepsWhatWasTyped",
