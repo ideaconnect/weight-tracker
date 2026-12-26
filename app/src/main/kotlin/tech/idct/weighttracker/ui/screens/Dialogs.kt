@@ -328,7 +328,7 @@ fun NotificationPreview(
             ) {
                 Text(
                     java.time.LocalDate.now().format(
-                        java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM", java.util.Locale.getDefault())
+                        java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM", java.util.Locale.US)
                     ),
                     style = TextStyle(fontSize = 12.5.sp),
                     color = androidx.compose.ui.graphics.Color(0xCCEDEDED),

@@ -658,7 +658,7 @@ fun WeightChart(
                             color = colors.onSurface,
                         )
                         Text(
-                            (if (diff >= 0) "−" else "+") + Units.format(abs(diff), unit),
+                            Format.distance(entry.kg - planAt, unit),
                             style = TextStyle(
                                 fontFamily = RobotoMono,
                                 fontSize = 10.sp,

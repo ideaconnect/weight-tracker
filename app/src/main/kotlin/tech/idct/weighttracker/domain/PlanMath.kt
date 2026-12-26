@@ -195,15 +195,6 @@ data class PlanStats(
     // so a week later it was still reporting a race that was over.
 
     /**
-     * The level to show as today's, which is the goal itself once it is reached.
-     *
-     * [planKgToday] is a point on a line drawn to somewhere the reader has already
-     * arrived: reach 75.0 on day 57 of a 152-day plan and the line still says 79.6
-     * that morning, which is not a number anybody is being asked to hit.
-     */
-    val todaysLevelKg: Float get() = if (reached) targetKg else planKgToday
-
-    /**
      * Within the same threshold of the goal that [onPlan] allows around the plan
      * line, on either side. Neither over nor under is a verdict at 0.0 kg.
      */
