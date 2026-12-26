@@ -411,6 +411,8 @@ abstract class E2eTestBase {
     /** As Android moves the app when something else covers it, or takes its place. */
     protected fun moveTo(state: Lifecycle.State) {
         checkNotNull(scenario) { "launchApp first" }.moveToState(state)
+        // The activity is there a moment before those who watch its lifecycle hear of it.
+        instrumentation.waitForIdleSync()
     }
 
     protected fun <T : Any> onActivity(read: (MainActivity) -> T): T {
