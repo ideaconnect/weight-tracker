@@ -241,7 +241,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-A hundred and forty-four scenarios drive the real UI on an emulator — accounts (sign-up
+A hundred and fifty-nine scenarios drive the real UI on an emulator — accounts (sign-up
 with the emailed code, login, password reset and change, email change, deletion), the
 backup round trip, Health Connect in both directions, manual logging, widget placement
 (in both status colours), deleting all data, the daily reminder (its screen, clock
