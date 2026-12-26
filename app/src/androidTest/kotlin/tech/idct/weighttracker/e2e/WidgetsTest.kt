@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -169,8 +170,11 @@ class WidgetsTest : E2eTestBase() {
         fun tapOnLauncher(text: String) {
             device.pressHome()
             assertTrue("\"$text\" is not on the launcher", onLauncher(text))
-            device.findObject(By.text(text)).click()
-            pollUntil(timeoutMs = 15_000, intervalMs = 200) { device.currentPackageName == app.packageName }
+            pollUntil(timeoutMs = 15_000, intervalMs = 1_000) {
+                val there = device.currentPackageName == app.packageName
+                if (!there) onScreen { device.findObject(By.text(text))?.click() }
+                there
+            }
         }
 
         tapOnLauncher("4.2 kg left")
@@ -222,9 +226,16 @@ class WidgetsTest : E2eTestBase() {
         }
     }
 
+    /** Null for something that the launcher redrew between finding it and asking about it. */
+    private fun <T> onScreen(ask: () -> T?): T? = try {
+        ask()
+    } catch (redrawn: StaleObjectException) {
+        null
+    }
+
     /** The colour [text] is written on, which is the commonest one around it. */
     private fun cardColour(text: String): Int? {
-        val bounds = device.findObject(By.text(text))?.visibleBounds ?: return null
+        val bounds = onScreen { device.findObject(By.text(text))?.visibleBounds } ?: return null
         val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
             .copy(Bitmap.Config.ARGB_8888, false)
         val pixels = IntArray(bounds.width() * bounds.height())
