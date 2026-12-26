@@ -118,6 +118,43 @@ class ChartScaleTest {
         assertEquals("165.0", ChartScale.label(165f))
     }
 
+    /**
+     * Every plot a phone or a launcher can make, with figures from the usual size to twice it.
+     * At twice, on the smallest phone, 79.4 and 80.0 ran into each other.
+     */
+    @Test
+    fun `the weights beside a plot never touch`() {
+        for (lo in listOf(59.6f, 74.4f, 75f, 79.4f, 161.4f, 176.37f)) for (span in listOf(1.2f, 2.3f, 4.1f, 8.3f, 12.9f, 28f)) {
+            for (height in 40..220 step 5) for (figure in listOf(9.5f, 12.4f, 19f)) for (goal in listOf(null, lo, lo + span * 0.3f)) {
+                val weights = ChartScale.labels(lo, lo + span, room = height / figure, goal = goal)
+                val name = "$lo and $span up, $height dp high, figures of $figure, goal $goal: $weights"
+                assertTrue(name, weights.size <= 6)
+                val all = (weights + listOfNotNull(goal)).sorted()
+                assertTrue("$name: a scale is two weights", height < 5 * figure || all.size >= 2)
+                all.zipWithNext { a, b ->
+                    assertTrue(name, (b - a) * height / span >= figure * 1.19f)
+                }
+            }
+        }
+    }
+
+    /** 82.4 to 75.0 kg on its first day, on the last 90: the plot is 100 dp high there. */
+    @Test
+    fun `at twice the text size fewer weights are named`() {
+        val large = ChartScale.labels(79.4f, 83.5f, room = 100f / 19f)
+        assertEquals(79.4f, large.first(), 0.001f)
+        assertTrue("$large", 80f !in large && large.size == 3)
+        assertEquals(6, ChartScale.labels(79.4f, 84.6f, room = 164f / 9.5f).size)
+    }
+
+    /** The goal has a figure of its own, in bold, and it takes the place of the one it would touch. */
+    @Test
+    fun `a weight next to the goal is left to the goal`() {
+        val weights = ChartScale.labels(74f, 80f, room = 10f, goal = 76.2f)
+        assertTrue("$weights", 76f !in weights && 74f in weights && 78f in weights)
+        assertTrue("on the floor as well", 75f !in ChartScale.labels(75f, 83f, room = 15f, goal = 75f))
+    }
+
     @Test
     fun `an empty range has no ticks`() {
         assertTrue(ChartScale.axis(80f, 80f, 6).ticks.isEmpty())

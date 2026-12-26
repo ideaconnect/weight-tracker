@@ -31,6 +31,35 @@ object ChartScale {
     /** Gridlines closer together than this are noise rather than a scale. */
     private const val GRID_LIMIT = 12
 
+    /** The most weights a plot names, however tall it is. */
+    private const val MOST_LABELS = 6
+
+    /** From one figure to the next, in heights of a figure: as they are counted, and at the least. */
+    private const val LABEL_PITCH = 1.6f
+    private const val LEAST_PITCH = 1.2f
+
+    /**
+     * The weights to print beside a plot from [lo] to [hi] that is as tall as [room] figures
+     * are, one on top of the other. The [goal] has a figure of its own, so a weight that it
+     * would touch is left to it.
+     */
+    fun labels(lo: Float, hi: Float, room: Float, goal: Float? = null): List<Float> {
+        val apart = (hi - lo) / room * LEAST_PITCH
+        return axis(lo, hi, (room / LABEL_PITCH).toInt().coerceIn(2, MOST_LABELS), apart).ticks
+            .filter { goal == null || abs(it - goal) >= apart }
+    }
+
+    /**
+     * The bottom of a plot whose lowest weight is [lo]. A weight that is one decimal in the
+     * display unit is snapped to it, so that a whole kilogram is recognised as one; a goal set
+     * in kilograms and read in pounds is not, and stays exactly where it is: floored to a
+     * tenth, the axis said 176.3 under a goal of 176.4.
+     */
+    fun bottom(lo: Float): Float {
+        val tenth = roundTo(lo, 0.1f)
+        return if (abs(tenth - lo) < 1e-3f) tenth else lo
+    }
+
     /**
      * The scale for a plot whose bottom edge is its axis.
      *
@@ -50,23 +79,20 @@ object ChartScale {
      * close to the bottom label that the two read as a smudge.
      *
      * The step is chosen for tightness — 74.4 stays 74.4 rather than becoming 70 —
-     * and [maxTicks] only thins out which of those weights get printed.
+     * and [maxTicks] only thins out which of those weights get printed. [apart] is the
+     * least there has to be between two of them.
      */
-    fun axis(lo: Float, hi: Float, maxTicks: Int): Axis {
+    fun axis(lo: Float, hi: Float, maxTicks: Int, apart: Float = 0f): Axis {
         if (hi <= lo || maxTicks < 1) return Axis(lo, emptyList())
         val step = WEIGHT_STEPS.firstOrNull { s ->
             countFrom(floorTo(lo, s), hi, s) in 2..GRID_LIMIT
         } ?: return Axis(lo, emptyList())
-        // The bottom is its own lowest label. A weight that is one decimal in the display
-        // unit is snapped to it, so that a whole kilogram is recognised as one; a goal set
-        // in kilograms and read in pounds is not, and stays exactly where it is: floored
-        // to a tenth, the axis said 176.3 under a goal of 176.4.
-        val tenth = roundTo(lo, 0.1f)
-        val bottom = if (abs(tenth - lo) < 1e-3f) tenth else lo
+        val bottom = bottom(lo)
         val count = countFrom(floorTo(bottom, step), hi, step)
         for (stride in 1..count) {
-            val ticks = ladder(bottom, hi, step, step * stride)
-            if (ticks.size <= maxTicks) return Axis(bottom, ticks)
+            val ticks = ladder(bottom, hi, step, step * stride, apart)
+            val roomy = ticks.zipWithNext { a, b -> b - a }.all { it >= apart - 1e-3f }
+            if (ticks.size <= maxTicks && roomy) return Axis(bottom, ticks)
         }
         return Axis(bottom, listOf(bottom))
     }
@@ -76,7 +102,7 @@ object ChartScale {
      * first, then the round weights above it. Anchored on the bottom when the bottom
      * is itself one of them, so an axis of whole kilograms stays whole kilograms.
      */
-    private fun ladder(bottom: Float, hi: Float, step: Float, grid: Float): List<Float> {
+    private fun ladder(bottom: Float, hi: Float, step: Float, grid: Float, apart: Float): List<Float> {
         val onGrid = abs(bottom / step - Math.round(bottom / step)) < 1e-3f
         val ticks = ArrayList<Float>()
         val first: Float
@@ -85,7 +111,7 @@ object ChartScale {
         } else {
             ticks.add(bottom)
             val above = ceilTo(bottom, grid)
-            first = if (above - bottom < grid * 0.5f) above + grid else above
+            first = if (above - bottom < max(grid * 0.5f, apart)) above + grid else above
         }
         var i = 0
         while (first + i * grid <= hi + grid * 1e-3f) {
