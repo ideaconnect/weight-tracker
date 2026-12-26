@@ -233,8 +233,8 @@ class FormatReminderTest {
     @Test
     fun `a goal reached without a deadline is held as well`() {
         val open = plan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
-        val entries = listOf(entry(start, 82.4f), entry(today, 75.0f))
-        assertEquals("Already logged today: 75.0 kg. You're holding 75.0 kg.", body(entries, open))
+        val entries = listOf(entry(start, 82.4f), synced(75.0f))
+        assertEquals("Health Connect has 75.0 kg for today. You're holding 75.0 kg.", body(entries, open))
     }
 
     @Test
