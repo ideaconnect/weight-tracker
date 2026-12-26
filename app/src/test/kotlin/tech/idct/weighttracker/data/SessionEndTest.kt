@@ -38,4 +38,17 @@ class SessionEndTest {
             0 to "null",
         ).forEach { (status, body) -> assertEquals(body, false, ends(status, body)) }
     }
+
+    @Test
+    fun `a token is renewed once its hour is over, or when the clock went back behind it`() {
+        val stored = 1_787_000_000L
+        val hour = stored + 3_600
+        fun good(now: Long) = SupabaseAuth.stillGood(expiresAt = hour, storedAt = stored, now = now)
+        assertEquals("just stored", true, good(stored))
+        assertEquals("a minute before its end is too late to use it", false, good(hour - 60))
+        assertEquals("a day later", false, good(stored + 86_400))
+        // Stored while the phone's clock was a day ahead: by that clock it is good for 25 hours.
+        assertEquals("the clock was put right", false, good(stored - 86_400))
+        assertEquals("a correction of seconds is not that", true, good(stored - 5))
+    }
 }

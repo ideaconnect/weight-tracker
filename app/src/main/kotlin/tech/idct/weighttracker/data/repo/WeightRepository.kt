@@ -19,6 +19,7 @@ import tech.idct.weighttracker.domain.SyncMerge
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.Unlock
 import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.domain.WeightUnit
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -93,12 +94,12 @@ class WeightRepository(private val db: AppDatabase) {
 
     /**
      * Stores what [SyncMerge] takes from [incoming], which holds at most one reading per
-     * day, and returns how many days are new.
+     * day, and says what that changed.
      *
      * In one transaction with the read it is judged on: a weight typed while a sync was
      * running used to be written over by the reading it had just replaced.
      */
-    suspend fun mergeHealthConnectEntries(incoming: List<WeightEntry>): Int = db.withTransaction {
+    suspend fun mergeHealthConnectEntries(incoming: List<WeightEntry>): Merged = db.withTransaction {
         val stored = entries().associateBy { it.date }
         val toStore = SyncMerge.toStore(
             incoming = incoming,
@@ -109,8 +110,11 @@ class WeightRepository(private val db: AppDatabase) {
         )
         db.entries().upsertAll(toStore.map { it.toRow() })
         toStore.lastOrNull()?.let { repinPlanStartIfToday(it.date, it.kg) }
-        toStore.count { it.date !in stored }
+        Merged(newDays = toStore.count { it.date !in stored }, changed = toStore.isNotEmpty())
     }
+
+    /** [changed] is true as well where a day that was here before has another weight now. */
+    data class Merged(val newDays: Int, val changed: Boolean)
 
     // ---- plan --------------------------------------------------------------
 
@@ -174,8 +178,9 @@ class WeightRepository(private val db: AppDatabase) {
 
     /**
      * Restore replaces entries, tombstones and the plan wholesale — never merges.
-     * Settings stay, because they describe this device rather than the data; the
-     * one exception is [celebratedPlanKey], which belongs to the plan.
+     * Settings stay, because they describe this device rather than the data, with two
+     * exceptions: [celebratedPlanKey] belongs to the plan, and the weights were entered and
+     * rounded in [unit]. Null, in a copy from before it was kept, leaves the unit alone.
      *
      * All of it in one transaction: as separate commits, an interruption between
      * the deletes and the inserts left the phone holding less than either side
@@ -186,6 +191,7 @@ class WeightRepository(private val db: AppDatabase) {
         tombstoneEpochDays: List<Long>,
         plan: Plan?,
         celebratedPlanKey: String?,
+        unit: WeightUnit? = null,
     ) {
         db.withTransaction {
             db.entries().deleteAll()
@@ -198,7 +204,11 @@ class WeightRepository(private val db: AppDatabase) {
             // The restored plan's ending has not been seen on this phone, whichever
             // way it ended; only the celebration travels, so the trophy cannot replay.
             db.settings().put(
-                settings.copy(celebratedPlanKey = celebratedPlanKey, missedPlanKey = null)
+                settings.copy(
+                    celebratedPlanKey = celebratedPlanKey,
+                    missedPlanKey = null,
+                    unit = unit ?: settings.unit,
+                )
             )
         }
     }

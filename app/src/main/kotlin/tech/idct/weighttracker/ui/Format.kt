@@ -30,6 +30,7 @@ object Format {
     val isoDate: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
     val monthDay: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.US)
     val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    private val stamp: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 
     fun greeting(now: LocalTime = LocalTime.now(), today: LocalDate = LocalDate.now()): String {
         val part = when (now.hour) {
@@ -392,6 +393,75 @@ object Format {
             "Health Connect · synced on open, $time"
         }
     }
+
+    /** The reminder's row in Settings: its time, and whether Android lets it be seen. */
+    fun reminderLine(settings: AppSettings, blocked: Boolean): String {
+        if (!settings.reminderEnabled) return "Off"
+        return settings.reminderTime.format(clock) + if (blocked) " · blocked" else ""
+    }
+
+    // ---- the account and its backup -------------------------------------------
+
+    /** For how long the backup can fail before Settings stops saying that it is on. */
+    private const val BACKUP_DOUBT_DAYS = 7L
+
+    /** A moment in the reader's own time: "2026-08-27 07:31". */
+    fun stamp(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(stamp)
+
+    /**
+     * Section 11: the account row in Settings says in plain words what the backup does.
+     *
+     * Uploads fail without a word, which is right for one of them and wrong for a month of
+     * them. After [BACKUP_DOUBT_DAYS] without a good one ([lastGoodAt]) the row names the day
+     * of the copy there is ([backupAt]), the same day the Account screen prints.
+     */
+    fun accountLine(
+        settings: AppSettings,
+        paused: Boolean,
+        backupAt: Long?,
+        lastGoodAt: Long?,
+        today: LocalDate,
+    ): String {
+        val email = settings.signedInEmail ?: return "Offline — nothing uploaded"
+        return when {
+            paused -> "Backup paused · choose which copy to keep"
+            !settings.backupEnabled -> "$email · backup off"
+            backupAt == null -> "$email · no backup yet"
+            lastGoodAt == null || day(lastGoodAt).plusDays(BACKUP_DOUBT_DAYS) < today ->
+                "$email · last backup ${day(backupAt)}"
+            else -> "$email · backup on"
+        }
+    }
+
+    private fun day(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+
+    /**
+     * The two copies of a backup conflict, each by its size and its last weight. Neither is
+     * called the newer one or somebody else's: nobody has checked that.
+     */
+    fun twoCopies(backupAt: Long?, weights: Int, lastDay: LocalDate?, here: List<WeightEntry>): String {
+        val made = backupAt?.let { " from ${stamp(it)}" }.orEmpty()
+        return "The backup$made holds ${weights(weights, lastDay)}. " +
+            "This phone holds ${weights(here.size, here.lastOrNull()?.date)}. " +
+            "The copy you don't keep is gone for good."
+    }
+
+    private fun weights(count: Int, lastDay: LocalDate?): String = when (count) {
+        0 -> "no weights"
+        1 -> "1 weight"
+        else -> "$count weights"
+    } + lastDay?.let { if (count == 1) " from $it" else ", the last from $it" }.orEmpty()
+
+    /** What "Delete all data" takes, and what it leaves for somebody with an account. */
+    fun deleteAllNote(signedIn: Boolean): String =
+        if (signedIn) {
+            "Entries, plan and settings are removed from this phone. Your widget unlock is kept. " +
+                "You are signed out here. A backup in your account stays; clear it under " +
+                "Account & backup first if you want it gone."
+        } else {
+            "Entries, plan and settings are removed from this phone and cannot be recovered. " +
+                "Your widget unlock is kept."
+        }
 
     /**
      * Whether the user themselves has weighed in today.

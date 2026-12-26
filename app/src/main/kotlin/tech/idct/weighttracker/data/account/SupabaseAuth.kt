@@ -57,6 +57,18 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
          */
         internal fun endsSession(r: SupabaseClient.Response): Boolean =
             r.status in 400..499 && (r.errorCode in SESSION_OVER || r.oauthError in SESSION_OVER)
+
+        /**
+         * Whether a token can still be used, in epoch seconds of this phone's clock. Stored
+         * while that clock was a day ahead, a token looked good for a day after the clock was
+         * put right and the server had long refused it. A clock earlier than the token itself
+         * is that case.
+         */
+        internal fun stillGood(expiresAt: Long, storedAt: Long, now: Long): Boolean =
+            expiresAt - 60 > now && now >= storedAt - 60
+
+        /** What signing in to an address says while its code was never entered. */
+        const val NOT_VERIFIED = "This address isn't verified yet — check your email for the code"
     }
 
     /** null means success; anything else is a sentence for the screen. */
@@ -74,7 +86,13 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
 
     // ---- flows -------------------------------------------------------------
 
-    /** Confirmation is on, so this never returns a session — a code is emailed. */
+    /**
+     * Confirmation is on, so this never returns a session — a code is emailed.
+     *
+     * For an address that signed up before and was never verified the server sends a new code
+     * and keeps the password of the first time, without a word. So the password has to be set
+     * once more after the code: see [updatePassword].
+     */
     suspend fun signUp(email: String, password: String): Outcome {
         val r = client.call("/auth/v1/signup", buildJsonObject {
             put("email", email)
@@ -126,8 +144,11 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
         return if (r.ok) Outcome.Ok else r.toError()
     }
 
-    /** After [verifyCode] with type=recovery has stored a session. */
-    suspend fun updatePassword(newPassword: String): Outcome {
+    /**
+     * For whoever is signed in, which [verifyCode] makes of somebody with the right code.
+     * [mayBeTheSame] where it does not matter that the server has this password already.
+     */
+    suspend fun updatePassword(newPassword: String, mayBeTheSame: Boolean = false): Outcome {
         val token = accessToken() ?: return notSignedIn()
         val r = client.call(
             "/auth/v1/user",
@@ -135,7 +156,7 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
             token = token,
             method = "PUT",
         )
-        if (!r.ok) return r.toError()
+        if (!r.ok && !(mayBeTheSame && r.errorCode == "same_password")) return r.toError()
         // Changing the password is how someone locks out a device they no longer
         // trust, so every other session goes with it. Ours keeps its tokens.
         client.call("/auth/v1/logout?scope=others", buildJsonObject {}, token = token)
@@ -197,11 +218,7 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
             val expiresAt = prefs.getLong("expiresAt", 0L)
             val access = prefs.getString("access", null)
             val now = System.currentTimeMillis() / 1000
-            // Both times are this phone's. Stored while its clock was a day ahead, a token
-            // looked good for a day after the clock was put right and the server had long
-            // refused it. A clock earlier than the token itself is that case.
-            val clockWentBack = now < prefs.getLong("storedAt", 0L) - 60
-            if (access != null && expiresAt - 60 > now && !clockWentBack) return access
+            if (access != null && stillGood(expiresAt, prefs.getLong("storedAt", 0L), now)) return access
             val refresh = prefs.getString("refresh", null) ?: return null
             val r = client.call("/auth/v1/token?grant_type=refresh_token", buildJsonObject {
                 put("refresh_token", refresh)
@@ -266,7 +283,7 @@ class SupabaseAuth(context: Context, private val client: SupabaseClient) {
             "email_address_invalid" -> "That doesn't look like an email address"
             "over_email_send_rate_limit" -> "Too many emails just now — wait a minute and try again"
             "over_request_rate_limit" -> "Too many tries just now — wait a minute"
-            "email_not_confirmed" -> "This address isn't verified yet — check your email for the code"
+            "email_not_confirmed" -> NOT_VERIFIED
             "user_not_found" -> "No account with that address"
             "user_already_confirmed" -> "That address is already verified — just sign in"
             "reauthentication_needed" -> "Sign in again before changing this"

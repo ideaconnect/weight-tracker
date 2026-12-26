@@ -141,6 +141,9 @@ data class AppUiState(
 /** Only used when a goal is set before any weight has ever been logged. */
 const val DEFAULT_START_KG = 80f
 
+/** The two ways out of an account. Both wait for the server, and their row says so. */
+enum class Leaving { SIGN_OUT, DELETE }
+
 /** Creating an account has three endings, and two of them are not errors. */
 sealed interface SignUpOutcome {
     data object CodeSent : SignUpOutcome
@@ -245,6 +248,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var backupConflictPutOff by mutableStateOf(false)
         private set
 
+    /**
+     * Asked once, right after a new account's code was accepted: backing up is all an account
+     * is for, and the switch is the consent, so it cannot simply be on.
+     */
+    var backupQuestionOpen by mutableStateOf(false)
+        private set
+
+    /**
+     * The code was right and signed the reader in, but the password that was typed with it is
+     * not saved. The Account screen asks for it again until it is.
+     */
+    var passwordUnsaved by mutableStateOf(false)
+        private set
+
+    /** Which way out of the account is being taken, while the server has not answered. */
+    var leaving by mutableStateOf<Leaving?>(null)
+        private set
+
+    /** Why the account could not be deleted. */
+    var accountError by mutableStateOf<String?>(null)
+        private set
+
     /** Distinguishes "we signed out" from "the session died under us". */
     private var sessionEndExpected = false
 
@@ -295,7 +320,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (email == null) {
                     if (settings.signedInEmail != null) {
                         repo.updateSettings { it.copy(signedInEmail = null, backupEnabled = false) }
-                        forgetBackup()
+                        backup.onSignedOut()
+                        forgetAccountTalk()
                         WidgetUpdater.updateAll(getApplication())
                         if (hadSession && !sessionEndExpected) {
                             showToast("Signed out — backups have stopped")
@@ -311,24 +337,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * While backup is on and someone is signed in, any change to entries or the
-     * plan is uploaded a moment later. The debounce folds a burst of edits into
-     * one upload; failures stay silent here and show as a stale "Last backup"
-     * line, which the retry on the next app open then clears.
+     * While backup is on and someone is signed in, any change to what a backup holds
+     * is uploaded a moment later. The debounce folds a burst of edits into
+     * one upload; failures stay silent here, the next app open tries again, and after a
+     * week of them Settings names the day of the last one ([Format.accountLine]).
      */
     @OptIn(FlowPreview::class)
     private fun watchForBackup() {
         viewModelScope.launch {
-            combine(repo.observeEntries(), repo.observePlan()) { entries, plan ->
-                entries.hashCode() * 31 + plan.hashCode()
+            combine(repo.observeEntries(), repo.observePlan(), repo.observeSettings()) { entries, plan, settings ->
+                listOf(entries, plan, settings.unit, settings.celebratedPlanKey).hashCode()
             }
+                .distinctUntilChanged()
                 .drop(1)
                 .debounce(2_500)
-                .collect {
-                    if (repo.settings().backupEnabled && auth.session.value != null) {
-                        noteBackupResult(backup.backupNow(), successMessage = null)
-                    }
-                }
+                .collect { noteBackupResult(backup.backupIfOn(), successMessage = null) }
         }
     }
 
@@ -390,9 +413,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val settings = repo.settings()
             if (settings.healthConnectEnabled) syncService.syncNow()
-            if (settings.backupEnabled && auth.session.value != null) {
-                noteBackupResult(backup.backupNow(), successMessage = null)
-            }
+            noteBackupResult(backup.backupIfOn(), successMessage = null)
             WidgetUpdater.updateAll(getApplication())
         }
     }
@@ -706,10 +727,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun SupabaseAuth.Outcome.orMessage(): String? =
         (this as? SupabaseAuth.Outcome.Error)?.message
 
-    private suspend fun onSignedIn(): String? {
+    private fun onSignedIn(): String? {
         val session = auth.session.value ?: return "Sign-in did not complete"
         setSignedInEmail(session.email)
-        backup.fetchLastBackupAt()
         return null
     }
 
@@ -723,8 +743,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             is SupabaseAuth.Outcome.Error -> SignUpOutcome.Failed(outcome.message)
         }
 
-    suspend fun accountVerifySignup(email: String, code: String): String? =
-        auth.verifyCode("signup", email, code).orMessage() ?: onSignedIn()
+    /**
+     * [password] goes along because the server may hold another: the one from the first time
+     * somebody signed up with this address ([SupabaseAuth.signUp]).
+     */
+    suspend fun accountVerifySignup(email: String, code: String, password: String): String? {
+        auth.verifyCode("signup", email, code).orMessage()?.let { return it }
+        backupQuestionOpen = true
+        return accountSavePassword(password)
+    }
 
     suspend fun accountResendSignupCode(email: String): String? =
         auth.resendSignupCode(email).orMessage()
@@ -734,9 +761,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The recovery code signs the user in, then the new password is set. */
     suspend fun accountCompleteReset(email: String, code: String, newPassword: String): String? =
-        auth.verifyCode("recovery", email, code).orMessage()
-            ?: auth.updatePassword(newPassword).orMessage()
-            ?: onSignedIn()
+        auth.verifyCode("recovery", email, code).orMessage() ?: accountSavePassword(newPassword)
+
+    /** The second half of both, and by itself where only that half failed. */
+    suspend fun accountSavePassword(password: String): String? {
+        passwordUnsaved = true
+        val error = auth.updatePassword(password, mayBeTheSame = true).orMessage()
+        if (error == null) passwordUnsaved = false
+        return error ?: onSignedIn()
+    }
+
+    /** Whoever turns back keeps the password the server has; "Change password" is still there. */
+    fun keepOldPassword() {
+        passwordUnsaved = false
+    }
 
     suspend fun accountChangePassword(newPassword: String): String? =
         auth.updatePassword(newPassword).orMessage()
@@ -747,37 +785,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun accountVerifyEmailChange(newEmail: String, code: String): String? =
         auth.verifyCode("email_change", newEmail, code).orMessage() ?: onSignedIn()
 
-    fun accountSignOut() {
-        viewModelScope.launch {
-            sessionEndExpected = true
-            auth.signOut()
-            forgetAccountLocally()
-            showToast("Signed out · data stays on this phone")
-        }
+    fun accountSignOut() = leaveAccount(Leaving.SIGN_OUT, "Signed out · data stays on this phone") {
+        auth.signOut()
+        backup.onSignedOut()
+        null
     }
 
     /** The account, its backup row and the session all go; local data stays. */
-    suspend fun accountDelete(): String? {
-        sessionEndExpected = true
-        val error = auth.deleteAccount().orMessage()
-        if (error == null) {
-            forgetAccountLocally()
-            showToast("Account deleted · data stays on this phone")
-        } else {
-            sessionEndExpected = false
-        }
-        return error
+    fun accountDelete() = leaveAccount(Leaving.DELETE, "Account deleted · data stays on this phone") {
+        auth.deleteAccount().orMessage().also { if (it == null) backup.forgetCopy() }
     }
 
-    private fun forgetBackup() {
-        backup.forgetLocalState()
+    /**
+     * Here and not in the screen's own scope: whoever left the screen in the meantime was
+     * still signed in to an account that was gone.
+     */
+    private fun leaveAccount(way: Leaving, done: String, leave: suspend () -> String?) {
+        if (leaving != null) return
+        leaving = way
+        accountError = null
+        viewModelScope.launch {
+            sessionEndExpected = true
+            accountError = leave()
+            if (accountError == null) {
+                forgetAccountTalk()
+                repo.updateSettings { it.copy(signedInEmail = null, backupEnabled = false) }
+                showToast(done)
+            } else {
+                sessionEndExpected = false
+            }
+            leaving = null
+        }
+    }
+
+    /** What was being said and asked about an account nobody is signed in to any more. */
+    private fun forgetAccountTalk() {
         backupConflict = null
         backupMessage = null
-    }
-
-    private fun forgetAccountLocally() {
-        forgetBackup()
-        mutateSettings({ it.copy(signedInEmail = null, backupEnabled = false) })
+        backupQuestionOpen = false
+        passwordUnsaved = false
     }
 
     // ---- backup ------------------------------------------------------------
@@ -790,7 +836,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The user has seen what another device stored and chosen to replace it. */
+    fun answerBackupQuestion(yes: Boolean) {
+        backupQuestionOpen = false
+        if (yes) setBackupEnabled(true)
+    }
+
+    /** The user has seen what is stored and chosen to replace it. */
     fun backupReplaceRemote() {
         putOffBackupConflict()
         runBackup("Backed up") { backup.backupNow(force = true) }
@@ -803,6 +854,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The question is asked again on every visit; what went wrong last time is not. */
     fun onAccountOpened() {
         backupConflictPutOff = false
+        accountError = null
         if (backupConflict == null) backupMessage = null
     }
 
@@ -817,7 +869,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun backupRestore() =
         runBackup("Everything restored from the backup") { backup.restore() }
 
-    fun backupClear() = runBackup("Backed-up data deleted") { backup.clear() }
+    fun backupClear() = runBackup("Backed-up data deleted, backup is off") { backup.clear() }
 
     private fun runBackup(successMessage: String, block: suspend () -> BackupService.Result) {
         if (backupBusy) return
@@ -832,14 +884,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * A [successMessage] marks something the user just asked for. Automatic uploads
-     * pass null and stay quiet, showing up as a stale "Last backup" line instead —
-     * exactly as §11 wants. A conflict is never quiet: it needs a decision.
+     * pass null and stay quiet, as §11 wants. A conflict is never quiet: it needs a decision.
      */
     private suspend fun noteBackupResult(
-        result: BackupService.Result,
+        result: BackupService.Result?,
         successMessage: String?,
     ) {
         when (result) {
+            null -> Unit
+
             is BackupService.Result.Ok -> {
                 backupConflict = null
                 backupMessage = null
@@ -855,11 +908,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val news = result != backupConflict
                 if (news || successMessage != null) backupConflictPutOff = false
                 if (news && successMessage == null) {
-                    showToast("Backup paused · another device has a newer copy")
+                    showToast("Backup paused · the copy in your account differs")
                 }
                 backupConflict = result
-                backupMessage =
-                    "Another device has backed up more recently — choose which copy to keep."
+                backupMessage = "The backup and this phone differ. Choose which copy to keep."
             }
 
             is BackupService.Result.Error -> if (successMessage != null) {
@@ -908,7 +960,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             sessionEndExpected = auth.session.value != null
             auth.clearSession()
-            forgetBackup()
+            backup.forgetCopy()
+            forgetAccountTalk()
             repo.deleteAllData()
             // The theme went back to SYSTEM with the settings; the launch-window
             // mirror has to follow, or the next cold start paints the old colour.

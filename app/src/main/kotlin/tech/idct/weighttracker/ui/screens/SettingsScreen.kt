@@ -50,8 +50,11 @@ fun SettingsScreen(
     health: HealthState,
     /** The reminder is on but Android will not show it (notifications blocked). */
     reminderBlocked: Boolean = false,
-    /** Another device holds a newer backup, and nobody has said which copy to keep. */
+    /** The backup and this phone differ, and nobody has said which copy to keep. */
     backupPaused: Boolean = false,
+    /** When the backup was made, and when it was last known to be complete. */
+    lastBackupAt: Long? = null,
+    lastGoodBackupAt: Long? = null,
     onUnit: (WeightUnit) -> Unit,
     onTheme: (ThemeChoice) -> Unit,
     onHealthConnect: () -> Unit,
@@ -181,11 +184,7 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        when {
-                            !settings.reminderEnabled -> "Off"
-                            reminderBlocked -> "${settings.reminderTime.format(Format.clock)} · blocked"
-                            else -> settings.reminderTime.format(Format.clock)
-                        },
+                        Format.reminderLine(settings, reminderBlocked),
                         style = TextStyle(fontFamily = RobotoMono, fontSize = 13.sp),
                         color = colors.muted,
                     )
@@ -194,16 +193,14 @@ fun SettingsScreen(
                     Icon(WtIcons.AccountCircle, null, Modifier.size(21.dp), tint = colors.muted)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                         Text("Account & backup", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
-                        // Section 11: the account row states which state is active in plain words.
+                        val line = Format.accountLine(
+                            settings, backupPaused, lastBackupAt, lastGoodBackupAt, state.today,
+                        )
                         Text(
-                            when {
-                                settings.signedInEmail == null -> "Offline — nothing uploaded"
-                                backupPaused -> "Backup paused · choose which copy to keep"
-                                settings.backupEnabled -> "${settings.signedInEmail} · backup on"
-                                else -> "${settings.signedInEmail} · backup off"
-                            },
+                            line,
                             style = TextStyle(fontSize = 11.5.sp),
                             color = colors.muted,
+                            modifier = Modifier.semantics { contentDescription = line.replace(" · ", ", ") },
                         )
                     }
                     Text(

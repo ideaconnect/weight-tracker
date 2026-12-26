@@ -150,6 +150,8 @@ fun WeightTrackerApp(
     val healthState by viewModel.healthState.collectAsStateWithLifecycle()
     val billingState by viewModel.billing.state.collectAsStateWithLifecycle()
     val consent by viewModel.adConsent.state.collectAsStateWithLifecycle()
+    val lastBackupAt by viewModel.backup.lastBackupAt.collectAsStateWithLifecycle()
+    val lastGoodBackupAt by viewModel.backup.lastGoodAt.collectAsStateWithLifecycle()
 
     WeightTrackerTheme(themeChoice = state.settings.theme, behindPlan = state.behind) {
         val colors = WtTheme.colors
@@ -528,6 +530,8 @@ fun WeightTrackerApp(
                                 // has not paid can look at them.
                                 onWidgets = { navController.navigateSingle(Routes.WIDGETS) },
                                 backupPaused = viewModel.backupConflict != null,
+                                lastBackupAt = lastBackupAt,
+                                lastGoodBackupAt = lastGoodBackupAt,
                                 onAdChoices = {
                                     if (activity != null && !choicesOpening) onThisScreen.launch {
                                         choicesOpening = true
@@ -697,6 +701,7 @@ fun WeightTrackerApp(
                     onDismiss = viewModel::dismissOverlay,
                 ) {
                     ConfirmDeleteDialog(
+                        signedIn = state.settings.signedInEmail != null,
                         onConfirm = { viewModel.deleteAllData() },
                         onDismiss = viewModel::dismissOverlay,
                     )

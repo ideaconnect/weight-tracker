@@ -252,7 +252,7 @@ fun ConfirmDeleteEntryDialog(
 }
 
 @Composable
-fun ConfirmDeleteDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmDeleteDialog(signedIn: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val colors = WtTheme.colors
     Box(
         modifier = Modifier
@@ -271,8 +271,7 @@ fun ConfirmDeleteDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             color = colors.onSurface,
         )
         Text(
-            "Entries, plan and settings are removed from this phone and cannot be recovered. " +
-                "Your widget unlock is kept.",
+            Format.deleteAllNote(signedIn),
             style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
             color = colors.muted,
         )
