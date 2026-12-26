@@ -40,6 +40,41 @@ TEST_SETTINGS = (
 )
 
 
+# Every way a run is told to stop: by another program, by Ctrl-C and by a closed terminal.
+STOPS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+def leave_alone():
+    """From here on it is only clearing up, and being told a second time would leave half of it."""
+    for told in STOPS:
+        signal.signal(told, signal.SIG_IGN)
+
+
+def stop_tidily():
+    """Told to stop, Python ends on the spot and passes by every `finally`. From here on it is
+    an exit like any other, so what a run has changed is put back."""
+    def stop(*_):
+        leave_alone()
+        sys.exit("stopped")
+
+    for told in STOPS:
+        signal.signal(told, stop)
+
+
+@contextlib.contextmanager
+def undisturbed():
+    """For what puts something back: told to stop in the middle of it, it is finished first."""
+    asked = []
+    was = {s: signal.signal(s, lambda *_: asked.append(True)) for s in STOPS}
+    try:
+        yield
+    finally:
+        for s, handler in was.items():
+            signal.signal(s, handler)
+    if asked:
+        sys.exit("stopped")
+
+
 class Device:
     # A folder for what each test reached; only `coverage.py` sets it.
     measure_into = None
@@ -103,11 +138,12 @@ class Device:
                 self.shell("settings", "put", ns, key, value)
             yield
         finally:
-            for (ns, key), value in was.items():
-                if value and value != "null":
-                    self.shell("settings", "put", ns, key, value)
-                else:
-                    self.shell("settings", "delete", ns, key)
+            with undisturbed():
+                for (ns, key), value in was.items():
+                    if value and value != "null":
+                        self.shell("settings", "put", ns, key, value)
+                    else:
+                        self.shell("settings", "delete", ns, key)
 
 
 def arguments(doc, *flags):
@@ -123,7 +159,9 @@ def arguments(doc, *flags):
 
 
 def devices():
-    """The emulators that are up, or exactly what ANDROID_SERIAL names."""
+    """The emulators that are up, or exactly what ANDROID_SERIAL names. Whoever asks is about to
+    change them."""
+    stop_tidily()
     out = subprocess.run(["adb", "devices"], capture_output=True, text=True, timeout=60).stdout
     up = [line.split()[0] for line in out.splitlines()[1:] if line.endswith("\tdevice")]
     named = [s for s in os.environ.get("ANDROID_SERIAL", "").split(",") if s]
@@ -203,7 +241,7 @@ def share_out(targets, jobs, work, fits=lambda device, job: True):
             device.shell("am", "force-stop", PKG)
 
     threads = [threading.Thread(target=serve, args=(d,)) for d in targets]
-    was = {s: signal.signal(s, stop) for s in (signal.SIGTERM, signal.SIGINT)}
+    was = {s: signal.signal(s, stop) for s in STOPS}
     try:
         for t in threads:
             t.start()

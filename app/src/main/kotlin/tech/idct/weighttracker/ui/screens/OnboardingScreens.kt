@@ -263,21 +263,6 @@ fun HealthConnectScreen(
                     "Without that no weights come in from Health Connect.",
                 )
             }
-            if (!health.available) {
-                WtCard(background = colors.surfaceAlt, radius = WtDimens.rowRadius, contentPadding = 15.dp) {
-                    Text(
-                        "Health Connect is not available on this device",
-                        style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
-                        color = colors.onSurface,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Everything else works exactly the same — you'll just enter weights by hand.",
-                        style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp),
-                        color = colors.muted,
-                    )
-                }
-            }
         }
 
         Spacer(Modifier.height(36.dp))

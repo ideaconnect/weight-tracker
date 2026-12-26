@@ -266,9 +266,8 @@ fun AccountScreen(
                                         codeSent = true
                                         panel = Panel.VERIFY_SIGNUP
                                     }
-                                    // The server will not admit the address is taken,
-                                    // so it never sent a code; promising one and
-                                    // waiting for it was the old dead end.
+                                    // No code was sent, so promising one and
+                                    // waiting for it would be a dead end.
                                     is SignUpOutcome.AlreadyRegistered -> {
                                         password = ""
                                         panel = Panel.SIGNED_OUT

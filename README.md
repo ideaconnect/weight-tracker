@@ -86,10 +86,12 @@ The Supabase project itself is code too: `supabase/` holds the config, the
 schema migrations and one edge function (`e2e-admin`, for testing only — see
 `docs/production-checklist.md`). Account email is delivered for real through
 SMTP configured on the project; the credentials live in `secrets/smtp.env` and
-`e2e/config-push.sh` is the only sanctioned way to push config. `e2e/verify_backend.py`
-proves every auth and backup flow against the live project. The suite never reads an inbox: it asks
-GoTrue to mint the same verification code the user was emailed, and addresses
-every test account to Resend's delivery simulator, so it sends nothing real.
+`e2e/config-push.sh` is the only sanctioned way to push config. `e2e/local_server.py`
+starts the same project on this machine and proves every auth and backup flow against it,
+reading the codes out of the mails it delivers there. Against the hosted project
+`e2e/verify_backend.py` reads no inbox: it asks GoTrue to mint the same code the user was
+emailed, and addresses every test account to Resend's delivery simulator, so it sends
+nothing real.
 
 **`secrets/keystore.properties`** (optional, never committed)
 
@@ -241,7 +243,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-A hundred and seventy-five scenarios drive the real UI on an emulator — accounts (sign-up
+A hundred and ninety-one scenarios drive the real UI on an emulator — accounts (sign-up
 with the emailed code, login, password reset and change, email change, deletion), the
 backup round trip, Health Connect in both directions, logging today and a day that was
 missed, widget placement (in both status colours), deleting all data, the daily reminder
@@ -253,10 +255,13 @@ the weigh-in a plan has to start from, and the plan verdicts including both endi
 the trophy and the missed deadline — and a plan that stops and resumes, plus the paths
 people hit by accident: a wrong password, a wrong code, a resend, and signing up with an
 address that already has an account. The account's server is a stand-in on the phone,
-which can also refuse, lose an answer or hold it back; `--real-server` runs the same
-scenarios against the Supabase project. Every scenario has a stand-in for Google's
+which can also refuse, lose an answer or hold it back; `local_server.py` runs the
+scenarios that ask for no such thing against Supabase itself. The unlock is bought from a
+stand-in for Google Play, because no emulator can pay: turned back, paid, pending for days,
+refunded, and with Play failing at every step. Every scenario has a stand-in for Google's
 consent service too, because the real one puts a form over Home when the machine is in
-Europe; `ads-google-form` is the one that shows the real form. Each scenario captures
+Europe; `ads-google-form` shows the real form, and `ads-no-message` what Google says
+while the app has none. Each scenario captures
 screenshots as it goes, and every account it creates is deleted afterwards even if it
 fails.
 
@@ -294,6 +299,7 @@ python3 e2e/chart_matrix.py          # 43 histories, near and far, on one sheet
 python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
 python3 e2e/coverage.py              # what the unit tests and the scenarios reach together
 python3 e2e/outside.py               # the app ended by Android, a restart, the release build
+python3 e2e/local_server.py          # accounts and backup against Supabase, started here
 ```
 
 `screens.py` and `widget_sizing.py` answer the two questions a single run cannot: what
@@ -310,15 +316,20 @@ restarted and the alarms are armed again; and the shrunk release build goes thro
 first day, installed beside the debug one and removed afterwards. It asks for the phone's
 own restart, so name an emulator that nothing else is using.
 
+`local_server.py` starts Supabase on this machine from `supabase/`, its migrations, mails
+and limits included, and removes it afterwards. `verify_backend.py` then checks every
+answer the app relies on, with the codes read out of the delivered mails, and `run.py`
+walks sign-up, password, address, backup and deletion in the app against it. It takes
+Docker, `npx` and about 1 GB of memory, five minutes, and no secrets.
+
 Needs a running emulator — with more than one up, all three runners share the work out
 between them, and a physical phone is only used when `ANDROID_SERIAL` names it. An
 Android 13 emulator beside a newer one also covers the phone without Health Connect:
 `run.py` sends each scenario to an emulator that fits it and says which ones it skipped.
-With `--real-server` it also needs `secrets/` populated (see `e2e/supa.py`) so the
-runner can hand the admin secret to the tests at run time — it is never baked into an
-APK. The report with screenshots lands at `e2e/report/report.html`; the committed one is
-from the latest full run. `e2e/verify_backend.py` checks the server contract alone, with
-no device involved.
+`run.py --real-server` by itself means the hosted project. That needs `secrets/`
+populated (see `e2e/supa.py`) so the runner can hand the admin secret to the tests at run
+time — it is never baked into an APK. The report with screenshots lands at `e2e/report/report.html`; the committed one is
+from the latest full run.
 
 ## Website
 

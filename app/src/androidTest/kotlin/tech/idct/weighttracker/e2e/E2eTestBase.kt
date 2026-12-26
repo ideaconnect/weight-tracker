@@ -71,6 +71,7 @@ import tech.idct.weighttracker.MainActivity
 import tech.idct.weighttracker.data.account.SupabaseAuth
 import tech.idct.weighttracker.data.account.SupabaseClient
 import tech.idct.weighttracker.data.ads.AdConsent
+import tech.idct.weighttracker.data.billing.BillingManager
 import tech.idct.weighttracker.data.db.AppDatabase
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.debug.SeedData
@@ -144,6 +145,7 @@ abstract class E2eTestBase {
     protected fun standInAccount() {
         standsIn = true
         SupabaseClient.urlForTests = server.url
+        SupabaseClient.keyForTests = null
     }
 
     private val realServer: String? =
@@ -151,7 +153,9 @@ abstract class E2eTestBase {
 
     @Before
     fun chooseServer() {
-        if (realServer == null) standInAccount()
+        if (realServer == null) return standInAccount()
+        SupabaseClient.urlForTests = realServer
+        SupabaseClient.keyForTests = arg("supabaseKey")
     }
 
     /**
@@ -175,7 +179,9 @@ abstract class E2eTestBase {
             } finally {
                 scenario = null
                 AdConsent.platformForTests = null
+                BillingManager.playForTests = null
                 SupabaseClient.urlForTests = null
+                SupabaseClient.keyForTests = null
                 WidgetUpdater.pinsForTests = null
                 if (serverStarted) runCatching { server.close() }
                 // A scenario that failed half-way through a fortnight of time travel must not
@@ -473,6 +479,18 @@ abstract class E2eTestBase {
     }
 
     /**
+     * Home, and the app really gone. Pressing it is a request, not an event: on a loaded
+     * emulator the launcher arrives a moment later, and what was started in between is
+     * covered by it. Nor does "it came back" mean anything before it has left.
+     */
+    protected fun goHome() {
+        device.pressHome()
+        pollUntil(timeoutMs = 15_000, intervalMs = 200) {
+            device.currentPackageName != app.packageName
+        }
+    }
+
+    /**
      * Home, then back into the running instance — no CLEAR_TASK, so the activity
      * and its view model are the ones that were already there.
      *
@@ -482,15 +500,7 @@ abstract class E2eTestBase {
      * screen leaves the old collector running and the date it captured with it.
      */
     protected fun backgroundApp(pauseMs: Long = 7_000) {
-        device.pressHome()
-        // Home is a request, not an event: on a loaded emulator the launcher can
-        // still be arriving a couple of seconds later. Waiting for the app to have
-        // really gone is what lets the check below mean "it came back" rather than
-        // "it had not left yet" — which is how it fired on a two-second pause in an
-        // otherwise green run.
-        pollUntil(timeoutMs = 15_000, intervalMs = 200) {
-            device.currentPackageName != app.packageName
-        }
+        goHome()
         SystemClock.sleep(pauseMs)
         // An app that comes back to the front on its own is a bug, and PLAN/05 saw
         // one: MainActivity STOPPED, then RESTARTED and RESUMED four seconds later
@@ -621,9 +631,9 @@ abstract class E2eTestBase {
         check(nodes.isEmpty()) { "\"$text\" should not be on screen, but is" }
     }
 
-    /** The same for three seconds, for a message that something still under way may bring. */
-    protected fun assertStaysAway(text: String) {
-        val until = SystemClock.uptimeMillis() + 3_000
+    /** The same for a while, for a message that something still under way may bring. */
+    protected fun assertStaysAway(text: String, forMs: Long = 3_000) {
+        val until = SystemClock.uptimeMillis() + forMs
         while (SystemClock.uptimeMillis() < until) {
             compose.waitForIdle()
             assertNotVisible(text)

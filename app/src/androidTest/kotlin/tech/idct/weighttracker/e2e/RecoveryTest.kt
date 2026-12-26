@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.work.BackupWorker
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 
@@ -74,6 +75,32 @@ class RecoveryTest : E2eTestBase() {
         waitFor("Signed out — backups have stopped", timeoutMs = 20_000)
         tapTab("Settings")
         waitFor("Offline — nothing uploaded")
+    }
+
+    /**
+     * The backup that runs with the app closed can be the one that finds the session over,
+     * after a new password on another phone. Whoever opens the app next has to be told.
+     */
+    @Test
+    fun aSessionFoundOverWithTheAppClosedIsSaidOnTheNextOpen() {
+        server.refresh = 400 to """{"code":400,"error_code":"refresh_token_not_found","msg":"Gone"}"""
+        signedInWithAnExpiredToken()
+        val session = app.getSharedPreferences("wt_account", Context.MODE_PRIVATE)
+        BackupWorker.enqueue(app)
+        pollUntil(timeoutMs = 30_000) { session.getString("refresh", null) == null }
+        assertTrue("the switch is still on", runBlocking { repo.settings() }.backupEnabled)
+
+        launchApp()
+        waitFor("Signed out — backups have stopped", timeoutMs = 20_000)
+        screenshot("found-over-with-the-app-closed")
+        tapTab("Settings")
+        waitFor("Offline — nothing uploaded")
+        assertFalse(runBlocking { repo.settings() }.backupEnabled)
+
+        // Once is enough.
+        launchApp()
+        waitForHome()
+        assertStaysAway("Signed out")
     }
 
     /**
@@ -233,37 +260,6 @@ class RecoveryTest : E2eTestBase() {
         waitUntilGone("Keep using the free version")
         waitFor("Widgets unlocked · the ad banner is gone")
         screenshot("paywall-paid")
-    }
-
-    /**
-     * Nor can an emulator be given its money back. What Play would have said is said for it:
-     * the purchase is not in its list, and a week later it still is not.
-     */
-    @Test
-    fun aRefundTakesTheUnlockBack() {
-        resetApp(seed = true, unlock = true)
-        launchApp()
-        waitForHome()
-        val now = System.currentTimeMillis()
-        assertFalse("one answer changes nothing", runBlocking { repo.noteFromPlay(owned = false, now = now) })
-        tapTab("Settings")
-        waitFor("Widgets unlocked")
-
-        val week = 7 * 24 * 60 * 60 * 1000L
-        assertTrue("a second one does", runBlocking { repo.noteFromPlay(owned = false, now = now + week) })
-        waitFor("Google Play lists no purchase · widgets locked")
-        waitUntilGone("Google Play lists no purchase · widgets locked")
-        tap("Widgets & no ads")
-        waitFor("Preview · unlock to place them")
-        tap("Unlock")
-        waitFor("If you paid with another Google account", substring = true)
-        screenshot("paywall-taken-back")
-
-        // Found again, with the account back on the phone.
-        assertTrue("and so does the purchase", runBlocking { repo.noteFromPlay(owned = true, now = now) })
-        waitUntilGone("Keep using the free version")
-        waitFor("Widgets unlocked · the ad banner is gone")
-        screenshot("unlock-found-again")
     }
 
     private companion object {

@@ -276,9 +276,9 @@ sender_name = "Weight Tracker"
 # templates print {{ .ConfirmationURL }} and nothing else, so the mail that arrived
 # for a new account held a link and no code at all, and the app sat waiting for one.
 #
-# e2e/verify_backend.py asks GoTrue to mint an OTP directly, which proves the code
-# exists but never looks at what was posted, so this went unnoticed until a real
-# sign-up. It now checks the rendered mail as well.
+# e2e/verify_backend.py once asked GoTrue for a code and never looked at what was posted, so
+# this went unnoticed until a real sign-up. Started by e2e/local_server.py it reads the code
+# out of the delivered mail.
 [auth.email.template.confirmation]
 subject = "Your Weight Tracker code"
 content_path = "./supabase/templates/confirmation.html"

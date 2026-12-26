@@ -315,7 +315,7 @@ class HealthConnectTest : HealthTestBase() {
                 app.packageManager.resolveActivity(why.setPackage(app.packageName), 0)?.activityInfo,
             ) { "nothing answers ${why.action}" }
             assertTrue("${why.action} from outside", screen.exported)
-            device.pressHome()
+            goHome()
             app.startActivity(
                 why.setClassName(app, screen.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             )

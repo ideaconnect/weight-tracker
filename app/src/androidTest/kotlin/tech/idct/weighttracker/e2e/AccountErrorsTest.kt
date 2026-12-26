@@ -77,9 +77,9 @@ class AccountErrorsTest : E2eTestBase() {
     }
 
     /**
-     * The server refuses to admit an address is taken — it answers a duplicate
-     * sign-up with a success and sends nothing — so the app has to infer it. Before
-     * this was handled, the user waited on a code screen forever.
+     * The server may say that an address is taken, or hide it: a success, and no mail. Either
+     * way the reader belongs on the panel that lets them in, and not on a code screen no
+     * code will ever reach.
      */
     @Test
     fun signUpWithAnAddressThatAlreadyExists() {

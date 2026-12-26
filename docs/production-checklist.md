@@ -21,15 +21,16 @@ none of them can be settled from inside the repository.
       `run.py --real-server` do. Free projects are paused when idle; restore it from the
       Supabase dashboard, or create one and update `config.xml`.
 
-**Use a second project for the E2E suite.** Everything in this section follows
-from a single choice: whether the project holding real users is also the one the
-tests drive. It should not be.
+**The tests need no hosted project any more.** `python3 e2e/local_server.py` starts
+Supabase on this machine from `supabase/` and runs the account's checks and scenarios
+against it. So the project holding real users never has to be the one the tests drive.
 
 - [ ] **`e2e-admin` must not exist on the production project.** It holds the
       service role and is gated by one static header. It has been narrowed — no
       arbitrary SQL, and every action refuses any address that is not
       `delivered+e2e.*@resend.dev` — but it is still a privileged endpoint that exists
-      only for testing. Deploy it to the E2E project only.
+      only for testing. `local_server.py` serves it on this machine, so no hosted project
+      needs it: do not deploy it, or delete it once `verify_backend.py` has run there.
 - [ ] **Rotate `E2E_ADMIN_SECRET`** if it has ever been shared, and keep the
       copy in `secrets/` backed up somewhere the team can reach: nothing else
       can recover it.
@@ -47,12 +48,6 @@ tests drive. It should not be.
       `config.toml`, and `e2e/config-push.sh` refuses to push without them —
       the file used to carry a placeholder host, so any push would have replaced
       working SMTP settings with a dead one.
-- [ ] **Decide where the E2E suite runs.** It no longer needs a mail hook (it
-      asks GoTrue to mint codes) and it only ever addresses Resend's delivery
-      simulator, so it sends nothing real and generates no bounces. What remains
-      is `e2e-admin`: a service-role function, narrow and address-guarded, but
-      still privileged. Deploying it to a project that holds real users is a
-      choice to make deliberately — see the E2E section above.
 - [ ] **Push the migrations before the first user**, all of them. A project created after
       2026-05-30 gives a new table no rights by itself, and without
       `20261226120000_backup_grants_and_size.sql` sign-in works and every backup is refused.
@@ -70,10 +65,10 @@ tests drive. It should not be.
       - `email_sent` 30 an hour, for all users together. That is the default and enough for a
         start; once it is reached nobody gets a code, so raise it with the number of sign-ups,
         at most to what the plan at Resend covers.
-- [ ] **Run `e2e/verify_backend.py` against the new project.** Its answers to the small look at
-      the backup, to `logout?scope=local`, to a second sign-up and to a backup that is too
-      large were written from the documentation and the source of auth v2.195.0. No server has
-      been asked yet.
+- [ ] **Run `e2e/verify_backend.py` against the new project** where `e2e-admin` may be on it
+      for that long. The same migrations, mails and limits pass every check on this machine
+      (auth v2.195.0, 2026-12-26), so what is left to find out is what the dashboard holds
+      differently.
 
 ## Google Play
 

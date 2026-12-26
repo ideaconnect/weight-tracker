@@ -31,3 +31,6 @@ e2e/report/.raw/
 e2e/report/.subset/
 
 __pycache__/
+
+# The local Supabase that `local_server.py` builds from supabase/.
+e2e/.supabase/

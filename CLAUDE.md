@@ -822,15 +822,36 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   `Unlock.afterPlay` waits for a second such answer a week after the first with none in
   between that had it, and `UnlockTest` walks that. What counts as an answer is
   `BillingManager`'s to say: only a list asked for after Play's server has named the product
-  (`conclusive`). No emulator can buy anything, so no test reaches that half; `noteFromPlay`
-  is where a test says what Play would.
+  (`conclusive`).
+- No emulator can buy anything, so `PurchaseTest` puts `StandInPlay` in the place of the
+  library's client (`BillingManager.playForTests`): the connection, the shop, its list, its
+  sheet and the acknowledgement, each of which can fail or be late. What it holds outlives
+  the app's own client, so a second start finds the purchase as on a phone. It says what
+  Google documents and not what Play was seen to do; only a licence tester on a real phone
+  shows that the two agree. It answers from several threads in no certain order, as the
+  library does, and that is what showed the unlock going without a word.
+- What changed is not found by comparing with a reading from the start of the app. Play, or
+  the backup in the background, can be first, and then both readings say the same: the
+  widgets locked, and backups stopped, without a message. So `BillingManager.takenBack`
+  keeps the news until somebody reads it, the settings' own `signedInEmail` tells that
+  somebody was signed in, and the paywall asks whether it is open over a paid unlock, not
+  whether one has just come. `refund-told-late`, `session-ended-closed` and
+  `purchase-pending-closed` hold the three.
 - Every account scenario runs against `StandInServer`, a server on the phone itself
   (`SupabaseClient.urlForTests`, plain http to 127.0.0.1 in debug only). It keeps
   accounts, sessions and one backup each, honours logout scopes and `select=`, and lists
   what it was asked with the bytes both ways (`asked`). It can refuse, lose or hold back
-  an answer, which the real one cannot be asked to do. `run.py --real-server` takes the
-  real project instead, and `verify_backend.py` is what holds that one to the same
-  contract.
+  an answer, which the real one cannot be asked to do.
+- A stand-in repeats what the app believes. A sign-up with a taken address has two answers,
+  depending on a setting of the project, and both the app and the stand-in knew only one
+  (`hidesAccounts` is the switch). So run `e2e/local_server.py` after a change to
+  `supabase/` or to what the app asks the server: it starts Supabase itself from that
+  folder, in Docker and for this machine only, reads the codes out of the delivered mails
+  (`verify_backend.py`), runs the scenarios that a real server can answer
+  (`run.py --real-server`), and removes all of it.
+- What a server's failure is called has one place: `SupabaseAuth.words` by its code and
+  `SupabaseClient.Response.trouble` by its status. The number goes to the log and never on
+  the screen.
 - Whether a phone can read health data in the background is asked of Health
   Connect (`HealthConnectFeatures.getFeatureStatus`), never inferred from
   `SDK_INT`. The feature ships in the Health Connect module, not the platform: its
@@ -946,11 +967,11 @@ publishable key. Values may be empty or placeholder; the app degrades gracefully
 says so rather than failing. The Supabase project lives in `supabase/` (schema
 migrations, auth config, one edge function); `e2e/check_config.py` holds the limits, the
 lifetime of a code and the grants without a server, `e2e/verify_backend.py` proves the
-backend contract against a real one, and `secrets/` (never committed) holds the admin
-secret the E2E tooling uses. The real AdMob IDs live in `secrets/admob.env` (`APP_ID`
-into the manifest placeholder, `AD_ID` into the release `BuildConfig`); debug builds and
-checkouts without that file use Google's public test values. Do not commit real
-credentials.
+backend contract against a real one, which `e2e/local_server.py` starts from that
+folder, and `secrets/` (never committed) holds the admin secret the E2E tooling uses.
+The real AdMob IDs live in `secrets/admob.env` (`APP_ID` into the manifest placeholder,
+`AD_ID` into the release `BuildConfig`); debug builds and checkouts without that file
+use Google's public test values. Do not commit real credentials.
 
 ## Copy
 

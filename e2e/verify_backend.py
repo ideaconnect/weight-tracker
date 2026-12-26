@@ -1,16 +1,24 @@
-"""Proves every auth and backup flow against the real Supabase project.
+"""Proves every auth and backup flow against a real Supabase.
 
 Run before touching app code, and any time the backend is in doubt:
 
-    python3 e2e/verify_backend.py
+    python3 e2e/local_server.py e2e/verify_backend.py    # one started here from supabase/
+    python3 e2e/verify_backend.py                        # the hosted project
 
 Each step prints PASS/FAIL; a non-zero exit means the backend contract the app
-relies on does not hold.
+relies on does not hold. The codes come out of the delivered mails where those stay on this
+machine. The hosted project really sends them, so there they are asked for instead.
 """
 
+import json
+import os
 import pathlib
+import re
 import sys
 import time
+import tomllib
+import urllib.parse
+import urllib.request
 
 import check_config
 import supa
@@ -32,9 +40,41 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+INBOX = os.environ.get("MAILPIT_URL")
+SUBJECTS = {kind: mail["subject"] for kind, mail in tomllib.loads(
+    (supa.ROOT / "supabase/config.toml").read_text(encoding="utf-8"))["auth"]["email"]["template"].items()}
+KINDS = {"signup": "confirmation", "recovery": "recovery", "email_change_new": "email_change"}
+read = set()
+
+
+def inbox(path):
+    with urllib.request.urlopen(f"{INBOX}/api/v1/{path}", timeout=10) as r:
+        return json.load(r)
+
+
+def mailed_code(kind, to):
+    """What somebody reads in the mail that has just come."""
+    for _ in range(20):
+        found = inbox("search?" + urllib.parse.urlencode({"query": f'to:"{to}"'}))["messages"]
+        new = [m["ID"] for m in found if m["ID"] not in read]
+        if new:
+            break
+        time.sleep(0.5)
+    check(f"one {kind} mail arrives", len(new) == 1, f"{len(new)} to {to}")
+    if not new:
+        return None
+    read.update(new)
+    mail = inbox(f"message/{new[0]}")
+    check(f"the {kind} mail has its own subject", mail["Subject"] == SUBJECTS[kind], mail["Subject"])
+    codes = set(re.findall(r"\b\d{6}\b", mail["Text"]))
+    check(f"the {kind} mail holds one code and no link", len(codes) == 1 and "http" not in mail["Text"], mail["Text"])
+    return codes.pop() if codes else None
+
+
 def code_for(action_type, email, new_email=None):
-    """Account mail is delivered for real now, so there is no inbox to read.
-    GoTrue mints the same OTP on request, without sending."""
+    """The hosted project has no inbox to read, but mints the same code on request."""
+    if INBOX:
+        return mailed_code(KINDS[action_type], new_email or email)
     kw = {"type": action_type, "email": email}
     if new_email:
         kw["new_email"] = new_email
@@ -45,6 +85,7 @@ def code_for(action_type, email, new_email=None):
 s, b = supa.auth("/signup", {"email": EMAIL, "password": PW1})
 check("signup accepted", s == 200, f"{s} {b}")
 check("signup does not hand out a session before verification", not b.get("access_token"), str(b)[:120])
+first_code = code_for("signup", EMAIL)
 
 # Signing up again before the code is entered sends a new one and keeps the first password.
 # The app sets the password once more after the code because of this.
@@ -53,6 +94,8 @@ s, b = supa.auth("/signup", {"email": EMAIL, "password": PW2})
 check("signup accepted again before the code is entered", s == 200, f"{s} {b}")
 
 token = code_for("signup", EMAIL) or ""
+s, _ = supa.auth("/verify", {"type": "signup", "email": EMAIL, "token": first_code})
+check("a newer code replaces the one before it", s == 403 or first_code == token, f"{s}")
 check("a signup code can be obtained", len(token) == 6, token)
 check("code is six digits", len(token) == 6 and token.isdigit(), token)
 
@@ -60,6 +103,12 @@ s, b = supa.auth("/verify", {"type": "signup", "email": EMAIL, "token": token})
 check("verify with the emailed code signs the user in", s == 200 and b.get("access_token"), f"{s} {b}")
 s, b = supa.auth("/token?grant_type=password", {"email": EMAIL, "password": PW2})
 check("the password of the second signup was dropped", s == 400, f"{s}")
+
+# Which of the two it is depends on whether the project confirms phone numbers as well.
+s, b = supa.auth("/signup", {"email": EMAIL, "password": PW2})
+says_so = s == 422 and b.get("error_code") == "user_already_exists"
+hides_it = s == 200 and b.get("identities") == [] and not b.get("access_token")
+check("a signup with a taken address says so, or has no identities", says_so or hides_it, f"{s} {str(b)[:160]}")
 
 # --- password login and refresh ----------------------------------------------
 s, b = supa.auth("/token?grant_type=password", {"email": EMAIL, "password": PW1})

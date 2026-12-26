@@ -103,15 +103,16 @@ object Reminder {
     /** Notification channel: low importance, no sound by default. */
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Daily reminder", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "A single daily nudge to weigh in."
-                setSound(null, null)
-                enableVibration(false)
-            }
-        )
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) manager.createNotificationChannel(channel())
     }
+
+    /** What a new install gets. Afterwards it is the reader's: Android keeps what they changed. */
+    internal fun channel() =
+        NotificationChannel(CHANNEL_ID, "Daily reminder", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "A single daily nudge to weigh in."
+            setSound(null, null)
+            enableVibration(false)
+        }
 
     // ---- what Android will let us do -----------------------------------------
 

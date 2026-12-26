@@ -1,12 +1,14 @@
 """Supabase access for the E2E harness.
 
-Reads the project URL and publishable key from secrets/supabase.properties and
-the admin secret from secrets/e2e-admin.properties. The admin secret unlocks
-the e2e-admin edge function, which is the only privileged path — no service
-key ever lives on this machine.
+Which server is settled by the environment (SUPABASE_URL, SUPABASE_KEY, E2E_ADMIN_SECRET),
+as `local_server.py` sets it for the Supabase it starts on this machine. Without that it is
+the hosted project, whose address and publishable key are in secrets/supabase.properties and
+the admin secret in secrets/e2e-admin.properties. The admin secret unlocks the e2e-admin
+edge function, which is the only privileged path: no service key ever lives on this machine.
 """
 
 import json
+import os
 import pathlib
 import urllib.error
 import urllib.request
@@ -24,11 +26,12 @@ def _props(name):
     return out
 
 
-_P = _props("supabase.properties")
-_A = _props("e2e-admin.properties")
-URL = _P["supabase.url"]
-KEY = _P["supabase.publishableKey"]
-ADMIN_SECRET = _A["e2e.adminSecret"]
+if "SUPABASE_URL" in os.environ:
+    URL, KEY, ADMIN_SECRET = (os.environ[k] for k in ("SUPABASE_URL", "SUPABASE_KEY", "E2E_ADMIN_SECRET"))
+else:
+    _P = _props("supabase.properties")
+    URL, KEY = _P["supabase.url"], _P["supabase.publishableKey"]
+    ADMIN_SECRET = _props("e2e-admin.properties")["e2e.adminSecret"]
 
 
 def _request(url, body, headers, method):
