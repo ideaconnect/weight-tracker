@@ -105,6 +105,8 @@ class WidgetGalleryTest : E2eTestBase() {
             val kind = WidgetKind.entries[i]
             val screen = 320 * app.resources.displayMetrics.density
             assertTrue("$kind is ${picture.width} px wide", picture.width in 1..screen.toInt())
+            val card = compose.onNodeWithTag("widget-${kind.name}").fetchSemanticsNode().size.width
+            assertEquals("the card of $kind is as wide as the widget on it", picture.width, card)
         }
         screenshot("gallery-narrow")
         val unlock = compose.onNode(hasText("Unlock")).fetchSemanticsNode().boundsInRoot

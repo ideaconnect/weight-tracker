@@ -7,8 +7,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,20 +42,19 @@ private val composing = Dispatchers.Default.limitedParallelism(1)
  * show anything a home screen would not.
  */
 @Composable
-internal fun WidgetPreview(kind: WidgetKind, data: WidgetData, modifier: Modifier = Modifier) {
+internal fun WidgetPreview(kind: WidgetKind, data: WidgetData, cell: DpSize, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val cell = kind.cell(maxWidth)
-        val views by produceState<RemoteViews?>(initialValue = null, context, kind, data, cell) {
-            value = withContext(composing) { kind.widget(data).compose(context, size = cell) }
-        }
-        AndroidView(
-            factory = ::WidgetPicture,
-            // An empty card for the moment the widget takes, rather than a gap in the list.
-            modifier = Modifier.size(cell).background(Color(WidgetPalette(data.dark, behind = false).background)),
-            update = { frame -> views?.let(frame::show) },
-        )
+    val views by produceState<RemoteViews?>(initialValue = null, context, kind, data, cell) {
+        value = withContext(composing) { kind.widget(data).compose(context, size = cell) }
     }
+    AndroidView(
+        factory = ::WidgetPicture,
+        modifier = modifier
+            .size(cell)
+            // An empty card for the moment the widget takes, rather than a gap in the list.
+            .background(Color(WidgetPalette(data.dark, behind = false).background)),
+        update = { frame -> views?.let(frame::show) },
+    )
 }
 
 /** Holds a widget that is only looked at: a tap on it belongs to the card around it. */

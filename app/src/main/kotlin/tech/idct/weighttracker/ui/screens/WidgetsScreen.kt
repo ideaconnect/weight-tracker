@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -164,7 +165,7 @@ fun WidgetsScreen(
         }
 
         WidgetKind.entries.forEach { kind ->
-            WidgetSection(kind, locked, sample = shown.sample, onTapWidget) { WidgetPreview(kind, shown.data) }
+            WidgetSection(kind, locked, shown, onTapWidget)
         }
 
         if (locked) {
@@ -221,9 +222,8 @@ private fun previewed(state: AppUiState, dark: Boolean): Previewed {
 private fun WidgetSection(
     kind: WidgetKind,
     locked: Boolean,
-    sample: Boolean,
+    shown: Previewed,
     onTap: (WidgetKind) -> Unit,
-    content: @Composable () -> Unit,
 ) {
     val colors = WtTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -245,19 +245,22 @@ private fun WidgetSection(
                 },
             )
             if (locked) WtBadge("Locked")
-            if (sample) WtBadge("Sample")
+            if (shown.sample) WtBadge("Sample")
         }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(WtDimens.widgetRadius))
-                .clickable { onTap(kind) }
-                .testTag("widget-${kind.name}")
-                // A reader wading through a picture of a widget is being read a thing
-                // they cannot use. The card says what it is and what tapping it does;
-                // the real widget speaks for itself once placed.
-                .clearAndSetSemantics {
-                    contentDescription = "${kind.title}, preview. Tap to add it."
-                }
-        ) { content() }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            WidgetPreview(
+                kind, shown.data, kind.cell(fourColumns = maxWidth),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(WtDimens.widgetRadius))
+                    .clickable { onTap(kind) }
+                    .testTag("widget-${kind.name}")
+                    // A reader wading through a picture of a widget is being read a thing
+                    // they cannot use. The card says what it is and what tapping it does;
+                    // the real widget speaks for itself once placed.
+                    .clearAndSetSemantics {
+                        contentDescription = "${kind.title}, preview. Tap to add it."
+                    },
+            )
+        }
     }
 }
