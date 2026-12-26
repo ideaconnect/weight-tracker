@@ -10,16 +10,24 @@ import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -35,14 +43,16 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.core.app.RemoteInput
 import androidx.core.os.bundleOf
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -56,7 +66,9 @@ import tech.idct.weighttracker.data.ads.AdConsent
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.debug.SeedData
 import tech.idct.weighttracker.domain.ThemeChoice
+import tech.idct.weighttracker.ui.AppViewModel
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.nav.WeightTrackerApp
 import tech.idct.weighttracker.ui.theme.DarkWtColors
 import tech.idct.weighttracker.ui.theme.LightWtColors
 import tech.idct.weighttracker.ui.theme.WeightTrackerTheme
@@ -70,6 +82,7 @@ import tech.idct.weighttracker.work.ReminderReceiver
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.math.abs
 
 /**
  * The scenarios run on the real emulator UI, and against the real Supabase project when
@@ -341,6 +354,7 @@ abstract class E2eTestBase {
         val intent = Intent(app, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         scenario = ActivityScenario.launch<MainActivity>(intent)
+        density = app.resources.displayMetrics.density
         compose.waitForIdle()
     }
 
@@ -352,28 +366,63 @@ abstract class E2eTestBase {
 
     /**
      * [content] in place of the app, for a state that the phone cannot be put into from here,
-     * in the space and at the text size it is to be looked at.
+     * in the space and at the text size it is to be looked at: the phone's own unless given.
      */
-    protected fun show(width: Dp? = null, fontScale: Float = 1f, content: @Composable () -> Unit) {
-        launchApp()
-        checkNotNull(scenario).onActivity { activity ->
-            activity.setContent {
-                WeightTrackerTheme(themeChoice = ThemeChoice.LIGHT, behindPlan = false) {
-                    CompositionLocalProvider(
-                        LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                    ) {
-                        Box(
-                            Modifier.fillMaxHeight()
-                                .then(if (width == null) Modifier.fillMaxWidth() else Modifier.width(width))
-                                .background(WtTheme.colors.background)
-                                .safeDrawingPadding(),
-                        ) { content() }
-                    }
-                }
+    protected fun show(
+        width: Dp? = null,
+        fontScale: Float? = null,
+        height: Dp? = null,
+        content: @Composable () -> Unit,
+    ) = draw { _ ->
+        WeightTrackerTheme(themeChoice = ThemeChoice.LIGHT, behindPlan = false) {
+            Window(width, height, fontScale) {
+                Box(Modifier.fillMaxSize().background(WtTheme.colors.background).safeDrawingPadding()) { content() }
             }
         }
+    }
+
+    /** The whole app, as it is in a window of that size on a phone with that text size. */
+    protected fun showApp(width: Dp, height: Dp, fontScale: Float) = draw { activity ->
+        val viewModel = ViewModelProvider(activity)[AppViewModel::class.java]
+        Window(width, height, fontScale) { WeightTrackerApp(viewModel, initialRoute = null, onRouteConsumed = {}) }
+    }
+
+    private fun draw(content: @Composable (MainActivity) -> Unit) {
+        launchApp()
+        onActivity { activity -> activity.setContent { content(activity) } }
         compose.waitForIdle()
     }
+
+    protected fun <T : Any> onActivity(read: (MainActivity) -> T): T {
+        lateinit var answer: T
+        checkNotNull(scenario) { "launchApp first" }.onActivity { answer = read(it) }
+        return answer
+    }
+
+    /** Pixels to the dp in what is on screen: the phone's own, unless [Window] drew it smaller. */
+    protected var density = 0f
+        private set
+
+    /** What a layout sees of a window. One that is larger than the phone is drawn smaller. */
+    @Composable
+    private fun Window(width: Dp?, height: Dp?, fontScale: Float?, content: @Composable () -> Unit) {
+        BoxWithConstraints {
+            val fit = minOf(1f, width?.let { maxWidth / it } ?: 1f, height?.let { maxHeight / it } ?: 1f)
+            val phone = LocalDensity.current
+            val inside = Density(phone.density * fit, fontScale ?: phone.fontScale)
+            val size = DpSize(width ?: (maxWidth / fit), height ?: (maxHeight / fit))
+            SideEffect { density = inside.density }
+            val pixels = with(inside) { IntSize(size.width.roundToPx(), size.height.roundToPx()) }
+            CompositionLocalProvider(
+                LocalDensity provides inside,
+                LocalWindowInfo provides WindowOf(pixels, LocalWindowInfo.current),
+            ) {
+                Box(Modifier.size(size).clipToBounds()) { content() }
+            }
+        }
+    }
+
+    private class WindowOf(override val containerSize: IntSize, phone: WindowInfo) : WindowInfo by phone
 
     /**
      * The launcher's own way in, and the only one that survives being sent to the
@@ -495,7 +544,11 @@ abstract class E2eTestBase {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodes(hasText(text, substring = substring) and hasClickAction())
-            .onFirst().performClick()
+            .onFirst()
+            // The keyboard takes half of the screen and may have pushed it out of reach. What
+            // stands in nothing that scrolls is tapped where it is.
+            .also { runCatching { it.performScrollTo() } }
+            .performClick()
         compose.waitForIdle()
     }
 
@@ -514,17 +567,11 @@ abstract class E2eTestBase {
         compose.waitForIdle()
     }
 
-    /** A bottom-bar tab: its merged node carries the label as both text and
-     * content description, which nothing else does — the chart's "Plan" range
-     * chip, for one, is text only. */
+    /** A bottom-bar tab, by its role: the chart has a "Plan" too, and Home a "Settings". */
     protected fun tapTab(label: String) {
-        compose.waitUntil(15_000) {
-            compose.onAllNodes(
-                hasText(label) and hasContentDescription(label) and hasClickAction()
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onAllNodes(hasText(label) and hasContentDescription(label) and hasClickAction())
-            .onFirst().performClick()
+        val tab = hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        compose.waitUntil(15_000) { compose.onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(tab).performClick()
         compose.waitForIdle()
     }
 

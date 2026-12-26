@@ -220,7 +220,14 @@ SCENARIOS = [
     ("screen-speech", "ScreenSpeechTest",
      "Home, History, Plan, Settings and the log sheet, walked through the merged semantics "
      "tree an accessibility service walks: nothing written as symbols is read as symbols, "
-     "every control says what it is, and a history row is one sentence."),
+     "every control says what it is, and a history row is one sentence. Of every group of "
+     "choices exactly one is the chosen one, a sheet, a dialog or an ending is all there is to "
+     "read while it is up, and what changes under a tap is said."),
+    ("layout", "LayoutTest",
+     "Every sheet, dialog and screen on the smallest phone at one and a half times and twice the "
+     "text size: each button is there and 44 dp high, and no text is cut or broken inside a word "
+     "or a figure. The log sheet in half of a split screen, and a tablet on which nothing is "
+     "stretched across. Both endings stand above the system's buttons."),
     ("widget-speech", "WidgetSpeechTest",
      "Every widget rendered as a launcher would inflate it, then read the way a screen reader "
      "reads it: nothing written as symbols is left to be read as symbols, the ring and both "

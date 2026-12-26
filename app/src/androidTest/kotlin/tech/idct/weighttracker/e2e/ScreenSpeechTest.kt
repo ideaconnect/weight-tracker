@@ -1,29 +1,44 @@
 package tech.idct.weighttracker.e2e
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.test.uiautomator.By
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.data.ads.AdConsent
 import tech.idct.weighttracker.domain.AppSettings
+import tech.idct.weighttracker.domain.ChartRange
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
+import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.HealthState
+import tech.idct.weighttracker.ui.screens.MissedScreen
 import tech.idct.weighttracker.ui.screens.NotificationPreview
 import tech.idct.weighttracker.ui.screens.ReminderScreen
 import tech.idct.weighttracker.ui.screens.SettingsScreen
+import tech.idct.weighttracker.ui.screens.SuccessScreen
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
@@ -68,8 +83,6 @@ class ScreenSpeechTest : E2eTestBase() {
         val widthDp: Float,
         val heightDp: Float,
     )
-
-    private val density get() = app.resources.displayMetrics.density
 
     /** Every node of the merged tree that has something to say or something to do. */
     private fun spoken(): List<Spoken> {
@@ -167,7 +180,20 @@ class ScreenSpeechTest : E2eTestBase() {
         waitFor("Ad privacy choices")
         check("Settings with the ad choices", spoken())
 
+        // The gallery before it is paid for has a button of its own, and a dialog for each widget.
+        tapInScroll("Widgets & no ads")
+        waitFor("Preview · unlock to place them")
+        check("the locked gallery", spoken())
+        compose.onNodeWithTag("widget-CHART").performScrollTo().performClick()
+        waitFor("Not now")
+        check("the dialog about a locked widget", spoken())
+
         withTheReminderOn(check)
+
+        show { MissedScreen(planInPounds(nowKg = 141.7f), onDismiss = {}, onNewPlan = {}) }
+        check("a missed plan", spoken())
+        show { SuccessScreen(planInPounds(nowKg = 120f), onDismiss = {}, onNewGoal = {}) }
+        check("a reached goal", spoken())
     }
 
     private val reminderOn =
@@ -280,6 +306,184 @@ class ScreenSpeechTest : E2eTestBase() {
         }
         eachScreen(rule)
         onboarding(rule)
+    }
+
+    // ---- which one is chosen ------------------------------------------------
+
+    /** [options] are all there, in [role], and [chosen] is the only one of them that is selected. */
+    private fun assertChosen(role: Role, chosen: String, vararg options: String) {
+        val group = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, role))
+            .fetchSemanticsNodes().map { it.config }
+        fun nameOf(node: SemanticsConfiguration) =
+            node.getOrNull(SemanticsProperties.ContentDescription)?.first()
+                ?: node[SemanticsProperties.Text].first().text
+        val found = group.filter { nameOf(it) in options }
+        assertEquals("the choices", options.toSet(), found.map(::nameOf).toSet())
+        assertEquals("chosen of ${options.toList()}", listOf(chosen), found.filter { it[SemanticsProperties.Selected] }.map(::nameOf))
+    }
+
+    /** The chosen one is a colour on screen, and a screen reader has to be told. */
+    @Test
+    fun everyChoiceSaysWhichOneIsChosen() {
+        resetApp(seed = true)
+        launchApp()
+        waitForHome()
+        val tabs = arrayOf("Home", "History", "Plan", "Settings")
+        assertChosen(Role.Tab, "Home", *tabs)
+        val ranges = ChartRange.entries.map { it.spoken }.toTypedArray()
+        compose.onNodeWithTag("range-D30").performScrollTo().performClick()
+        assertChosen(Role.RadioButton, ChartRange.D30.spoken, *ranges)
+
+        tapTab("Settings")
+        assertChosen(Role.Tab, "Settings", *tabs)
+        assertChosen(Role.RadioButton, "Kilograms", "Kilograms", "Pounds")
+        assertChosen(Role.RadioButton, "System", "Dark", "Light", "System")
+
+        tapTab("Plan")
+        tap("Edit")
+        waitFor("Target weight")
+        val modes = arrayOf("By a date", "At a pace", "No deadline")
+        assertChosen(Role.RadioButton, "By a date", *modes)
+        val dates = compose.onAllNodes(hasText("kg/wk", substring = true) and hasClickAction()).fetchSemanticsNodes()
+        assertEquals("one date is chosen", 1, dates.count { it.config[SemanticsProperties.Selected] })
+        // It opens the calendar, and is not one of the dates.
+        val calendar = compose.onNode(hasText("Pick a date")).fetchSemanticsNode().config
+        assertEquals(Role.Button, calendar[SemanticsProperties.Role])
+        tapInScroll("At a pace")
+        assertChosen(Role.RadioButton, "At a pace", *modes)
+        tapInScroll("0.50")
+        assertChosen(Role.RadioButton, "0.50", "0.25", "0.34", "0.50", "0.70")
+
+        show { ReminderWithNotes() }
+        assertChosen(Role.RadioButton, "08:00", "06:30", "07:00", "08:00", "21:00")
+    }
+
+    // ---- a panel over the screen --------------------------------------------
+
+    /**
+     * [pane] is announced, and neither [behind] nor anything else of the screen under it can be
+     * reached. Its title is a text and not the name of a button around all of it.
+     */
+    private fun assertAlone(pane: String, vararg behind: String) {
+        compose.waitForIdle()
+        val panes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle))
+            .fetchSemanticsNodes().map { it.config[SemanticsProperties.PaneTitle] }
+        assertEquals("what is announced", listOf(pane), panes)
+        behind.forEach { assertTrue("\"$it\" can be reached behind \"$pane\"", !shows(it, substring = true)) }
+        val around = compose.onAllNodes(hasText(pane) and hasClickAction()).fetchSemanticsNodes()
+        assertTrue("\"$pane\" is inside a button", around.isEmpty())
+    }
+
+    @Test
+    fun aPanelIsAllThereIsToReadWhileItIsOpen() {
+        standInAccount()
+        val address = testEmail("speech")
+        createConfirmedUser(address, "speech-pass-1")
+        resetApp(seed = true, signedIn = address to "speech-pass-1")
+        launchApp()
+        waitForHome()
+        tapByDescription("Log weight")
+        waitFor("Save")
+        assertAlone("Log weight", Format.VS_LAST_WEEK, "History", "Settings")
+        device.pressBack()
+        waitForHome()
+
+        tapTab("Settings")
+        tapInScroll("Delete all data")
+        val question = "Delete every entry and your plan?"
+        waitFor(question)
+        assertAlone(question, "UNITS", "History")
+        // A tap on the panel is not one on the dark area around it.
+        node(question).performClick()
+        assertAlone(question)
+        compose.onNode(hasContentDescription("Close")).performTouchInput { click(Offset(5f, 5f)) }
+        waitUntilGone(question)
+        assertTrue("the screen is back", shows("Delete all data"))
+
+        tapInScroll("Account & backup")
+        waitFor("Verified")
+        tapInScroll("Delete account")
+        waitFor("Delete my account")
+        assertAlone("Delete this account?", "Verified", "Sign out")
+
+        resetApp(seed = true, missed = true)
+        launchApp()
+        waitFor("Time is up")
+        assertAlone("Time is up", Format.VS_LAST_WEEK, "History")
+        tapInScroll("Keep tracking")
+        waitForHome()
+    }
+
+    // ---- what changes while somebody listens --------------------------------
+
+    private fun assertSaidWhenItChanges(what: SemanticsMatcher) {
+        val node = compose.onNode(what).fetchSemanticsNode().config
+        assertEquals("${what.description} is said when it changes", LiveRegionMode.Polite, node.getOrNull(SemanticsProperties.LiveRegion))
+        assertTrue("${what.description} is not a button", SemanticsActions.OnClick !in node)
+    }
+
+    @Test
+    fun whatChangesIsSaid() {
+        resetApp(seed = true)
+        launchApp()
+        waitForHome()
+        tapByDescription("Log weight")
+        waitFor("Save")
+        // An example of what to type is not said to be what was typed.
+        assertSaidWhenItChanges(hasTestTag("typed-weight") and hasContentDescription("No weight typed yet"))
+        "792".forEach { compose.onNodeWithTag("key-$it").performClick() }
+        assertSaidWhenItChanges(hasTestTag("typed-weight") and hasText("792"))
+        assertSaidWhenItChanges(hasText("Enter a plausible weight"))
+        compose.onNodeWithTag("key-⌫").performClick()
+        logWeightViaKeypad(".2")
+        waitFor("Logged 79.2 kg", substring = true)
+        assertSaidWhenItChanges(hasText("Logged 79.2 kg", substring = true))
+
+        tapTab("Plan")
+        tap("Edit")
+        waitFor("Target weight")
+        tapByDescription("Lower the target by 0.5")
+        assertSaidWhenItChanges(hasText("74.5") and hasText("kg"))
+    }
+
+    /** The stepper of the start dialog is between a button that lowers and one that raises. */
+    @Test
+    fun theWeightAPlanStartsFromIsSaidAsItIsStepped() {
+        resetApp()
+        runBlocking { repo.saveManualEntry(LocalDate.now().minusDays(1), 82f) }
+        launchApp()
+        tapTab("Plan")
+        tap("Set")
+        waitFor("Target weight")
+        tapInScroll("Start this plan")
+        waitFor("What do you weigh today?")
+        assertAlone("What do you weigh today?", "Target weight")
+        tapByDescription("Raise by 1.0")
+        assertSaidWhenItChanges(hasTestTag("start-weight") and hasText("83.0"))
+        // A step is not a choice.
+        val step = compose.onNode(hasContentDescription("Raise by 1.0")).fetchSemanticsNode().config
+        assertEquals(Role.Button, step[SemanticsProperties.Role])
+        assertTrue("a step is never chosen", SemanticsProperties.Selected !in step)
+    }
+
+    /** In Android's own tree, where a description of the field would stand in the place of its text. */
+    @Test
+    fun aFieldSaysItsNameAndWhatWasTyped() {
+        standInAccount()
+        resetApp(seed = true)
+        launchApp()
+        openAccount()
+        tap("Create an account")
+        typeInto("EMAIL", "somebody@example.com")
+        val fields = device.findObjects(By.clazz("android.widget.EditText"))
+        assertEquals("fields", 2, fields.size)
+        val (email, password) = fields
+        assertEquals("somebody@example.com", email.text)
+        assertTrue("the first field has its label", email.hasObject(By.text("EMAIL")))
+        assertTrue("the second field has its label", password.hasObject(By.desc("PASSWORD, AT LEAST 6 CHARACTERS")))
+        fields.forEach { assertEquals("a description of the field", null, it.contentDescription) }
+        val own = compose.onNodeWithTag("EMAIL", useUnmergedTree = true).fetchSemanticsNode().config
+        assertTrue("the field is described over its text", SemanticsProperties.ContentDescription !in own)
     }
 
     /** The large time is three texts and a tap on them opens a clock, which none of them says. */
