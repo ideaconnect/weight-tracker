@@ -178,8 +178,10 @@ class HistoryTest : E2eTestBase() {
         screenshot("history-tombstone-survives-a-sync")
 
         // And logging it by hand lifts the tombstone: the day comes back, as MANUAL.
-        runBlocking { repo.saveManualEntry(yesterday, 80.5f) }
-        pollUntil(timeoutMs = 20_000) { runBlocking { repo.entry(yesterday) } != null }
+        tapByDescription("Log weight")
+        chooseDay(yesterday)
+        logWeightViaKeypad("80.5")
+        waitFor("Logged 80.5 kg for $yesterday", substring = true)
         runBlocking {
             val back = repo.entry(yesterday)!!
             assertEquals("logged by hand", 80.5f, back.kg, 0.001f)

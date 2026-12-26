@@ -594,10 +594,9 @@ fun WeightTrackerApp(
                 BottomSheetScaffold(shown.of<Overlay.LogSheet>(), onDismiss = back) { (_, state) ->
                     LogSheet(
                         unit = state.settings.unit,
-                        lastKnownKg = state.currentKg,
-                        lastWeighIn = Format.lastWeighIn(state.entries, state.today, state.settings.unit),
+                        entries = state.entries,
                         today = state.today,
-                        onSave = { viewModel.saveWeight(it) },
+                        onSave = viewModel::saveWeight,
                     )
                 }
 

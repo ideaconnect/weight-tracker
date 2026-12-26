@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -88,6 +89,9 @@ import tech.idct.weighttracker.work.ReminderReceiver
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -626,6 +630,27 @@ abstract class E2eTestBase {
     protected fun typeOnKeypad(keys: String) = keys.forEach { key ->
         compose.onNodeWithTag("key-$key").performClick()
         compose.waitForIdle()
+    }
+
+    /** Another day for the log sheet that is open, from the calendar behind its date. */
+    protected fun chooseDay(day: LocalDate) {
+        compose.onNodeWithTag("log-day").performClick()
+        waitFor("Choose")
+        inTheCalendar(day).performClick()
+        tap("Choose")
+        waitUntilGone("Choose")
+        compose.onNodeWithTag("log-day").assertTextContains(day.toString(), substring = true)
+    }
+
+    /** [day] in the open calendar, which is turned to its month first. */
+    protected fun inTheCalendar(day: LocalDate): SemanticsNodeInteraction {
+        val name = day.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH))
+        val cells = compose.onAllNodes(hasText(name, substring = true) and hasClickAction())
+        val arrow = if (day > LocalDate.now()) "Change to next month" else "Change to previous month"
+        // The months beside the one in sight are there too, outside the window.
+        fun inSight() = cells.fetchSemanticsNodes().any { it.boundsInRoot.width > it.size.width / 2f }
+        repeat(30) { if (!inSight()) tapByDescription(arrow) }
+        return cells.onFirst()
     }
 
     protected fun pollUntil(

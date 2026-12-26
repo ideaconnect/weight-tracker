@@ -451,37 +451,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- entries -----------------------------------------------------------
 
-    fun saveWeight(kg: Float, date: LocalDate = LocalDate.now()) {
+    /** Save on the log sheet, for the day it names. */
+    fun saveWeight(kg: Float, day: LocalDate) = writeDown(kg, day) {
+        Format.logged(kg, repo.settings().unit, day, LocalDate.now(), widgetsShowIt())
+    }
+
+    /** Whether there is a widget to speak of. A locked one shows no plan and no chart. */
+    private suspend fun widgetsShowIt(): Boolean =
+        repo.isUnlocked() && WidgetUpdater.anyPlaced(getApplication())
+
+    fun updateEntry(date: LocalDate, kg: Float) = writeDown(kg, date) { "Entry saved" }
+
+    private fun writeDown(kg: Float, day: LocalDate, message: suspend () -> String) {
         viewModelScope.launch {
-            val settings = repo.settings()
-            repo.saveManualEntry(date, kg)
+            repo.saveManualEntry(day, kg)
             // The sheet closes on the save, not on everything that follows it. The
             // write-back and the widget redraw below take as long as Health Connect
             // and Glance take, and with the dismissal after them a tap on Save left
             // the keypad standing, number typed, for the better part of a second —
-            // long enough to read as a tap that had not landed. The toast still waits
-            // for the widgets, because it says they are updated.
+            // long enough to read as a tap that had not landed. The message still waits
+            // for the widgets, because it can say they are updated.
             dismissOverlay()
             // Section 4: the optional write-back, shared with the notification path.
-            syncService.writeBack(date, kg)
+            syncService.writeBack(day, kg)
             WidgetUpdater.updateAll(getApplication())
-            // A reminder still in the shade, or one snoozed for later, would go on asking
-            // for the weigh-in that just happened, with the numbers from before it.
-            if (date == LocalDate.now()) Reminder.answered(getApplication())
-            showToast(
-                "Logged ${Units.format(kg, settings.unit)} ${settings.unit.label} · widgets updated"
-            )
-        }
-    }
-
-    fun updateEntry(date: LocalDate, kg: Float) {
-        viewModelScope.launch {
-            repo.updateEntry(date, kg)
-            dismissOverlay()
-            syncService.writeBack(date, kg)
-            WidgetUpdater.updateAll(getApplication())
-            if (date == LocalDate.now()) Reminder.answered(getApplication())
-            showToast("Entry saved")
+            // Today's weight answers the reminder, in the shade or snoozed. Any other day
+            // only changes the numbers in it.
+            if (day == LocalDate.now()) Reminder.answered(getApplication())
+            else Reminder.refreshIfShowing(getApplication())
+            confirm(message())
         }
     }
 
@@ -504,8 +502,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             dismissOverlay()
             syncService.deleteWritten(date)
             WidgetUpdater.updateAll(getApplication())
-            // A card saying "Logged 79.2 kg" would be wrong now, so it asks again.
-            if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())
+            // A card saying "Logged 79.2 kg", or one that names the day, would be wrong now.
+            Reminder.refreshIfShowing(getApplication())
             // The tombstone is the part worth saying: the row is gone AND the day
             // is now held empty against the next sync.
             confirm("Entry removed · the day stays empty until you log it")
@@ -552,7 +550,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             repo.savePlan(plan)
             WidgetUpdater.updateAll(getApplication())
             Reminder.refreshIfShowing(getApplication())
-            showToast("Plan saved · chart and widgets updated")
+            confirm(Format.planSaved(widgetsShowIt()))
         }
     }
 
@@ -612,7 +610,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ratePerWeek = draft.ratePerWeek,
                 )
             )
-            // Closed on the two writes, not on the fan-out after them — see saveWeight.
+            // Closed on the two writes, not on the fan-out after them — see writeDown.
             dismissOverlay()
             // Section 4: the optional write-back, as every other way of logging does.
             syncService.writeBack(today, kg)
@@ -977,7 +975,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backup.forgetCopy()
             forgetAccountTalk()
             repo.deleteAllData()
-            // As in saveWeight: the question closes on the deed, not on the widgets.
+            // As in writeDown: the question closes on the deed, not on the widgets.
             dismissOverlay()
             // The theme went back to SYSTEM with the settings; the launch-window
             // mirror has to follow, or the next cold start paints the old colour.

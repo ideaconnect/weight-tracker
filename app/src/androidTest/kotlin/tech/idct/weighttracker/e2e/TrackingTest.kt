@@ -1,5 +1,6 @@
 package tech.idct.weighttracker.e2e
 
+import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,10 +44,14 @@ class TrackingTest : E2eTestBase() {
         waitFor("82.4", substring = true)
         screenshot("first-entry")
 
-        // Same day, new number: one entry per day, replaced not appended.
+        // The widgets are not mentioned to somebody who has none.
+        waitFor("Logged 82.4 kg")
+
+        // Same day, new number: one entry per day, replaced not appended, and the sheet says so.
         tapByDescription("Log weight")
+        waitFor("Today is 82.4 kg. Saving replaces it.")
         logWeightViaKeypad("82.1")
-        waitFor("82.1", substring = true)
+        waitFor("Logged 82.1 kg")
         runBlocking {
             val entries = repo.entries()
             assertEquals(1, entries.size)
@@ -526,6 +531,9 @@ class TrackingTest : E2eTestBase() {
         tapByDescription("Log weight")
         logWeightViaKeypad("75.0")
         waitFor("You did it")
+        // The message about the weight would lie on the button.
+        val until = SystemClock.uptimeMillis() + 3_000
+        while (SystemClock.uptimeMillis() < until) assertNotVisible("Logged")
         assertFigures("STARTED AT" to "82.4", "NOW" to "75.0", "DAYS" to "57")
         screenshot("trophy")
 

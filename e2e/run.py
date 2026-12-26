@@ -140,7 +140,13 @@ SCENARIOS = [
     ("csv-overwrite", "SettingsTest#aFileIsReplacedAndNotWrittenInto",
      "A shorter export over a longer file leaves nothing of the old one, and a file that cannot be written is not called saved."),
     ("manual-entry", "TrackingTest#manualEntry",
-     "Log the first weight by hand; logging again the same day replaces the value."),
+     "Log the first weight by hand; logging again the same day says what it replaces, and replaces it."),
+    ("log-past-day", "LoggingTest#aMissedDayIsLoggedFromTheSheet",
+     "Yesterday is logged from the calendar behind the date on the log sheet: the sheet and the message name the day, "
+     "today's reminder goes on asking, and the plan's first day keeps its start weight."),
+    ("log-sheet-says", "LoggingTest#theSheetSaysWhatItWillDo",
+     "The log sheet says how far a figure is from the last weights and what a save replaces; no figure outside "
+     "20 to 400 kg can be saved, and a day still to come is nobody's last weight."),
     ("migrations", "MigrationTest",
      "Every database migration replayed against a database the older schema really wrote: "
      "the weights, the plan and the settings all come through."),
@@ -225,7 +231,7 @@ SCENARIOS = [
     ("hc-start-plan", "HealthConnectTest#aPlanStartsFromTodaysWeightInHealthConnect",
      "The start of a plan takes today's weight from Health Connect, and writes back the confirmed one."),
     ("hc-past-day", "HealthConnectTest#aPastDayIsStampedAndNothingIsWrittenWhileItIsOff",
-     "A corrected day is written at 08:00 of that day, and not at all while the connection is off."),
+     "A day corrected or logged later is written at 08:00 of that day, and not at all while the connection is off."),
     ("hc-why", "HealthConnectTest#healthConnectCanAskWhy",
      "Health Connect's \"why does this app need this\" opens the app, asked the old way and the new one."),
     ("hc-welcome", "HealthPermissionTest#theWelcomeConnectsHealthConnect",
@@ -415,7 +421,7 @@ SCENARIOS = [
     ("temporal-time-zone", "TemporalTest#aFlightMovesTheReminderAndTheDay",
      "The phone lands in another time zone: the reminder is due at 08:00 there, and the app has the day it is there."),
     ("temporal-midnight-open", "TemporalTest#theOpenAppNoticesMidnight",
-     "The app is left open on screen across midnight, and the day on it moves on."),
+     "The app is left open across midnight with the log sheet up, and the day on both moves on."),
 ]
 
 # Health Connect is part of Android since version 14. Older emulators have none, and that is

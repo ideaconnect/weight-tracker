@@ -171,6 +171,7 @@ class LayoutTest : E2eTestBase() {
         tapByDescription("Log weight")
         waitFor("Save")
         assertPanel("the log sheet $at", "Save")
+        assertInReach("the log sheet $at", compose.onNodeWithTag("log-day").fetchSemanticsNode())
         compose.onNodeWithTag("key-7").performScrollTo().performClick()
         assertPanel("the log sheet $at with a digit", "Save")
         back()

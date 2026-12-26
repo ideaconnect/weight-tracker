@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -449,11 +450,27 @@ private val calendarWidth = 360.dp
 
 /** Material's calendar in a dialog of our own: see [CalendarPanel]. */
 @Composable
-private fun Calendar(shown: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+internal fun Calendar(
+    shown: LocalDate,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+    allowed: ClosedRange<LocalDate> = LocalDate.MIN..LocalDate.MAX,
+) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        CalendarPanel(shown, onPick, onDismiss)
+        CalendarPanel(shown, onPick, onDismiss, allowed)
     }
 }
+
+/** The days in [allowed] can be chosen, and the others are there to be seen. */
+@OptIn(ExperimentalMaterial3Api::class)
+private class DaysIn(private val allowed: ClosedRange<LocalDate>) : SelectableDates {
+    override fun isSelectableDate(utcTimeMillis: Long) = dayOf(utcTimeMillis) in allowed
+    override fun isSelectableYear(year: Int) = year in allowed.start.year..allowed.endInclusive.year
+}
+
+/** Material's calendar counts its days in UTC. */
+private fun dayOf(utcTimeMillis: Long): LocalDate =
+    Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
 
 /**
  * Material's own dialog is 360 dp wide on every window, so a narrower phone lost a part of the
@@ -461,10 +478,16 @@ private fun Calendar(shown: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: (
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CalendarPanel(shown: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+internal fun CalendarPanel(
+    shown: LocalDate,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+    allowed: ClosedRange<LocalDate> = LocalDate.MIN..LocalDate.MAX,
+) {
     val colors = WtTheme.colors
     val calendar = rememberDatePickerState(
         initialSelectedDateMillis = shown.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = remember(allowed) { DaysIn(allowed) },
     )
     BoxWithConstraints(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
         val density = LocalDensity.current
@@ -493,9 +516,7 @@ internal fun CalendarPanel(shown: LocalDate, onPick: (LocalDate) -> Unit, onDism
             ) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 TextButton(onClick = {
-                    val day = calendar.selectedDateMillis?.let {
-                        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                    }
+                    val day = calendar.selectedDateMillis?.let(::dayOf)
                     if (day == null) onDismiss() else onPick(day)
                 }) { Text("Choose") }
             }

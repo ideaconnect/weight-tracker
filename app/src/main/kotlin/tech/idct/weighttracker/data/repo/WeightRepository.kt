@@ -110,7 +110,6 @@ class WeightRepository(private val db: AppDatabase) {
      * §4 rule 4: editing a synced entry converts it to MANUAL, so later syncs stop
      * touching it.
      */
-    suspend fun updateEntry(date: LocalDate, kg: Float) = saveManualEntry(date, kg)
 
     /**
      * §4 rule 5: deleting removes the entry locally and it must not be re-imported,
