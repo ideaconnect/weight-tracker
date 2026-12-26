@@ -161,6 +161,23 @@ class RecoveryTest : E2eTestBase() {
         }
     }
 
+    /** The same while another phone's copy is fetched to be asked about: nobody is asked. */
+    @Test
+    fun deletingEverythingTakesTheQuestionAboutTheCopyWithIt() {
+        signedInWithAnExpiredToken()
+        server.holdsAnotherDevicesCopy(EMAIL)
+        val answer = CountDownLatch(1)
+        server.holds = "select=payload" to answer
+        launchApp()
+        deleteBefore(answer)
+        waitFor("Offline — nothing uploaded")
+        assertNotVisible("Backup paused")
+        tap("Account & backup")
+        waitFor("Create an account")
+        assertNotVisible("The backup and this phone differ")
+        assertEquals("nothing was sent over it", 0, server.uploads)
+    }
+
     /** The same while the cloud copy is on its way down: everything came back. */
     @Test
     fun deletingEverythingIsNotUndoneByARestore() {

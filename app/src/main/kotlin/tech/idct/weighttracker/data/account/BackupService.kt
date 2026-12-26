@@ -162,7 +162,9 @@ class BackupService(
             val byId = remote.uploadId != null && remote.uploadId == lastUploadId
             if (!byId && remote.at != ownedAt) {
                 ifStillTied(began) { showLastBackup(remote.at) }
-                return conflict(token, remote.at)
+                val met = conflict(token, remote.at)
+                // Fetching the whole copy is another wait.
+                return if (cuts == began) met else Result.Error("Sign in to back up")
             }
             val upToDate = byId && content == lastUploadContent
             ifStillTied(began) {

@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.R
@@ -55,10 +56,12 @@ class BillingTest : E2eTestBase() {
 
         val shop = BillingManager(app, repo)
         shop.onPurchasesUpdated(answer(BillingResponseCode.OK), listOf(purchase(paid, product = "something-else")))
-        assertFalse("another product unlocks nothing", unlocked())
+        // Judged at once, and stored a moment later.
+        assertNotEquals("another product unlocks nothing", true, shop.state.value.owned)
         shop.onPurchasesUpdated(answer(BillingResponseCode.OK), listOf(purchase(pending)))
         assertEquals("The payment is pending. Widgets unlock as soon as it goes through.", shop.state.value.notice)
-        assertFalse("cash at a shop is not paid yet", unlocked())
+        assertNotEquals("cash at a shop is not paid yet", true, shop.state.value.owned)
+        assertFalse(unlocked())
 
         shop.onPurchasesUpdated(answer(BillingResponseCode.OK), listOf(purchase(paid)))
         pollUntil { unlocked() }

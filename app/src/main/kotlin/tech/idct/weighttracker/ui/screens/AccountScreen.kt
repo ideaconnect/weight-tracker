@@ -626,7 +626,7 @@ fun AccountScreen(
             Confirm.RESTORE -> ConfirmPanel(
                 icon = WtIcons.Restore,
                 title = "Restore from the backup?",
-                body = "Everything on this phone — entries, plan, deleted days — is replaced by " +
+                body = "Everything on this phone — entries, plan, deleted days and the unit — is replaced by " +
                     "the backup from " + (lastBackupAt?.let(Format::stamp) ?: "the cloud") + ".",
                 confirmLabel = "Restore everything",
                 danger = false,

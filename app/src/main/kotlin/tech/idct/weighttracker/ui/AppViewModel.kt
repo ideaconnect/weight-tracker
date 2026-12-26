@@ -724,6 +724,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onSignedIn(): String? {
         val session = auth.session.value ?: return "Sign-in did not complete"
+        accountError = null
         setSignedInEmail(session.email)
         return null
     }
@@ -801,13 +802,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         accountError = null
         viewModelScope.launch {
             sessionEndExpected = true
-            accountError = leave()
-            if (accountError == null) {
+            val failure = leave()
+            accountError = failure
+            if (failure == null) {
                 forgetAccountTalk()
                 repo.updateSettings { it.copy(signedInEmail = null, backupEnabled = false) }
                 showToast(done)
             } else {
                 sessionEndExpected = false
+                // For whoever has left the screen that shows [accountError].
+                showToast("Account not deleted · $failure")
             }
             leaving = null
         }
