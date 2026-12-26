@@ -24,7 +24,7 @@ import sys
 import time
 
 from device import (FILES, ROOT, arguments, as_installed, build_and_install, devices, downscale,
-                    restore_clock, share_out)
+                    restore_clock, share_out, undisturbed)
 
 REPORT = ROOT / "e2e" / "report"
 SUBSET = REPORT / ".subset"
@@ -113,6 +113,8 @@ SCENARIOS = [
      "\"Too many requests\" keeps the session and the backup switch; a session the server says is "
      "gone still ends. After a month without a backup Settings names its date and not \"backup on\". "
      "Runs against a stand-in server on the phone."),
+    ("session-ended-closed", "RecoveryTest#aSessionFoundOverWithTheAppClosedIsSaidOnTheNextOpen",
+     "The backup in the background finds the session over with the app closed: the next open says that backups have stopped, once."),
     ("backup-paused", "RecoveryTest#aPausedBackupIsSaidOutLoud",
      "An automatic upload that meets a copy this phone does not know says so, on Home once and in "
      "Settings until somebody chooses, with the date and size of both. Runs against a stand-in server on the phone."),
@@ -132,11 +134,12 @@ SCENARIOS = [
      "Cancelled, refused, pending, owned already and paid: each of Play's answers to a purchase has its words, and only the last unlocks."),
     ("purchase", "PurchaseTest#aPurchaseUnlocksTheWidgetsAndTakesTheBannerAway",
      "From a locked widget to a paid one: the price from Play, turning back once, paying, the widget on the launcher "
-     "and the banner. It is acknowledged once, and still there after a new start. Runs against a stand-in for Google Play, as the next seven do."),
+     "and the banner. It is acknowledged once, and still there after a new start. Runs against a stand-in for Google Play, as the next eight do."),
     ("purchase-pending", "PurchaseTest#aPendingPaymentUnlocksOnceItHasGoneThrough",
      "Cash at a shop: the paywall says that the payment is pending, also after a new start, and unlocks once it has gone through."),
     ("purchase-pending-closed", "PurchaseTest#aPendingPaymentThatGoesThroughWhileTheAppIsClosed",
-     "The payment goes through while the app is closed: the next start finds it, and acknowledges it."),
+     "The payment goes through while the app is closed: the next start finds it, and acknowledges it. "
+     "A paywall opened after that with Play out of reach, from a widget still drawn as locked, says so and closes."),
     ("purchase-acknowledged", "PurchaseTest#aPurchaseIsAcknowledgedInTheEnd",
      "Google refunds what nobody acknowledges. A refusal is tried again, over a new connection where the old one is gone, and at the next start."),
     ("purchase-failures", "PurchaseTest#whatThePaywallSaysWhilePlayDoesNotSell",
@@ -148,6 +151,8 @@ SCENARIOS = [
     ("refund", "PurchaseTest#aRefundTakesTheUnlockBack",
      "A purchase missing from Google Play for a week locks the widgets and says why. A Play that cannot be reached takes nothing away, "
      "and the unlock comes back when Play lists it again."),
+    ("refund-told-late", "PurchaseTest#aRefundIsKeptForWhoeverAsksLater",
+     "Play answers before the app has read its own database: that the unlock is gone waits until somebody can be told."),
     ("ads-consent", "ConsentTest#theQuestionComesBeforeTheFirstAdAndNeverOverASheet",
      "Where the law wants an answer first there is no banner until it is given. The question waits for a Home "
      "with nothing open on it, survives a change of theme, and can be answered differently from Settings."),
@@ -579,7 +584,8 @@ def reachable(device, url):
         yield
     finally:
         if port:
-            device.adb("reverse", "--remove", port)
+            with undisturbed():
+                device.adb("reverse", "--remove", port)
 
 
 def run_scenario(device, scenario, report):

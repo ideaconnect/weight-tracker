@@ -75,6 +75,9 @@ class StandInPlay(context: Context) {
     /** The next acknowledgements fail with these, in order. After them it takes one. */
     val refusesToAcknowledge = ConcurrentLinkedQueue<Int>()
 
+    /** The connection goes with the next refusal, once. */
+    @Volatile var goesWithTheRefusal = false
+
     // ---- what it was asked ----------------------------------------------------
 
     @Volatile var connections = 0
@@ -237,6 +240,9 @@ class StandInPlay(context: Context) {
             if (it.responseCode == BillingResponseCode.OK) {
                 holds.first { held -> held.token == params.purchaseToken }.acknowledged = true
                 acknowledged += params.purchaseToken
+            } else if (goesWithTheRefusal) {
+                goesWithTheRefusal = false
+                drops()
             }
             listener.onAcknowledgePurchaseResponse(it)
         }

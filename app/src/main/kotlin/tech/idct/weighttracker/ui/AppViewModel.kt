@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.FlowPreview
@@ -290,10 +291,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * from another device — and the session is then cleared deep inside SupabaseAuth.
      * Without this the Room mirror kept its email and its backup switch, so Settings
      * went on saying "backup on" while nothing was being uploaded, indefinitely.
+     *
+     * The mirror is what tells that somebody was signed in, and not the session this began
+     * with: the backup that runs in the background can be the one that finds it dead, and the
+     * next open then has none to lose.
      */
     private fun watchSession() {
         viewModelScope.launch {
-            var hadSession = auth.session.value != null
             auth.session.map { it?.email }.collect { email ->
                 val settings = repo.settings()
                 if (email == null) {
@@ -302,7 +306,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         backup.onSignedOut()
                         forgetAccountTalk()
                         WidgetUpdater.updateAll(getApplication())
-                        if (hadSession && !sessionEndExpected) {
+                        if (!sessionEndExpected) {
                             showFailure(
                                 if (settings.backupEnabled) "Signed out — backups have stopped"
                                 else "You've been signed out — sign in again"
@@ -313,7 +317,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     repo.updateSettings { it.copy(signedInEmail = email) }
                 }
                 sessionEndExpected = false
-                hadSession = email != null
             }
         }
     }
@@ -338,13 +341,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Paid for, the paywall has nothing left to sell: it closes and says what changed. Taken
+     * Paid for, the paywall has nothing left to sell: it closes and says what changed, also
+     * where it is opened after that, from a widget that has not been drawn again yet. Taken
      * back, it is said as it happens, and the paywall goes on saying why.
      */
     private fun watchUnlock() {
         viewModelScope.launch {
-            repo.observeUnlock().collect { unlock ->
-                if (unlock.unlocked && overlay is Overlay.Paywall) {
+            combine(repo.observeUnlock(), snapshotFlow { overlay is Overlay.Paywall }) { unlock, selling ->
+                unlock.unlocked && selling
+            }.collect { nothingToSell ->
+                if (nothingToSell) {
                     dismissOverlay()
                     showToast("Widgets unlocked · the ad banner is gone")
                 }

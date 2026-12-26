@@ -20,7 +20,7 @@ import sys
 import time
 
 from check_config import MAILS
-from device import ROOT
+from device import ROOT, leave_alone, stop_tidily
 
 NAME = "weight-tracker-e2e"
 HOME = ROOT / "e2e/.supabase"
@@ -54,7 +54,6 @@ def supabase(*args):
     try:
         out, err = child.communicate()
     except BaseException:
-        leave_alone()
         end(child)
         raise
     return subprocess.CompletedProcess(child.args, child.returncode, out, err)
@@ -122,16 +121,9 @@ def run(script, args, env):
     try:
         return child.wait()
     except BaseException:
-        leave_alone()
         child.terminate()
         child.wait()
         raise
-
-
-def leave_alone():
-    """From here on it is only clearing up, and another Ctrl-C would leave half of it."""
-    for told in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(told, signal.SIG_IGN)
 
 
 def main():
@@ -141,9 +133,7 @@ def main():
     for tool in ("docker", "npx"):
         if not shutil.which(tool):
             sys.exit(f"this needs {tool}, and it is not on the PATH")
-    # Told to stop, it still goes through the `finally` below.
-    for told in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(told, lambda *_: sys.exit("stopped"))
+    stop_tidily()
     admin_secret = secrets.token_hex(16)
     configure(admin_secret)
     try:

@@ -4,7 +4,10 @@ import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.work.BackupWorker
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 
@@ -72,6 +75,32 @@ class RecoveryTest : E2eTestBase() {
         waitFor("Signed out — backups have stopped", timeoutMs = 20_000)
         tapTab("Settings")
         waitFor("Offline — nothing uploaded")
+    }
+
+    /**
+     * The backup that runs with the app closed can be the one that finds the session over,
+     * after a new password on another phone. Whoever opens the app next has to be told.
+     */
+    @Test
+    fun aSessionFoundOverWithTheAppClosedIsSaidOnTheNextOpen() {
+        server.refresh = 400 to """{"code":400,"error_code":"refresh_token_not_found","msg":"Gone"}"""
+        signedInWithAnExpiredToken()
+        val session = app.getSharedPreferences("wt_account", Context.MODE_PRIVATE)
+        BackupWorker.enqueue(app)
+        pollUntil(timeoutMs = 30_000) { session.getString("refresh", null) == null }
+        assertTrue("the switch is still on", runBlocking { repo.settings() }.backupEnabled)
+
+        launchApp()
+        waitFor("Signed out — backups have stopped", timeoutMs = 20_000)
+        screenshot("found-over-with-the-app-closed")
+        tapTab("Settings")
+        waitFor("Offline — nothing uploaded")
+        assertFalse(runBlocking { repo.settings() }.backupEnabled)
+
+        // Once is enough.
+        launchApp()
+        waitForHome()
+        assertStaysAway("Signed out")
     }
 
     /**

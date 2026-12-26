@@ -991,7 +991,7 @@ Five things asked for after living with the app on a phone.
   choices" in Settings changes the answer. Once Google Play has confirmed the unlock, nobody
   is asked and Google's consent service is not contacted.
 
-### Every function reviewed (issues #72–#209)
+### Every function reviewed (issues #72–#212)
 
 - **A plan to gain read the other way round.** It said "over" to somebody under the goal
   and put a minus in front of a gain. Signs and words now follow the weight, on every
@@ -1366,6 +1366,13 @@ Five things asked for after living with the app on a phone.
 
 - **Widgets never lock without a word.** Where Google Play answered before the app had read
   its own database, a purchase that Play no longer lists was taken back in silence.
+
+- **The paywall never offers what is paid for.** Opened from a widget still drawn as locked,
+  with Google Play out of reach, it stood there over an unlock the phone knew was paid. It
+  says that the widgets are unlocked and closes.
+
+- **Backups never stop without a word.** Where the backup in the background was the one to
+  find that the account had been signed out, the next open switched the backup off in silence.
 
 - **"Try again" on the paywall never buys.** With the price known and Play failing for a
   moment, the button said "Try again" and opened Google's payment sheet.

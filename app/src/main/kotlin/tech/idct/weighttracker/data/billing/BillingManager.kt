@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -193,7 +194,7 @@ class BillingManager(
             .build()
         client.queryProductDetailsAsync(params) { result, queryResult ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-                if (productDetails == null) unreachable(result) else reachableAgain()
+                if (productDetails == null || !client.isReady) unreachable(result) else reachableAgain()
                 return@queryProductDetailsAsync
             }
             val details = queryResult.productDetailsList.firstOrNull { it.productId == productId }
@@ -357,8 +358,9 @@ class BillingManager(
         }
     }
 
+    /** An answer that comes after this is the next one's to ask for: nobody is left to be told. */
     fun release() {
-        acknowledging?.cancel()
+        scope.cancel()
         runCatching { client.endConnection() }
     }
 }

@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from device import PKG, ROOT, arguments, devices
+from device import PKG, ROOT, arguments, devices, undisturbed
 
 RELEASE = PKG.removesuffix(".debug")
 TESTS = "tech.idct.weighttracker.outside"
@@ -57,7 +57,8 @@ def release(device):
     try:
         return run(device, "FirstDayTest", RELEASE)
     finally:
-        device.adb("uninstall", RELEASE)
+        with undisturbed():
+            device.adb("uninstall", RELEASE)
 
 
 def alarms(device):

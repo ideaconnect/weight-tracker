@@ -829,8 +829,14 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   the app's own client, so a second start finds the purchase as on a phone. It says what
   Google documents and not what Play was seen to do; only a licence tester on a real phone
   shows that the two agree. It answers from several threads in no certain order, as the
-  library does, and that is what showed the unlock going without a word: what happened once
-  is handed on (`BillingManager.takenBack`), not found by comparing two readings.
+  library does, and that is what showed the unlock going without a word.
+- What changed is not found by comparing with a reading from the start of the app. Play, or
+  the backup in the background, can be first, and then both readings say the same: the
+  widgets locked, and backups stopped, without a message. So `BillingManager.takenBack`
+  keeps the news until somebody reads it, the settings' own `signedInEmail` tells that
+  somebody was signed in, and the paywall asks whether it is open over a paid unlock, not
+  whether one has just come. `refund-told-late`, `session-ended-closed` and
+  `purchase-pending-closed` hold the three.
 - Every account scenario runs against `StandInServer`, a server on the phone itself
   (`SupabaseClient.urlForTests`, plain http to 127.0.0.1 in debug only). It keeps
   accounts, sessions and one backup each, honours logout scopes and `select=`, and lists

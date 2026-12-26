@@ -1,15 +1,20 @@
 package tech.idct.weighttracker.e2e
 
+import android.content.Intent
 import android.os.SystemClock
 import androidx.compose.ui.test.hasTestTag
 import androidx.lifecycle.Lifecycle
 import com.android.billingclient.api.BillingClient.BillingResponseCode
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import tech.idct.weighttracker.MainActivity
+import tech.idct.weighttracker.data.billing.BillingManager
 import tech.idct.weighttracker.data.db.AppDatabase
 import tech.idct.weighttracker.widget.WidgetUpdater
 
@@ -89,8 +94,12 @@ class PurchaseTest : E2eTestBase() {
         assertNotVisible("Nothing was charged")
         assertFalse(unlocked())
 
+        // Google's sheet covers the app, so its answer meets the question the app asks on every
+        // return, and both bring the purchase.
         tapTheButton()
+        moveTo(Lifecycle.State.STARTED)
         play.pays()
+        moveTo(Lifecycle.State.RESUMED)
         waitUntilUnlocked()
         screenshot("unlocked")
         // Google takes a purchase back that nobody acknowledged within three days.
@@ -161,6 +170,18 @@ class PurchaseTest : E2eTestBase() {
         until { !bannerShown() }
         tapTab("Settings")
         waitFor("Widgets unlocked")
+
+        // A widget that has not been drawn since leads to the paywall, which has nothing to sell,
+        // and Play is not there to say so again.
+        play.setup = BillingResponseCode.SERVICE_UNAVAILABLE
+        play.drops()
+        onActivity {
+            it.startActivity(
+                Intent(it, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, MainActivity.ROUTE_PAYWALL),
+            )
+        }
+        waitUntilUnlocked()
+        screenshot("nothing-left-to-sell")
     }
 
     /** Unacknowledged for three days it is refunded, so one failure must not be the end of it. */
@@ -184,12 +205,12 @@ class PurchaseTest : E2eTestBase() {
         until { play.acknowledged.size == 1 }
 
         // The connection is gone as well, and a new one has to be opened for it.
-        buyWithoutAcknowledging()
         val connections = play.connections
-        play.drops()
+        play.goesWithTheRefusal = true
+        buyWithoutAcknowledging()
         waitUntilUnlocked()
         until(timeoutMs = 30_000) { play.acknowledged.size == 1 }
-        assertEquals(connections + 1, play.connections)
+        assertEquals("the start's, and the one it took", connections + 2, play.connections)
 
         // Closed before it was tried again: the next start finds it in the list.
         buyWithoutAcknowledging()
@@ -350,8 +371,13 @@ class PurchaseTest : E2eTestBase() {
         assertStaysAway("Google Play lists no purchase")
         assertTrue("no answer takes nothing away", unlocked())
 
+        // The message is there for four seconds, and a slow start takes longer.
         play.setup = BillingResponseCode.OK
+        play.slow = true
         launchApp()
+        waitForHome()
+        until { play.waiting }
+        play.letGo()
         waitFor("Google Play lists no purchase · widgets locked")
         assertFalse(unlocked())
         waitUntilGone("Google Play lists no purchase · widgets locked")
@@ -364,6 +390,32 @@ class PurchaseTest : E2eTestBase() {
         comeBack()
         waitUntilUnlocked()
         screenshot("unlock-found-again")
+    }
+
+    /**
+     * Play can answer before the app has looked at its own database once. That the unlock is
+     * gone was found by comparing two such looks, and then nobody was told.
+     */
+    @Test
+    fun aRefundIsKeptForWhoeverAsksLater() {
+        resetApp(seed = true)
+        val dayMs = 24 * 60 * 60 * 1000L
+        val now = System.currentTimeMillis()
+        runBlocking {
+            repo.noteFromPlay(owned = true, now = now - 9 * dayMs)
+            repo.noteFromPlay(owned = false, now = now - 8 * dayMs)
+        }
+        assertTrue(unlocked())
+
+        val billing = BillingManager(app, repo)
+        try {
+            billing.connect()
+            pollUntil { !unlocked() }
+            SystemClock.sleep(500)
+            runBlocking { withTimeout(5_000) { billing.takenBack.first() } }
+        } finally {
+            billing.release()
+        }
     }
 
     private companion object {
