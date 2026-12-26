@@ -219,23 +219,63 @@ class PlanTimelineTest {
     }
 
     /**
-     * §13's projection: with the pace fixed by a history that is not growing, the
-     * finish it predicts slides exactly one day further off for every day that
-     * passes without a weigh-in.
+     * §13's projection counts from the last weigh-in: a pace that has not changed names
+     * the same day tomorrow. Once that day has come without a new weight there is no
+     * answer left in the readings, and none is given.
      */
     @Test
-    fun `the projected finish slides a day for every day nobody logs`() {
-        val walk = days().filter { it.first in 57..85 }
-        var previous: LocalDate? = null
-        walk.forEach { (day, stats) ->
-            val finish = stats.projectedFinish
-            assertNotNull("day $day lost its projection", finish)
-            if (previous != null) {
-                assertEquals("day $day", previous!!.plusDays(1), finish)
-            }
-            previous = finish
-        }
+    fun `the projected finish does not move while nobody logs`() {
         assertEquals("§5's projected finish on day 57", LocalDate.of(2026, 11, 10), on(57).projectedFinish)
+        days().filter { it.first in 57..85 }.forEach { (day, stats) ->
+            assertEquals("day $day", LocalDate.of(2026, 11, 10), stats.projectedFinish)
+            assertEquals("day $day", Outlook.LANDS, stats.outlook)
+        }
+    }
+
+    @Test
+    fun `a projected finish that has gone by is not projected again without a weight`() {
+        // Far ahead of the line, so the plan is still running when that day comes.
+        val quick = history.take(1) + WeightEntry(start.plusDays(10), 76.0f, EntrySource.MANUAL)
+        assertEquals("1.0 kg left at 0.64 a day", start.plusDays(12), on(10, quick).projectedFinish)
+        assertEquals(start.plusDays(12), on(11, quick).projectedFinish)
+        (12..20).forEach { day ->
+            assertNull("day $day", on(day, quick).projectedFinish)
+            assertEquals("day $day", Outlook.GONE_BY, on(day, quick).outlook)
+        }
+        val weighed = quick + WeightEntry(start.plusDays(20), 75.8f, EntrySource.MANUAL)
+        assertTrue("the next weight gives a new day", on(20, weighed).projectedFinish!! > start.plusDays(20))
+    }
+
+    /**
+     * Somebody exactly on the line every day is on plan every morning, on the scale or
+     * not yet. The line goes down overnight, and at a steady pace that was enough to call
+     * them behind on seven mornings in ten.
+     */
+    @Test
+    fun `a plan walked on its own line is on plan before the weigh-in and after it`() {
+        listOf(0.34f, 0.5f, 0.7f, 1f).forEach { pace ->
+            val steady = PlanMath.newPlan(start, 82.4f, 75.0f, PlanMode.AT_PACE, null, pace)
+            val walked = (0 until PlanMath.spanDays(steady)).map {
+                WeightEntry(start.plusDays(it.toLong()), PlanMath.planKgAt(steady, it), EntrySource.MANUAL)
+            }
+            (1 until walked.size).forEach { day ->
+                val today = start.plusDays(day.toLong())
+                val before = PlanMath.stats(steady, walked.take(day), today)
+                val after = PlanMath.stats(steady, walked.take(day + 1), today)
+                assertTrue("$pace kg a week, day $day before the scale", before.onPlan && !before.behind)
+                assertTrue("$pace kg a week, day $day after it", after.onPlan && !after.behind)
+            }
+        }
+    }
+
+    /** From the second day without a weight it is today's line again. */
+    @Test
+    fun `yesterday's weight is judged on yesterday's line, an older one on today's`() {
+        val rate = on(57).planRatePerDay
+        assertEquals("on the morning after", on(57).aheadKg, on(58).aheadKg, 1e-4f)
+        assertEquals("two days after", on(57).aheadKg - 2 * rate, on(59).aheadKg, 1e-4f)
+        assertEquals("three days after", on(57).aheadKg - 3 * rate, on(60).aheadKg, 1e-4f)
+        assertEquals("the target for today is always today's", PlanMath.planKgAt(plan, 58), on(58).planKgToday, 1e-4f)
     }
 
     /**
@@ -276,6 +316,31 @@ class PlanTimelineTest {
         assertFalse(day(14).hasKcal)
         assertFalse(day(14).kcalOutOfReach)
         assertNull(Format.kcalNeeded(day(14)))
+    }
+
+    /**
+     * What is left in the last days can be less than a body moves overnight, and a small
+     * number over one day is a large rate. 0.3 kg is neither impossible nor 2520 kcal.
+     */
+    @Test
+    fun `no energy line for a remainder smaller than the band`() {
+        fun left(kg: Float, daysToGo: Int): PlanStats {
+            val today = target.minusDays(daysToGo.toLong())
+            // On the line until yesterday, so the plan has not stopped.
+            val kept = kept.filter { it.date < today }
+            return PlanMath.stats(plan, kept + WeightEntry(today, 75f + kg, EntrySource.MANUAL), today)
+        }
+        val small = left(0.3f, daysToGo = 1)
+        assertEquals(2520, small.neededKcalRounded)
+        assertFalse(small.kcalOutOfReach)
+        assertNull(Format.kcalNeeded(small))
+        assertNull(Format.kcalCompact(small))
+        assertNull(Format.spokenKcal(small))
+        assertEquals("the weight is still asked for", "0.30 kg / day needed", Format.rateNeeded(small, WeightUnit.KG))
+
+        assertFalse("0.6 kg is still inside the band", left(0.6f, daysToGo = 1).hasKcal)
+        assertEquals(Format.OUT_OF_REACH, Format.kcalNeeded(left(0.7f, daysToGo = 1)))
+        assertEquals("a small rest with time for it", "≈420 kcal / day deficit needed", Format.kcalNeeded(left(0.3f, 6)))
     }
 
     // ---- how a plan ends ----------------------------------------------------

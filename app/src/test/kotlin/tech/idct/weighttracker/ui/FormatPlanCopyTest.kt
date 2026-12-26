@@ -54,7 +54,7 @@ class FormatPlanCopyTest {
 
     @Test
     fun `on the line is on plan, in the card and the chip alike`() {
-        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.6f))
+        val s = stats(entry(start, 82.4f), entry(day57, 79.6f))
         assertTrue(s.onPlan)
         assertFalse(s.behind)
         assertEquals("On plan", Format.aheadLine(s, kg))
@@ -63,7 +63,7 @@ class FormatPlanCopyTest {
 
     @Test
     fun `a hair under the line is still on plan, not zero behind`() {
-        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.66f))
+        val s = stats(entry(start, 82.4f), entry(day57, 79.66f))
         assertTrue(s.onPlan)
         assertFalse(s.behind)
         assertEquals("On plan", Format.aheadLine(s, kg))
@@ -72,13 +72,13 @@ class FormatPlanCopyTest {
 
     @Test
     fun `past the threshold the words come back with the number`() {
-        val behind = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.7f))
+        val behind = stats(entry(start, 82.4f), entry(day57, 79.7f))
         assertTrue(behind.behind)
         assertFalse(behind.onPlan)
         assertEquals("0.1 kg behind", Format.aheadLine(behind, kg))
         assertEquals("+0.1 vs plan", Format.aheadChip(behind, kg))
 
-        val ahead = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        val ahead = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertFalse(ahead.onPlan)
         assertEquals("0.4 kg ahead", Format.aheadLine(ahead, kg))
         assertEquals("−0.4 vs plan", Format.aheadChip(ahead, kg))
@@ -187,10 +187,10 @@ class FormatPlanCopyTest {
 
     @Test
     fun `a rate that has run out of reach is called arithmetic, not advice`() {
-        // Half a kilo off the line two days before the date: 0.6 kg to go is 2520
-        // kcal a day. Any further off for a week and the plan would have stopped.
+        // 0.55 kg off the line two days before the date: 0.65 kg to go is 2720 kcal a
+        // day. Any further off for a week and the plan would have stopped.
         val near = LocalDate.of(2026, 11, 28)
-        val s = stats(entry(start, 82.4f), *lastWeek(0.5f, near), today = near)
+        val s = stats(entry(start, 82.4f), *lastWeek(0.55f, near), today = near)
         assertTrue(s.kcalOutOfReach)
         assertFalse(s.reached)
         assertFalse(s.missed)
@@ -201,7 +201,7 @@ class FormatPlanCopyTest {
         )
 
         // And without the runaway the note is the plain comparison it always was.
-        val calm = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        val calm = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertFalse(calm.kcalOutOfReach)
         assertTrue(Format.planNote(calm, kg).startsWith("Your own pace is"))
     }
@@ -216,11 +216,11 @@ class FormatPlanCopyTest {
      */
     @Test
     fun `the verdict clause and the card agree, state for state`() {
-        val onLine = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.6f))
+        val onLine = stats(entry(start, 82.4f), entry(day57, 79.6f))
         assertEquals("On plan", Format.aheadLine(onLine, kg))
         assertEquals("on plan", Format.planVerdict(onLine, kg))
 
-        val ahead = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        val ahead = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertEquals("0.4 kg ahead", Format.aheadLine(ahead, kg))
         assertEquals("0.4 kg ahead of plan", Format.planVerdict(ahead, kg))
 
@@ -252,7 +252,7 @@ class FormatPlanCopyTest {
 
     @Test
     fun `the chart describes its window, today and the verdict`() {
-        val s = stats(entry(start, 82.4f), entry(day57.minusDays(1), 79.2f))
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
         assertEquals(
             "Weight chart, 2026-06-29 to 2026-11-30, today 2026-08-27, 0.4 kg ahead of plan",
             Format.chartDescription(s, kg, LocalDate.of(2026, 6, 29), plan.targetDate!!, day57),
@@ -341,7 +341,7 @@ class FormatPlanCopyTest {
 
         // Out of reach, the sentence is already words and stands as it is.
         val near = LocalDate.of(2026, 11, 28)
-        val steep = stats(entry(start, 82.4f), *lastWeek(0.5f, near), today = near)
+        val steep = stats(entry(start, 82.4f), *lastWeek(0.55f, near), today = near)
         assertTrue(steep.kcalOutOfReach)
         assertEquals(Format.OUT_OF_REACH, Format.spokenKcal(steep))
 
