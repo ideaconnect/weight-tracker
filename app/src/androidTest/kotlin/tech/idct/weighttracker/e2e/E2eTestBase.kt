@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.core.app.RemoteInput
 import androidx.core.os.bundleOf
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -56,6 +57,7 @@ import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -74,9 +76,9 @@ import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppViewModel
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.nav.WeightTrackerApp
+import tech.idct.weighttracker.ui.screens.WidgetPicture
 import tech.idct.weighttracker.ui.theme.DarkWtColors
 import tech.idct.weighttracker.ui.theme.LightWtColors
-import tech.idct.weighttracker.ui.screens.WidgetPicture
 import tech.idct.weighttracker.ui.theme.WeightTrackerTheme
 import tech.idct.weighttracker.ui.theme.WtColors
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -88,7 +90,6 @@ import tech.idct.weighttracker.work.ReminderReceiver
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.math.abs
 
 /**
  * The scenarios run on the real emulator UI, and against the real Supabase project when
@@ -405,6 +406,13 @@ abstract class E2eTestBase {
         launchApp()
         onActivity { activity -> activity.setContent { content(activity) } }
         compose.waitForIdle()
+    }
+
+    /** As Android moves the app when something else covers it, or takes its place. */
+    protected fun moveTo(state: Lifecycle.State) {
+        checkNotNull(scenario) { "launchApp first" }.moveToState(state)
+        // The activity is there a moment before those who watch its lifecycle hear of it.
+        instrumentation.waitForIdleSync()
     }
 
     protected fun <T : Any> onActivity(read: (MainActivity) -> T): T {

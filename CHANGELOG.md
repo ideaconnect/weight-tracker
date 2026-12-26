@@ -1218,6 +1218,10 @@ Five things asked for after living with the app on a phone.
 - **A locked or empty widget fills its card.** Its text was the size of the smallest
   widget's, two small lines on a 4×4. Widgets also have round corners before Android 12.
 
+- **On a phone 320 dp wide the place for the ad stayed empty.** The banner needs all of
+  that width and the page left it 288. It gets its full width now, and a window that is
+  narrower still shows no empty place.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

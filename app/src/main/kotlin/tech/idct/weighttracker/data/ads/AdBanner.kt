@@ -2,9 +2,9 @@ package tech.idct.weighttracker.data.ads
 
 import android.content.Context
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -61,46 +61,64 @@ object Ads {
     }
 }
 
-/**
- * An [AdView] has three lifecycle calls and the app was making none of them.
- *
- * `pause()`, `resume()` and `destroy()` are not optional extras on this API: an
- * unpaused AdView goes on running — its WebView, its refresh timer, its binding to
- * the Play services ads process — for as long as the view exists, whether or not
- * anybody is looking at it. That is a banner ticking over on somebody's battery
- * while their phone is in a pocket, it keeps the process warm and busy while the
- * user is away, and it is the shape of what PLAN/05 saw: the ads service unbinding
- * a second before an app nobody had touched came back to the foreground.
- *
- * An AdView that is never destroyed also outlives the composition that made it,
- * holding a WebView and the receivers it registered.
- *
- * So the banner follows the activity: paused when it goes to the background,
- * resumed when it comes back, destroyed when it leaves the composition. §10 puts
- * the banner on the home screen only, so leaving Home is a real destroy rather
- * than a hypothetical one.
- */
-/**
- * Where the [AdView] is kept between the factory that makes it and the observer that
- * pauses it. A plain box and not a `MutableState`: the factory runs during layout, and
- * writing snapshot state from there sends apply-notifications in the middle of a
- * frame. It also has no business recomposing anything — nothing on screen depends on
- * which AdView instance this is.
- */
-private class BannerHolder {
-    var view: AdView? = null
+/** A banner as its place on Home sees it. */
+interface Banner {
+    val view: View
+    fun pause()
+    fun resume()
+    fun destroy()
 }
 
+/** §10 asks for a 320x50 banner. Google draws nothing in a place narrower than that. */
+val BANNER_WIDTH = 320.dp
+private val BANNER_HEIGHT = 50.dp
+
+private class GoogleBanner(context: Context) : Banner {
+
+    override val view = AdView(context).apply {
+        setAdSize(AdSize.BANNER)
+        adUnitId = Ads.BANNER_UNIT_ID
+        // The test unit sometimes answers with a 468x60 picture all the same, drawn smaller
+        // with a black bar above and below; the box around the view is exact either way.
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    init {
+        Ads.initialise(context)
+        attempt("request") { view.loadAd(AdRequest.Builder().build()) }
+    }
+
+    override fun pause() = attempt("pause") { view.pause() }
+    override fun resume() = attempt("resume") { view.resume() }
+    override fun destroy() = attempt("destroy") { view.destroy() }
+
+    /** Google's library may fail, and the app goes on without an ad. */
+    private fun attempt(what: String, call: () -> Unit) {
+        runCatching(call).onFailure { Log.w("Ads", "The banner failed to $what", it) }
+    }
+}
+
+/** A plain box and not a state: it is filled during layout, and nothing on screen depends on it. */
+private class BannerHolder {
+    var banner: Banner? = null
+}
+
+/**
+ * The banner follows the activity: paused when that goes to the background, resumed when it
+ * comes back, and destroyed when it leaves the composition. A banner that nobody pauses goes on
+ * running, with its web page, its timer and its tie to Google's ads process, and keeps the app
+ * busy while the phone is in a pocket.
+ */
 @Composable
-fun AdBanner(modifier: Modifier = Modifier) {
+fun AdBanner(modifier: Modifier = Modifier, make: (Context) -> Banner = ::GoogleBanner) {
     val owner = LocalLifecycleOwner.current
     val holder = remember { BannerHolder() }
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> runCatching { holder.view?.pause() }
-                Lifecycle.Event.ON_RESUME -> runCatching { holder.view?.resume() }
+                Lifecycle.Event.ON_PAUSE -> holder.banner?.pause()
+                Lifecycle.Event.ON_RESUME -> holder.banner?.resume()
                 else -> Unit
             }
         }
@@ -109,28 +127,12 @@ fun AdBanner(modifier: Modifier = Modifier) {
     }
 
     AndroidView(
-        modifier = modifier.width(320.dp).height(50.dp).testTag("ad-banner"),
-        factory = { context ->
-            Ads.initialise(context)
-            AdView(context).apply {
-                setAdSize(AdSize.BANNER)
-                adUnitId = Ads.BANNER_UNIT_ID
-                // §10 asks for a 320x50 banner, and this asks Google for one. The test unit
-                // sometimes answers with a 468x60 picture all the same, drawn smaller with
-                // a black bar above and below; the box around the view is exact either way.
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                )
-                runCatching { loadAd(AdRequest.Builder().build()) }
-                    .onFailure { Log.w("Ads", "Banner request failed", it) }
-                holder.view = this
-            }
-        },
-        onRelease = { banner ->
-            holder.view = null
-            runCatching { banner.destroy() }
-                .onFailure { Log.w("Ads", "Banner would not be destroyed", it) }
+        // Its own width whatever the padding of the screen leaves it.
+        modifier = modifier.requiredSize(BANNER_WIDTH, BANNER_HEIGHT).testTag("ad-banner"),
+        factory = { context -> make(context).also { holder.banner = it }.view },
+        onRelease = {
+            holder.banner?.destroy()
+            holder.banner = null
         },
     )
 }
