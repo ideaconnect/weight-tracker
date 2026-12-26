@@ -12,6 +12,7 @@ import org.junit.Test
  * fix the maths and extend the test rather than adjust a screen. `WidgetSizingTest`
  * draws the widgets at these same cells on a device; this pins the numbers underneath
  * them without one.
+ * What each widget makes of its cell is in `WidgetLayoutTest`.
  *
  * The design sizes are the ones the six widgets pass to `cell`.
  */
@@ -24,7 +25,7 @@ class WidgetCellTest {
         dh: Float,
         fontScale: Float = 1f,
         maxScale: Float = 2.2f,
-    ) = Cell(w, h, dw, dh, fontScale, maxScale)
+    ) = Cell(w, h, dw, dh, PaperType(fontScale), maxScale)
 
     /** The declared minimums in res/xml, with the design each widget is drawn to. */
     private val declared = listOf(
@@ -119,116 +120,24 @@ class WidgetCellTest {
         assertEquals(default.lineH(12f) * 1.3f, larger.lineH(12f), 0.001f)
     }
 
-    /** The safety net stays out of the way until it is needed, and never collapses. */
+    /** What does not fit shrinks to exactly what does, and what fits is left alone. */
     @Test
-    fun theSqueezeIsOneWhateverFits() {
+    fun theSqueezeEndsWhereTheStackFits() {
         val c = cell(250f, 110f, 190f, 78f)
-        assertEquals(1f, c.squeeze(c.height), 0.001f)
-        assertEquals(1f, c.squeeze(c.height / 2f), 0.001f)
-        assertTrue(c.squeeze(c.height * 2f) < 1f)
-        assertEquals(0.6f, c.squeeze(c.height * 100f), 0.001f)
+        assertEquals(1f, c.squeeze { it * c.height }, 0.001f)
+        assertEquals(1f, c.squeeze { it * c.height / 2f }, 0.001f)
+        assertEquals(0.5f, c.squeeze { it * c.height * 2f }, 0.002f)
+        assertEquals(0.5f, c.squeeze(room = 40f) { it * 80f }, 0.002f)
     }
 
-    /**
-     * The rule above is only safe while it is true that every design fits the cell its
-     * provider declares as a minimum, so that is checked rather than assumed. The row
-     * stacks mirror the widgets; change one and this says so.
-     */
+    /** Small type is enlarged more than large type is, so a halved line is over half as wide. */
     @Test
-    fun everyDesignFitsTheMinimumItsProviderDeclares() {
-        fun needed(name: String, c: Cell): Float = when (name) {
-            // Ring: the two captions, with something left over to draw a ring in.
-            "ring" -> c.lineH(c.text(12f), 1.5f) + c.lineH(c.text(10.5f), 1.5f) +
-                c.space(6f) + 40f
-            "bar" -> c.lineH(c.text(24f)) + c.space(10f) * 2f + c.stroke(8f) +
-                c.lineH(c.text(11f))
-            // Chart: the header, and a plot deep enough to be a plot.
-            "chart" -> maxOf(c.lineH(c.text(20f)), c.lineH(c.text(11f)) * 2f) +
-                c.space(8f) + 24f
-            "big" -> c.lineH(c.text(26f), 1.4f) + c.space(12f) * 3f + c.stroke(6f) +
-                (c.lineH(c.text(10f), 1.4f) + 2f + c.lineH(c.text(13.5f), 1.4f) +
-                    c.space(10f) * 2f) + 24f
-            "glance" -> c.lineH(c.text(15f), 1.3f) + c.lineH(c.text(11.5f), 1.3f) +
-                c.space(6f) + c.stroke(6f)
-            "compact" -> c.lineH(c.text(15f), 1.3f) + c.lineH(c.text(11.5f), 1.3f)
-            else -> error("no row stack for $name")
-        }
-
-        // Every home-screen size fits its declared minimum outright. The two
-        // lock-screen strips ask for two lines of type inside 40 and 60 dp and do not
-        // quite, which is the whole reason the squeeze exists; it must stay a trim.
-        val outright = setOf("ring", "bar", "chart", "big")
-        declared.forEach {
-            val c = cell(it.minWidth, it.minHeight, it.designWidth, it.designHeight)
-            val k = c.squeeze(needed(it.name, c))
-            if (it.name in outright) {
-                assertEquals(
-                    "${it.name} overruns its own declared minimum by " +
-                        "${needed(it.name, c) - c.height} dp",
-                    1f, k, 0.001f,
-                )
-            }
-            assertTrue("${it.name} is squeezed hard at its own minimum", k >= 0.9f)
-        }
-
-        // And at a large text setting nothing collapses.
-        declared.forEach {
-            val c = cell(it.minWidth, it.minHeight, it.designWidth, it.designHeight, fontScale = 1.3f)
-            assertTrue(
-                "${it.name} collapses at a 1.3x text setting",
-                c.squeeze(needed(it.name, c)) >= 0.7f,
-            )
-        }
-    }
-
-    /**
-     * The locked state is a layout too, and had never been measured.
-     *
-     * §8 puts the widgets behind the unlock, and what a locked one showed used to be
-     * a centred "Widgets locked" that could not overrun anything. It keeps the
-     * widget's shape now — a weight, the goal beside it, and one line saying what the
-     * unlock buys — and a shape can overrun. `LockedState` picks its type against a
-     * generous line budget and then decides whether two lines survive against the
-     * real one, which is the arithmetic below.
-     */
-    @Test
-    fun theLockedLayoutFitsEveryDeclaredMinimum() {
-        fun budget(c: Cell) = c.lineH(c.text(15f), 1.5f) + c.lineH(c.text(11.5f), 1.5f) + c.space(5f)
-        fun shrink(c: Cell) = (c.height / budget(c)).coerceIn(0.6f, 1f)
-        fun realNeed(c: Cell): Float {
-            val k = shrink(c)
-            return c.lineH(c.text(15f) * k, 1.35f) + c.space(5f) + c.lineH(c.text(11.5f) * k, 1.35f)
-        }
-
-        listOf(1f, 1.3f).forEach { fontScale ->
-            declared.forEach {
-                val c = cell(
-                    it.minWidth, it.minHeight, it.designWidth, it.designHeight,
-                    fontScale = fontScale, maxScale = it.maxScale,
-                )
-                // Two lines, or one row with the weight and the note side by side —
-                // never nothing, and never more than the cell.
-                val fits = realNeed(c) <= c.height
-                val oneLine = c.lineH(c.text(15f) * shrink(c), 1.35f) <= c.height
-                assertTrue(
-                    "${it.name} at ${fontScale}x holds neither two lines nor one",
-                    fits || oneLine,
-                )
-                // The shrink is a trim, not a collapse: below 0.6 the type stops
-                // being readable and the clamp would let it overrun instead.
-                assertTrue("${it.name} at ${fontScale}x shrinks past the floor", shrink(c) >= 0.6f)
-            }
-        }
-
-        // The two home-screen 4x2s and the 4x4 have room for both lines outright at
-        // 1.3x; the lock-screen strips are the ones that fall back to a single row.
-        listOf("ring", "bar", "chart", "big").forEach { name ->
-            val w = declared.first { it.name == name }
-            val c = cell(
-                w.minWidth, w.minHeight, w.designWidth, w.designHeight,
-                fontScale = 1.3f, maxScale = w.maxScale,
-            )
-            assertTrue("$name should keep both lines at 1.3x", realNeed(c) <= c.height)
+    fun theSqueezeHoldsWhereTypeDoesNotShrinkEvenly() {
+        fun needed(k: Float) = 100f * k * (1.4f - 0.4f * k)
+        listOf(90f, 60f, 30f).forEach { room ->
+            val k = shrinkInto(room, ::needed)
+            assertTrue("$k in $room", needed(k) <= room)
+            assertTrue("$k in $room", needed(k) > room * 0.98f)
         }
     }
 }

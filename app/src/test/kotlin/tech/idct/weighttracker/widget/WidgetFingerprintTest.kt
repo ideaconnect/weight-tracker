@@ -50,10 +50,14 @@ class WidgetFingerprintTest {
         unit: WeightUnit = WeightUnit.KG,
         dark: Boolean = true,
         unlocked: Boolean = true,
+        followsSystem: Boolean = false,
+        fontScale: Float = 1f,
     ) = WidgetData(
         unlocked = unlocked,
         unit = unit,
         dark = dark,
+        followsSystem = followsSystem,
+        fontScale = fontScale,
         plan = plan,
         stats = plan?.let { PlanMath.stats(it, entries, today) },
         entries = entries,
@@ -99,6 +103,15 @@ class WidgetFingerprintTest {
         assertNotEquals(base, data(unit = WeightUnit.LB).fingerprint())
         assertNotEquals(base, data(dark = false).fingerprint())
         assertNotEquals(base, data(unlocked = false).fingerprint())
+    }
+
+    /** The phone's own two settings, which no table of the app knows about. */
+    @Test
+    fun `the phone's text size and its dark mode change it`() {
+        val base = data(followsSystem = true)
+        assertNotEquals(base.fingerprint(), base.copy(fontScale = 1.3f).fingerprint())
+        assertNotEquals(base.fingerprint(), base.copy(dark = false).fingerprint())
+        assertNotEquals("Dark, chosen, is not System in the dark", data().fingerprint(), base.fingerprint())
     }
 
     /**

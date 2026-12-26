@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.util.TypedValue
 import tech.idct.weighttracker.domain.ChartFrame
 import tech.idct.weighttracker.domain.ChartScale
 import tech.idct.weighttracker.domain.PlanMath
@@ -25,8 +26,7 @@ import kotlin.math.min
 /**
  * Glance lays out with RemoteViews, which cannot draw arbitrary paths, so the ring,
  * the progress track and the sparklines are painted into bitmaps here and shown as
- * images. The in-app widget previews draw through the same functions, so what the
- * gallery promises is what the launcher shows.
+ * images.
  *
  * Everything here fills the bitmap it is given and carries its own type, so a widget
  * can hand the picture to an ImageView and let the launcher scale it to the cell it
@@ -50,6 +50,16 @@ private class Landing(
 
 object WidgetPainter {
 
+    /** What the 2x2's percentage is of its ring, at the default text size, and the caption's. */
+    private const val PERCENT_SHARE = 0.215f
+    private const val CAPTION_SHARE = 0.102f
+
+    /** The figures in a ring follow the reader's text size until "100%" fills it. */
+    private fun ringType(fontScale: Float) = fontScale.coerceIn(1f, 1.3f)
+
+    /** The height of the percentage as a share of the ring it stands in. */
+    fun percentShare(fontScale: Float) = PERCENT_SHARE * ringType(fontScale)
+
     /**
      * The 2x2 and lock-screen rings: progress swept clockwise from twelve o'clock,
      * with the percentage inside it.
@@ -66,6 +76,7 @@ object WidgetPainter {
         strokeFraction: Float = 0.079f,
         /** Pixels per dp in the bitmap, so a type size can be judged in dp. */
         density: Float = 1f,
+        fontScale: Float = 1f,
     ): Bitmap {
         val size = max(1, sizePx)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -94,13 +105,13 @@ object WidgetPainter {
         if (label != null) {
             val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.onSurface
-                textSize = size * 0.215f
+                textSize = size * percentShare(fontScale)
                 textAlign = Paint.Align.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             }
             val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.muted
-                textSize = size * 0.102f
+                textSize = size * CAPTION_SHARE * ringType(fontScale)
                 textAlign = Paint.Align.CENTER
             }
             // Below this the caption is a smudge rather than a word, and the ring is
@@ -164,13 +175,28 @@ object WidgetPainter {
      * weights and calendar boundaries, as many as fit.
      *
      * [nameGoal] is for a widget with no room to print the goal beside its chart.
+     *
+     * The figures follow the reader's text size as far as the chart can carry them, see
+     * [figureDp]. How big the cell is changes nothing: the home screen sets its scales at a
+     * flat 9.5 sp too, and type that tracked the box made the two look like different products.
      */
     class Axes(
         val unit: WeightUnit,
         val textSp: Float,
         val typeface: Typeface,
         val nameGoal: Boolean = false,
-    )
+        val fontScale: Float = 1f,
+    ) {
+        /** The size of a figure that may take [share] of a chart [heightDp] tall. */
+        fun figureDp(heightDp: Float, share: Float) =
+            (textSp * fontScale).coerceAtMost(maxOf(textSp, heightDp * share))
+    }
+
+    /** What of a chart's height one line of its scales may take, once it is larger than usual. */
+    private const val SCALE_SHARE = 0.13f
+
+    /** And the goal, where the chart is the only place on the widget that says it. */
+    private const val GOAL_SHARE = 0.2f
 
     /**
      * §12's Roboto Mono, the face the home screen's chart sets its figures in. The
@@ -200,12 +226,27 @@ object WidgetPainter {
      * question is answered rather than estimated.
      */
     fun textWidthDp(context: Context, text: String, sp: Float, medium: Boolean = false): Float {
-        val metrics = context.resources.displayMetrics
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = sp * metrics.density * context.resources.configuration.fontScale
-            typeface = if (medium) mediumFace else Typeface.DEFAULT
-        }
-        return paint.measureText(text) / metrics.density
+        return typeAt(context, sp, medium).measureText(text) / context.resources.displayMetrics.density
+    }
+
+    /**
+     * The height of such a line, in dp: from the top of its box to the bottom, as a TextView
+     * lays it out, and a pixel for the rounding. A row given less loses the tails of its letters.
+     */
+    fun lineHeightDp(context: Context, sp: Float): Float {
+        val line = typeAt(context, sp, medium = false).fontMetricsInt
+        return (line.bottom - line.top + 1) / context.resources.displayMetrics.density
+    }
+
+    /** From Android 14 on, large type grows less than small type does, so Android does the sum. */
+    private fun pixels(context: Context, sp: Float) =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, context.resources.displayMetrics)
+
+    fun typeSizeDp(context: Context, sp: Float) = pixels(context, sp) / context.resources.displayMetrics.density
+
+    private fun typeAt(context: Context, sp: Float, medium: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = pixels(context, sp)
+        typeface = if (medium) mediumFace else Typeface.DEFAULT
     }
 
     /**
@@ -227,7 +268,6 @@ object WidgetPainter {
         entries: List<WeightEntry>,
         stats: PlanStats,
         palette: WidgetPalette,
-        withBand: Boolean = true,
         density: Float = 1f,
         axes: Axes? = null,
     ): Bitmap {
@@ -271,12 +311,13 @@ object WidgetPainter {
 
         // Axes claim a left gutter for the weight labels and a strip underneath for
         // the dates; without them the plot uses the whole bitmap as before.
-        val labelPx = (axes?.textSp ?: 0f) * density
+        val labelPx = (axes?.figureDp(heightPx / density, SCALE_SHARE) ?: 0f) * density
         val gutterL = if (axes != null) labelPx * 3.2f else 0f
         // The gutter starts below the goal ring's lower half, not at the axis: the
         // ring is drawn centred on the axis, and the target's date directly under it
-        // had its last digit behind the ring on every launcher.
-        val ringRoom = dotR * 0.8f
+        // had its last digit behind the ring on every launcher. Larger figures need more:
+        // the lowest weight hangs a third of its height below the axis, beside the first date.
+        val ringRoom = max(dotR * 0.8f, labelPx * 0.22f)
         // Digits have no descenders, so a third of a line under the last row is margin
         // enough, and the widget's own padding follows it.
         fun gutter(rows: Int) = if (axes != null) ringRoom + labelPx * (0.1f + rows * 1.2f) else padY
@@ -404,7 +445,7 @@ object WidgetPainter {
         canvas.save()
         canvas.clipRect(plotL, 0f, widthPx.toFloat(), plotB)
 
-        if (stats.dated && withBand) {
+        if (stats.dated) {
             val days = listOf(0f, span.toFloat(), max(win.x1, span.toFloat()))
             val band = Path().apply {
                 days.forEachIndexed { i, day ->
@@ -545,9 +586,11 @@ object WidgetPainter {
         val figure = axes?.let { Units.format(stats.targetKg, it.unit) }
         val onAxis = scale?.ticks.orEmpty().any { ChartScale.label(it) == figure }
         if (axes != null && (!weights.goal || axes.nameGoal && !onAxis)) {
+            val share = if (axes.nameGoal) GOAL_SHARE else SCALE_SHARE
+            val goalPx = axes.figureDp(heightPx / density, share) * density
             val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.onSurface
-                textSize = labelPx
+                textSize = goalPx
                 typeface = axes.typeface
             }
             val label =
@@ -556,12 +599,12 @@ object WidgetPainter {
             val pad = 3f * density
             val width = text.measureText(label)
             val left = if (frame.goalLabelRight) widthPx - padX - width else plotL + 2f * pad
-            val top = if (frame.goalLabelTop) plotT else plotB - pad - labelPx * 1.2f
+            val top = if (frame.goalLabelTop) plotT else plotB - pad - goalPx * 1.2f
             canvas.drawRoundRect(
-                RectF(left - pad, top, left + width + pad, top + labelPx * 1.2f), pad, pad,
+                RectF(left - pad, top, left + width + pad, top + goalPx * 1.2f), pad, pad,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.background },
             )
-            canvas.drawText(label, left, top + labelPx * 0.95f, text)
+            canvas.drawText(label, left, top + goalPx * 0.95f, text)
         }
         canvas.restore()
         return bitmap

@@ -1,6 +1,7 @@
 package tech.idct.weighttracker
 
 import android.app.Application
+import android.content.res.Configuration
 import android.util.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -9,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import tech.idct.weighttracker.data.repo.ThemePrefs
 import tech.idct.weighttracker.data.repo.WeightRepository
+import tech.idct.weighttracker.widget.PhoneLook
 import tech.idct.weighttracker.widget.WidgetUpdater
 import tech.idct.weighttracker.work.DayChange
 import tech.idct.weighttracker.work.HealthSyncWorker
@@ -19,6 +21,7 @@ class WeightTrackerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        PhoneLook.now.value = PhoneLook.of(resources.configuration)
         Reminder.ensureChannel(this)
 
         // Bring the scheduled work back in line with whatever the settings say, and
@@ -47,5 +50,10 @@ class WeightTrackerApp : Application() {
             // on a struggling phone does. See WidgetRefreshWorker.
             WidgetUpdater.requestRefresh(this@WeightTrackerApp)
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        WidgetUpdater.onPhoneChanged(this, newConfig)
     }
 }

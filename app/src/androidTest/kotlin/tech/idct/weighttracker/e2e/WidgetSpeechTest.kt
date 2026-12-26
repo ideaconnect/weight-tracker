@@ -1,29 +1,17 @@
 package tech.idct.weighttracker.e2e
 
-import android.content.Context
 import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.compose
-import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import tech.idct.weighttracker.debug.SeedData
+import tech.idct.weighttracker.e2e.WidgetViews.Shot
+import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.Tone
-import tech.idct.weighttracker.widget.BarWidget
-import tech.idct.weighttracker.widget.BigWidget
-import tech.idct.weighttracker.widget.ChartWidget
-import tech.idct.weighttracker.widget.GlanceCompactWidget
-import tech.idct.weighttracker.widget.GlanceWidget
-import tech.idct.weighttracker.widget.RingWidget
 import tech.idct.weighttracker.widget.WidgetData
+import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetPalette
 
 /**
@@ -39,77 +27,82 @@ import tech.idct.weighttracker.widget.WidgetPalette
  *
  * The wording itself is pinned by FormatPlanCopyTest, which needs no device.
  * What this pins is the wiring: that the words reach the views a host inflates.
- * [GlanceAppWidget.compose] gives the RemoteViews a launcher would be handed and
- * `apply` inflates them into the real view tree, so what is walked below is what
- * an accessibility service would walk.
+ * [WidgetViews] inflates what a launcher would be handed into the real view tree, so
+ * what is walked below is what an accessibility service would walk.
  */
 class WidgetSpeechTest {
-
-    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    private val app: Context get() = instrumentation.targetContext.applicationContext
 
     /** One node of the inflated tree: what it shows, in which colour, and what it would say. */
     private data class Node(val text: String?, val description: String?, val colour: Int?)
 
-    private data class Case(val label: String, val widget: GlanceAppWidget, val w: Int, val h: Int)
-
-    private fun cases() = listOf(
-        Case("ring-2x2", RingWidget(), 186, 212),
-        Case("bar-4x2", BarWidget(), 386, 213),
-        Case("chart-4x2", ChartWidget(), 386, 213),
-        Case("big-4x4", BigWidget(), 386, 426),
-        Case("glance-4x1", GlanceWidget(), 411, 146),
-        Case("compact-2x1", GlanceCompactWidget(), 186, 106),
+    /** A roomy cell for each, where nothing has to be left out. */
+    private val cells = mapOf(
+        WidgetKind.RING to (186 to 212),
+        WidgetKind.BAR to (386 to 213),
+        WidgetKind.CHART to (386 to 213),
+        WidgetKind.BIG to (386 to 426),
+        WidgetKind.GLANCE to (411 to 146),
+        WidgetKind.GLANCE_COMPACT to (186 to 106),
     )
 
-    private fun render(case: Case): List<Node> {
-        val remoteViews = runBlocking { case.widget.compose(app, size = DpSize(case.w.dp, case.h.dp)) }
-        val nodes = mutableListOf<Node>()
-        val density = app.resources.displayMetrics.density
-        instrumentation.runOnMainSync {
-            val parent = FrameLayout(app)
-            val view = remoteViews.apply(app, parent)
-            val wPx = (case.w * density).toInt()
-            val hPx = (case.h * density).toInt()
-            view.measure(
-                View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
-            )
-            view.layout(0, 0, wPx, hPx)
-            walk(view, nodes)
-        }
-        return nodes
-    }
+    /** And the least each declares, at large type, where most has to be. */
+    private val smallest = mapOf(
+        WidgetKind.RING to (110 to 110),
+        WidgetKind.BAR to (250 to 110),
+        WidgetKind.CHART to (250 to 110),
+        WidgetKind.BIG to (250 to 250),
+        WidgetKind.GLANCE to (250 to 60),
+        WidgetKind.GLANCE_COMPACT to (110 to 40),
+    )
 
-    private fun walk(view: View, out: MutableList<Node>) {
+    private val kilograms = WidgetStates.kilograms
+
+    private fun read(
+        kind: WidgetKind,
+        data: WidgetData,
+        cell: Pair<Int, Int> = cells.getValue(kind),
+        textSize: Float = 1f,
+    ): List<Node> = nodes(WidgetViews.inflate(Shot(kind, cell, data, phone = WidgetViews.phone(textSize))))
+
+    private fun nodes(widget: View): List<Node> = WidgetViews.all(widget).mapNotNull { view ->
         val text = (view as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() }
         val description = view.contentDescription?.toString()?.takeIf { it.isNotBlank() }
-        if (text != null || description != null) {
-            out += Node(text, description, (view as? TextView)?.currentTextColor)
-        }
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) walk(view.getChildAt(i), out)
+        if (text == null && description == null) null
+        else Node(text, description, (view as? TextView)?.currentTextColor)
+    }
+
+    /** Every widget of each of [named], in a roomy cell and at large type in the smallest. */
+    private fun everywhere(named: Map<String, WidgetData>): List<Shot> {
+        val large = WidgetViews.phone(textSize = 2f)
+        return named.flatMap { (name, data) ->
+            WidgetKind.entries.flatMap { kind ->
+                listOf(
+                    Shot(kind, cells.getValue(kind), data, name, WidgetViews.phone()),
+                    Shot(kind, smallest.getValue(kind), data, name, large),
+                )
+            }
         }
     }
 
+    /** What is heard of a node: the description where there is one, and else the text. */
+    private val Node.heard get() = description ?: text!!
+
     /**
-     * The invariant, over every widget and both status colours: nothing that is
-     * written as symbols is left to be read as symbols.
+     * The invariant, over every widget and every state: nothing that is written as symbols
+     * is left to be read as symbols, whether it was printed whole or shortened.
      */
     @Test
     fun noWidgetIsLeftReadingOutItsPunctuation() {
-        listOf(false, true).forEach { behind ->
-            seed(behind)
-            cases().forEach { case ->
-                render(case).forEach { node ->
-                    val text = node.text ?: return@forEach
+        listOf(kilograms, WidgetStates.pounds).forEach { states ->
+            WidgetViews.each(everywhere(states.all)) { shot, view ->
+                val nodes = nodes(view)
+                assertTrue("$shot says nothing", nodes.isNotEmpty())
+                nodes.forEach { node ->
                     // The rule itself lives with ScreenSpeechTest: one set of characters
                     // for the app and its widgets alike.
-                    if (!Speech.readsAsSymbols(text)) return@forEach
                     assertTrue(
-                        "${case.label}${if (behind) " (behind)" else ""}: \"$text\" would be " +
-                            "read out as written, with no description to say it in words",
-                        node.description != null,
+                        "$shot: \"${node.text}\" would be read out as \"${node.heard}\"",
+                        !Speech.readsAsSymbols(node.heard) && node.heard != "—",
                     )
                 }
             }
@@ -122,14 +115,13 @@ class WidgetSpeechTest {
      */
     @Test
     fun everyPictureThatCarriesAFigureSpeaks() {
-        seed(behind = false)
-        val data = runBlocking { WidgetData.load(app) }
+        val data = kilograms.running
         val stats = data.stats!!
         val verdict = Format.planVerdict(stats, data.unit)
         val progress = Format.spokenProgress(stats)
 
         // The 2x2's percentage is painted into the ring and printed nowhere else.
-        val ring = render(cases().first { it.label == "ring-2x2" })
+        val ring = read(WidgetKind.RING, data)
         assertTrue(
             "the 2x2 ring never says its own percentage: $ring",
             ring.any { it.text == null && it.description?.contains(progress) == true },
@@ -140,10 +132,10 @@ class WidgetSpeechTest {
         )
 
         // Both sparklines are the only place their window and status exist.
-        listOf("chart-4x2", "big-4x4").forEach { label ->
-            val nodes = render(cases().first { it.label == label })
+        listOf(WidgetKind.CHART, WidgetKind.BIG).forEach { kind ->
+            val nodes = read(kind, data)
             assertTrue(
-                "$label's chart says nothing: $nodes",
+                "$kind's chart says nothing: $nodes",
                 nodes.any { node ->
                     val said = node.description
                     node.text == null && said != null &&
@@ -153,19 +145,21 @@ class WidgetSpeechTest {
         }
     }
 
-    /** The verdict reaches every widget that carries the status colour at all. */
+    /**
+     * The verdict reaches every widget that carries the status colour at all, in every state
+     * that has a line, a ring or a bar.
+     */
     @Test
     fun theStatusColourIsSaidOutLoudOnEveryWidget() {
-        listOf(false, true).forEach { behind ->
-            seed(behind)
-            val data = runBlocking { WidgetData.load(app) }
-            val stats = data.stats!!
-            val verdict = Format.planVerdict(stats, data.unit)
-            assertTrue("the fixture should be ${if (behind) "behind" else "on track"}", stats.behind == behind)
-            cases().forEach { case ->
-                val nodes = render(case)
+        listOf(kilograms, WidgetStates.pounds).forEach { states ->
+            assertTrue("the fixture should be behind", states.behind.behind)
+            assertTrue("and this one not", !states.running.behind)
+            val withALine = setOf("running", "behind", "reached", "undated", "gain")
+            WidgetViews.each(everywhere(states.all.filterKeys { it in withALine })) { shot, view ->
+                val verdict = Format.planVerdict(shot.data!!.stats!!, shot.data.unit)
+                val nodes = nodes(view)
                 assertTrue(
-                    "${case.label}${if (behind) " (behind)" else ""} never says \"$verdict\": $nodes",
+                    "$shot never says \"$verdict\": $nodes",
                     nodes.any { it.description?.contains(verdict) == true },
                 )
             }
@@ -179,38 +173,163 @@ class WidgetSpeechTest {
      */
     @Test
     fun aGoodWeekIsGreenOnAPlanThatIsBehind() {
-        seed(behind = true)
-        val data = runBlocking { WidgetData.load(app) }
+        val data = kilograms.behind
         val stats = data.stats!!
-        val palette = WidgetPalette(data.dark, stats.behind)
+        val palette = WidgetPalette(dark = false, behind = true)
         assertEquals("the fixture's week", Tone.GOOD, Format.weekTone(stats, data.unit))
 
-        val nodes = render(cases().first { it.label == "chart-4x2" })
-        val week = nodes.single { it.text == Format.weekLine(stats, data.unit) }
+        val week = read(WidgetKind.CHART, data).single { it.text == Format.weekLine(stats, data.unit) }
         assertEquals(palette.onTrack, week.colour)
         assertTrue("said in words: $week", week.description!!.endsWith("down on last week"))
 
-        val percent = render(cases().first { it.label == "bar-4x2" }).single { it.text == Format.percent(stats) }
+        val percent = read(WidgetKind.BAR, data).single { it.text == Format.percent(stats) }
         assertEquals("the plan's own colour is amber", palette.behindColor, percent.colour)
     }
 
-    /** A stopped plan has no picture on any widget, and every one of them says why. */
+    // ---- the figure that has run away ----------------------------------------
+
+    /**
+     * Three days left and too much to lose. Every widget with an energy figure prints the
+     * words that replace it, in amber, in the room the figure had.
+     */
     @Test
-    fun aStoppedPlanIsSaidInWordsOnEveryWidget() {
-        runBlocking { SeedData.seed(app, stopped = true, unlock = true) }
-        cases().forEach { case ->
-            val nodes = render(case)
-            assertTrue(
-                "${case.label} never says the plan has stopped: $nodes",
-                nodes.any { it.text?.startsWith(Format.STOPPED) == true },
-            )
-            nodes.mapNotNull { node -> node.text.takeIf { node.description == null } }.forEach { text ->
-                assertTrue("${case.label}: \"$text\" is read as symbols", !Speech.readsAsSymbols(text))
+    fun outOfReachIsPrintedOnEveryWidgetThatHasTheFigure() {
+        listOf(kilograms, WidgetStates.pounds).forEach { states ->
+            assertTrue("the fixture", states.outOfReach.stats!!.kcalOutOfReach)
+            val amber = WidgetPalette(dark = false, behind = true).behindColor
+            WidgetKind.entries.forEach { kind ->
+                val nodes = read(kind, states.outOfReach)
+                if (kind == WidgetKind.GLANCE_COMPACT) {
+                    assertTrue("it has no room for either: $nodes", nodes.none { it.text == Format.OUT_OF_REACH })
+                } else {
+                    val words = nodes.single { it.text == Format.OUT_OF_REACH }
+                    assertEquals("$kind", amber, words.colour)
+                    assertTrue(
+                        "$kind has the figure as well: $nodes",
+                        nodes.none { it.text?.endsWith("kcal / day") == true },
+                    )
+                }
             }
         }
     }
 
-    private fun seed(behind: Boolean) = runBlocking {
-        SeedData.seed(app, behind = behind, unlock = true, reminder = false, reminderMinute = null)
+    /** What a small cell has no room to print is said by what is left on it. */
+    @Test
+    fun aFigureWithoutRoomIsStillSaid() {
+        val data = kilograms.running
+        val energy = Format.spokenKcal(data.stats!!)!!
+        WidgetKind.entries.filter { it != WidgetKind.GLANCE_COMPACT }.forEach { kind ->
+            val nodes = read(kind, data, smallest.getValue(kind), textSize = 2f)
+            assertTrue("$kind never says \"$energy\": $nodes", nodes.any { energy in it.heard })
+        }
+        val chart = read(WidgetKind.CHART, data, smallest.getValue(WidgetKind.CHART), textSize = 2f)
+        val goal = Format.spokenGoal(data.stats!!, data.unit)
+        assertTrue("the goal is on the chart alone: $chart", chart.any { goal in it.heard })
+    }
+
+    // ---- the plans that are over ---------------------------------------------
+
+    /** Neither has a picture on any widget, and every one of them says why and what to do. */
+    private fun assertOver(data: WidgetData, says: String) = WidgetKind.entries.forEach { kind ->
+        val nodes = read(kind, data)
+        val weight = Units.formatWithUnit(data.latestKg!!, data.unit)
+        assertTrue("$kind never says \"$says\": $nodes", nodes.any { it.text?.startsWith(says) == true })
+        assertTrue("$kind never says what to do: $nodes", nodes.any { it.text?.endsWith("Tap for a new plan") == true })
+        assertTrue("$kind lost the weight: $nodes", nodes.any { it.text == weight })
+        assertTrue("$kind has a percentage: $nodes", nodes.none { "%" in it.heard })
+        assertTrue("$kind draws a chart: $nodes", nodes.none { it.heard.startsWith("Weight chart") })
+        val amber = WidgetPalette(dark = false, behind = true).behindColor
+        assertEquals("$kind", amber, nodes.first { it.text?.startsWith(says) == true }.colour)
+    }
+
+    @Test
+    fun aStoppedPlanIsSaidInWordsOnEveryWidget() {
+        listOf(kilograms, WidgetStates.pounds).forEach { states ->
+            assertTrue("the fixture", states.stopped.stats!!.stopped)
+            assertOver(states.stopped, Format.STOPPED)
+        }
+        // The two tall ones have room for what the app suggests instead.
+        listOf(WidgetKind.BIG, WidgetKind.CHART).forEach { kind ->
+            val nodes = read(kind, kilograms.stopped)
+            assertTrue("$kind: $nodes", nodes.any { it.text?.startsWith("Suggested: ") == true })
+        }
+    }
+
+    /** It said "4.2 kg left" and "43%" for ever after its date, next to the app's "Time is up". */
+    @Test
+    fun aMissedPlanIsSaidInWordsOnEveryWidget() {
+        listOf(kilograms, WidgetStates.pounds).forEach { states ->
+            assertTrue("the fixture", states.missed.stats!!.missed)
+            assertOver(states.missed, Format.DATE_PASSED)
+            val goal = "goal " + Units.formatWithUnit(states.missed.plan!!.targetKg, states.missed.unit)
+            listOf(WidgetKind.BAR, WidgetKind.CHART, WidgetKind.BIG).forEach { kind ->
+                val nodes = read(kind, states.missed)
+                assertTrue("$kind has no goal: $nodes", nodes.any { it.description == goal })
+            }
+        }
+    }
+
+    /** A goal that was reached has no figure left empty on any widget. */
+    @Test
+    fun aReachedPlanHasNoEmptyFigure() {
+        val data = kilograms.reached
+        assertTrue("the fixture", data.stats!!.reached)
+        WidgetKind.entries.forEach { kind ->
+            val nodes = read(kind, data)
+            assertTrue("$kind: $nodes", nodes.none { it.text == "—" })
+            assertTrue("$kind asks for energy still: $nodes", nodes.none { "kcal" in it.heard })
+        }
+        val big = read(WidgetKind.BIG, data)
+        listOf("Goal", Format.VS_LAST_WEEK, "Held for", "75.0 kg", "9 days").forEach { figure ->
+            assertTrue("no \"$figure\": $big", big.any { it.text == figure })
+        }
+        assertTrue("$big", big.any { it.text == Format.aheadChip(data.stats!!, data.unit) })
+    }
+
+    // ---- the other plans -----------------------------------------------------
+
+    @Test
+    fun aPlanWithoutADateHasTheWeekInPlaceOfADaysShare() {
+        val data = kilograms.undated
+        val big = read(WidgetKind.BIG, data)
+        assertTrue("$big", big.any { it.text == Format.VS_LAST_WEEK })
+        assertTrue("$big", big.none { it.text == "Per day" || it.text == "—" })
+        // Its finish is years off, and a month and a day would name one of this year.
+        val slow = kilograms.slow.stats!!.projectedFinish!!
+        assertTrue("the fixture: $slow", slow > WidgetStates.TODAY.plusYears(1))
+        val far = read(WidgetKind.BIG, kilograms.slow)
+        assertTrue("$far", far.any { it.text == slow.toString().take(7) && it.description == slow.toString() })
+    }
+
+    @Test
+    fun aPlanToGainCountsTheOtherWay() {
+        val data = kilograms.gain
+        val stats = data.stats!!
+        assertTrue("the fixture", stats.direction < 0)
+        val bar = read(WidgetKind.BAR, data)
+        assertTrue("$bar", bar.any { it.text == "+${stats.neededKcalRounded} kcal / day" })
+        assertTrue("$bar", bar.any { it.description?.contains("surplus") == true })
+    }
+
+    /** What §8 sells is not said either: a reader is not told what the eye is not shown. */
+    @Test
+    fun aLockedWidgetSaysOnlyWhatIsFree() = WidgetKind.entries.forEach { kind ->
+        val data = kilograms.locked
+        val nodes = read(kind, data)
+        assertTrue("$kind: $nodes", nodes.any { it.text == Units.formatWithUnit(data.latestKg!!, WeightUnit.KG) })
+        assertTrue("$kind: $nodes", nodes.any { it.text?.contains("nlock") == true })
+        nodes.forEach { node ->
+            val said = node.heard
+            assertTrue("$kind says \"$said\"", "%" !in said && "kcal" !in said && "plan" !in said && "chart," !in said)
+        }
+    }
+
+    @Test
+    fun withoutAPlanEveryWidgetSaysHowToGetOne() = WidgetKind.entries.forEach { kind ->
+        val nodes = read(kind, kilograms.noPlan)
+        assertTrue("$kind: $nodes", nodes.any { it.text?.endsWith("et a goal") == true })
+        assertTrue("$kind: $nodes", nodes.any { it.text == "79.2 kg" })
+        val empty = read(kind, kilograms.empty)
+        assertTrue("$kind, with no weight either: $empty", empty.single().text!!.endsWith("et a goal"))
     }
 }

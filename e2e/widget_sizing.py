@@ -9,8 +9,9 @@ magenta, so anything the widget fails to cover shows up as magenta. That answers
 what a launcher grid does to the composition. It does not answer what a *device*
 does to it: dp become pixels at the display's density, the bitmaps the widgets
 draw are sized in pixels, and `Render`'s pixel budget only bites on a dense
-screen. So the same cells are rendered again at each density below, and the
-uncovered fraction of every PNG is measured rather than eyeballed.
+screen. So the same cells are rendered again at each density below, in every kind of
+layout a widget has and in pounds, and the uncovered fraction of every PNG is measured
+rather than eyeballed. The test itself fails on a text that is cut or covered.
 
 Screens are put back the way they were found, in `finally`, the same as the
 clock in run.py.
@@ -24,7 +25,7 @@ from device import (FILES, PKG, ROOT, apply_display, build_and_install, devices,
                     downscale, share_out)
 
 OUT = ROOT / "e2e" / "report" / "widget-sizing"
-TEST = "tech.idct.weighttracker.e2e.WidgetSizingTest"
+TEST = "tech.idct.weighttracker.e2e.WidgetSizingTest#renderEveryWidgetAtEveryGridDensity"
 DEVICE_DIR = f"{FILES}/widget-sizing"
 
 # name, size, density (None = the device's own), font scale, what it is there to prove.
@@ -41,6 +42,8 @@ PROFILES = [
      "2.0x with the reader's text at 1.3x: both squeezes at once"),
     ("mdpi-240", "720x1600", 240, 1.0,
      "1.5x: the fewest pixels any of this has to work in"),
+    ("xhdpi-420-text200", "1080x2400", 420, 2.0,
+     "2.625x with the reader's text at 2.0x: which figures are kept, and which make way"),
 ]
 
 # Anything above this much magenta is the widget failing to fill the cell it was
@@ -126,7 +129,7 @@ def render(runs):
         figures = "".join(
             f'<figure class="{"" if c["ok"] else "bad"}">'
             f'<img src="{r["profile"]}/{c["file"]}" loading="lazy">'
-            f'<figcaption>{c["file"][:-4].replace("_", " &middot; ")}<br>'
+            f'<figcaption>{c["file"][:-4].replace("-", " ")}<br>'
             f'<span class="px">{c["px"]} px &middot; {c["uncovered"] * 100:.1f}% uncovered</span>'
             f'</figcaption></figure>'
             for c in r["cells"]

@@ -109,7 +109,6 @@ fun Sparkline(
     entries: List<WeightEntry>,
     stats: PlanStats,
     modifier: Modifier = Modifier,
-    withBand: Boolean = true,
     /**
      * Axes, gridlines and labels, to match what the placed 4x2 and 4x4 widgets draw.
      * There is no default: every chart in the app carries its scales, and the way that
@@ -129,7 +128,6 @@ fun Sparkline(
                 entries = entries,
                 stats = stats,
                 palette = palette,
-                withBand = withBand,
                 density = density,
                 axes = axes,
             ).asImageBitmap()
