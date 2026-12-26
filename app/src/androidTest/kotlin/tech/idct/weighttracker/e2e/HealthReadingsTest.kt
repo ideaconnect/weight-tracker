@@ -12,7 +12,9 @@ import tech.idct.weighttracker.data.repo.WeightRepository.Merged
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMode
+import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
+import tech.idct.weighttracker.domain.WeightUnit
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -75,6 +77,14 @@ class HealthReadingsTest : HealthTestBase() {
         val earlier = synced(day, 79.2f, at = 650)
         assertEquals(Merged(1, 1), repo.mergeHealthConnectEntries(listOf(earlier, synced(day.plusDays(1), 79f))))
         assertEquals(79.2f, repo.entry(day)?.kg)
+
+        // The same figure from another record, and after a change of unit, is no news to anybody.
+        // The backup still wants it.
+        val sameFigure = earlier.copy(hcRecordId = "another")
+        assertEquals(Merged(0, 0, changed = true), repo.mergeHealthConnectEntries(listOf(sameFigure)))
+        repo.updateSettings { it.copy(unit = WeightUnit.LB) }
+        assertEquals(Merged(0, 0, changed = true), repo.mergeHealthConnectEntries(listOf(sameFigure)))
+        assertEquals(Units.asShown(79.2f, WeightUnit.LB), repo.entry(day)?.kg)
     }
 
     /** One of the two is always last, and the weight typed by hand stays either way. */

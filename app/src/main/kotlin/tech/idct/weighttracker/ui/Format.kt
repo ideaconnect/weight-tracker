@@ -539,8 +539,8 @@ object Format {
 
     /**
      * What deleting a day costs. Health Connect is on this phone too, so what happens to the
-     * weight there is part of the answer: the record this app wrote goes along, and one from
-     * a scale or another app is not this app's to delete.
+     * weight there is part of the answer: the record this app wrote goes along where the app
+     * may write, and one from a scale or another app is not this app's to delete.
      *
      * The day is held empty against the next sync, and logging it again is what ends that.
      */
@@ -550,13 +550,13 @@ object Format {
             return "$weight is removed from this phone and cannot be recovered. " +
                 "The day stays empty until you log it by hand again."
         }
-        val removed = when {
-            entry.source == EntrySource.HEALTH_CONNECT ->
-                "$weight is removed from Weight Tracker. The record in Health Connect stays there."
-            health.writeGranted ->
-                "$weight is removed from Weight Tracker, with any copy it wrote to Health Connect, " +
-                    "and cannot be recovered."
-            else -> "$weight is removed from Weight Tracker and cannot be recovered."
+        // Where the entry came from settles nothing: a weight this app wrote comes back as one
+        // from Health Connect once the app has been set up again, and it is deleted all the same.
+        val removed = if (health.writeGranted) {
+            "$weight is removed from Weight Tracker, with any copy it wrote to Health Connect. " +
+                "A record from another app stays there."
+        } else {
+            "$weight is removed from Weight Tracker. Anything in Health Connect stays there."
         }
         return "$removed The day stays empty — Health Connect will not fill it back in — " +
             "until you log it by hand again."

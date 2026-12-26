@@ -95,6 +95,31 @@ class HealthConnectTest : HealthTestBase() {
     }
 
     /**
+     * Installed again, the app reads its own record back and shows it as one from Health
+     * Connect. Deleting that day deletes the record as well, and the question says so.
+     */
+    @Test
+    fun aRecordOfThisAppGoesWithItsDay() {
+        resetApp(seed = true)
+        emptyHealthConnect()
+        val yesterday = today.minusDays(1)
+        runBlocking {
+            health.writeWeight(yesterday, 80.4f)
+            repo.updateSettings { it.copy(healthConnectEnabled = true) }
+        }
+        forgetDay(yesterday)
+        launchApp()
+        pollUntil(timeoutMs = 40_000) { kgOf(yesterday) == 80.4f }
+        tapTab("History")
+        tap(yesterday.format(tech.idct.weighttracker.ui.Format.monthDay))
+        waitFor("Came from Health Connect.", substring = true)
+        tapByDescription("Delete entry")
+        waitFor("with any copy it wrote to Health Connect", substring = true)
+        tap("Delete this entry")
+        pollUntil(timeoutMs = 40_000) { recordsOf(yesterday).isEmpty() }
+    }
+
+    /**
      * "Review permissions" opens Health Connect, where they can be taken back: asked for the
      * ones already granted, Android shows nothing. And a connection turned off takes the
      * background sync with it on the Settings row.

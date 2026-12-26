@@ -270,6 +270,12 @@ fun WeightTrackerApp(
             previousRoute = shownRoute
         }
 
+        // An ending waits for the welcome to be over. The setting is written before the last
+        // step's question opens, and after a refusal that step is still the screen.
+        val pastWelcome = remember(shownRoute) { navController.pastWelcome() }
+        val showSuccess = state.showSuccess && pastWelcome
+        val showMissed = state.showMissed && pastWelcome
+
         // Section 10's banner, and what comes with it since the law asks: the question before
         // the first ad, and the row in Settings that changes the answer. All of it is for
         // somebody who would see the banner. Anybody else is not mentioned to Google at all,
@@ -284,7 +290,7 @@ fun WeightTrackerApp(
         // with nothing on it: no sheet, no ending, no tap on a widget still being followed.
         val quietHome = bannerDue && consent.questionWaiting && initialRoute == null &&
             shownRoute == Routes.HOME && viewModel.overlay == Overlay.None &&
-            !state.showSuccess && !state.showMissed
+            !showSuccess && !showMissed
         LaunchedEffect(quietHome, activity) {
             if (!quietHome || activity == null) return@LaunchedEffect
             activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -701,7 +707,7 @@ fun WeightTrackerApp(
             // NEW plan rather than an edit of the finished one: keeping the old pinned
             // origin would draw the next plan line from a weight two months old and
             // start it already behind.
-            if (state.showSuccess) {
+            if (showSuccess) {
                 SuccessScreen(
                     state = state,
                     onDismiss = viewModel::dismissSuccess,
@@ -713,7 +719,7 @@ fun WeightTrackerApp(
             }
 
             // The other ending: the date ran out with the goal not reached.
-            if (state.showMissed) {
+            if (showMissed) {
                 MissedScreen(
                     state = state,
                     onDismiss = viewModel::dismissMissed,
@@ -728,7 +734,7 @@ fun WeightTrackerApp(
             // the same height as its primary button: logging the weight that earns
             // the trophy put "Logged 79.8 kg" straight over "Set a new goal" for as
             // long as it lasted. The trophy is already saying the number anyway.
-            viewModel.toast?.takeIf { !state.showSuccess && !state.showMissed }?.let { message ->
+            viewModel.toast?.takeIf { !showSuccess && !showMissed }?.let { message ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

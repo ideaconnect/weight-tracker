@@ -95,12 +95,15 @@ class FormatHealthTest {
 
     @Test
     fun `deleting a day says what becomes of it in Health Connect`() {
-        assertTrue("with any copy it wrote to Health Connect" in deleting(typed, allowed))
-        assertTrue("The record in Health Connect stays there" in deleting(fromTheScale, allowed))
-        assertFalse(
-            "without the permission nothing is deleted there",
-            "copy" in deleting(typed, allowed.copy(writeGranted = false)),
-        )
+        // A weight typed here comes back as one from Health Connect after a new installation,
+        // so what happens there hangs on the permission and not on where the entry came from.
+        listOf(typed, fromTheScale).forEach {
+            assertTrue("with any copy it wrote to Health Connect" in deleting(it, allowed))
+            assertTrue("A record from another app stays there" in deleting(it, allowed))
+            val readOnly = deleting(it, allowed.copy(writeGranted = false))
+            assertTrue("Anything in Health Connect stays there" in readOnly)
+            assertFalse("without the permission nothing is deleted there", "copy" in readOnly)
+        }
         listOf(typed, fromTheScale).forEach {
             assertTrue("Health Connect will not fill it back in" in deleting(it, allowed))
             assertTrue(deleting(it, allowed).startsWith("97.2 kg is removed from Weight Tracker"))

@@ -263,7 +263,7 @@ fun HealthConnectScreen(
             if (notAllowed) {
                 NotAllowedCard(
                     "Weight Tracker is not allowed to read your weight",
-                    "Without that nothing can be synced.",
+                    "Without that no weights come in from Health Connect.",
                 )
             }
             if (!health.available) {

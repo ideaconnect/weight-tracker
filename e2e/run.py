@@ -221,6 +221,10 @@ SCENARIOS = [
     ("hc-refused", "HealthPermissionTest#aRefusalIsSaidAndCanBeUndone",
      "Refused twice, Android stops asking: the page says what is missing and opens Health Connect, and "
      "allowing it there carries on where the welcome was."),
+    ("hc-ending-waits", "HealthPermissionTest#anEndingWaitsForTheWelcome",
+     "A goal reached before this phone: the trophy waits until the last step of the welcome is answered."),
+    ("hc-own-record", "HealthConnectTest#aRecordOfThisAppGoesWithItsDay",
+     "A weight written before a new installation comes back from Health Connect, and deleting its day deletes it there too."),
     ("hc-write-only", "HealthPermissionTest#onlyWritingIsNotAConnection",
      "Only writing is allowed: the page says that nothing can be read, and Settings says Off."),
     ("hc-read-only", "HealthPermissionTest#readingAloneWritesNothing",

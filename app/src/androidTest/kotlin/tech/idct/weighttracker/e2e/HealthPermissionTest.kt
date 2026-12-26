@@ -10,6 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
+import tech.idct.weighttracker.domain.Plan
+import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.work.HealthSyncWorker
 
 /**
@@ -99,6 +101,37 @@ class HealthPermissionTest : HealthTestBase() {
         pollUntil { waiting("health-sync").size == 1 }
     }
 
+    /** A finished plan brought back by signing in during the welcome: its trophy is for afterwards. */
+    @Test
+    fun anEndingWaitsForTheWelcome() {
+        newInstall()
+        grantHealthPermissions()
+        emptyHealthConnect()
+        runBlocking {
+            repo.saveManualEntry(today.minusDays(60), 80f)
+            repo.saveManualEntry(today, 75f)
+            repo.savePlan(
+                Plan(
+                    startDate = today.minusDays(60), startKg = 80f, targetKg = 75f,
+                    mode = PlanMode.BY_DATE, targetDate = today.plusDays(30), ratePerWeek = null,
+                )
+            )
+        }
+        launchApp()
+        tapInScroll("Continue offline")
+        tapInScroll("Connect Health Connect")
+        waitFor("Sync while the app is closed?")
+        tapInScroll("Allow background sync")
+        answerHealthConnect(allow = false)
+        waitFor(MAY_NOT_READ_IN_BACKGROUND)
+        pollUntil { runBlocking { repo.settings().onboardingComplete } }
+        compose.waitForIdle()
+        assertNotVisible("You did it")
+        screenshot("the-welcome-goes-on")
+        tapInScroll("Only sync when I open the app")
+        waitFor("You did it")
+    }
+
     /** Typed weights may go out and none come in: it looked connected, and was not. */
     @Test
     fun onlyWritingIsNotAConnection() {
@@ -186,7 +219,7 @@ class HealthPermissionTest : HealthTestBase() {
         tap(today.format(tech.idct.weighttracker.ui.Format.monthDay))
         waitFor("Edit entry")
         tapByDescription("Delete entry")
-        waitFor("78.9 kg is removed from Weight Tracker and cannot be recovered.", substring = true)
+        waitFor("78.9 kg is removed from Weight Tracker. Anything in Health Connect stays there.", substring = true)
         tap("Delete this entry")
         waitFor("Entry removed", substring = true)
         assertEquals(before, recordsOf(today).map { it.metadata.id })
