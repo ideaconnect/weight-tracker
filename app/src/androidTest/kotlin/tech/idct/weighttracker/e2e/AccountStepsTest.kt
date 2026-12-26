@@ -259,7 +259,21 @@ class AccountStepsTest : E2eTestBase() {
         assertTrue(admin("user_exists", "email" to EMAIL).getBoolean("exists"))
         waitFor("Verified")
 
-        // This time it works, for somebody who does not wait for it.
+        // Refused again, for somebody who does not wait for it.
+        val lost = CountDownLatch(1)
+        server.holds = "/rpc/delete_user" to lost
+        tapInScroll("Delete account")
+        tap("Delete my account")
+        pollUntil { server.holding }
+        device.pressBack()
+        waitFor("UNITS")
+        lost.countDown()
+        waitFor("Account not deleted · The server is having trouble — try again in a moment")
+        screenshot("deletion-refused-after-leaving")
+        tapInScroll("Account & backup")
+        tap("Decide later")
+
+        // And this time it works.
         server.refuses.clear()
         val late = CountDownLatch(1)
         server.holds = "/rpc/delete_user" to late

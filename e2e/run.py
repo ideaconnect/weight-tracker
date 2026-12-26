@@ -105,6 +105,8 @@ SCENARIOS = [
     ("delete-during-upload", "RecoveryTest#deletingEverythingIsNotUndoneByALateAnswer",
      "Delete all data while the server is still answering: the late answer neither signs the "
      "account back in nor lets the emptied phone replace the cloud copy."),
+    ("delete-during-question", "RecoveryTest#deletingEverythingTakesTheQuestionAboutTheCopyWithIt",
+     "Delete all data while another phone's copy is being fetched: nobody is asked about a copy they have left."),
     ("delete-during-restore", "RecoveryTest#deletingEverythingIsNotUndoneByARestore",
      "Delete all data while a restore is on its way down: nothing comes back."),
     ("paywall", "RecoveryTest#thePaywallAsksAgainAndClosesOncePaid",
