@@ -357,6 +357,7 @@ class TrackingTest : E2eTestBase() {
         tapTab("Settings")
         tapInScroll("Widgets", substring = true)
         waitFor("These show the suggested one.", substring = true)
+        galleryPictures()
         screenshot("stopped-gallery")
 
         tapTab("Home")

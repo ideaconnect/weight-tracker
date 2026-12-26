@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RemoteViews
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -13,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -23,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.widget.WidgetKind
+import tech.idct.weighttracker.widget.WidgetPalette
 
 /** A widget as a picture: the cell it would have on a home screen four columns wide. */
 internal fun WidgetKind.cell(fourColumns: Dp) = DpSize(fourColumns * columns / 4, ROW * rows)
@@ -50,7 +53,8 @@ internal fun WidgetPreview(kind: WidgetKind, data: WidgetData, modifier: Modifie
         }
         AndroidView(
             factory = ::WidgetPicture,
-            modifier = Modifier.size(cell),
+            // An empty card for the moment the widget takes, rather than a gap in the list.
+            modifier = Modifier.size(cell).background(Color(WidgetPalette(data.dark, behind = false).background)),
             update = { frame -> views?.let(frame::show) },
         )
     }
