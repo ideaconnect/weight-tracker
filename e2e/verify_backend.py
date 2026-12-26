@@ -11,8 +11,8 @@ relies on does not hold.
 import pathlib
 import sys
 import time
-import tomllib
 
+import check_config
 import supa
 
 STAMP = str(int(time.time()))
@@ -20,6 +20,8 @@ EMAIL = f"delivered+e2e.verify.{STAMP}@resend.dev"
 EMAIL2 = f"delivered+e2e.verify.{STAMP}.new@resend.dev"
 OTHER = f"delivered+e2e.other.{STAMP}@resend.dev"
 PW1, PW2 = "first-password-1", "second-password-2"
+# GoTrue sends one mail a minute to the same person (max_frequency).
+BETWEEN_MAILS = 61
 
 failures = []
 
@@ -44,12 +46,20 @@ s, b = supa.auth("/signup", {"email": EMAIL, "password": PW1})
 check("signup accepted", s == 200, f"{s} {b}")
 check("signup does not hand out a session before verification", not b.get("access_token"), str(b)[:120])
 
+# Signing up again before the code is entered sends a new one and keeps the first password.
+# The app sets the password once more after the code because of this.
+time.sleep(BETWEEN_MAILS)
+s, b = supa.auth("/signup", {"email": EMAIL, "password": PW2})
+check("signup accepted again before the code is entered", s == 200, f"{s} {b}")
+
 token = code_for("signup", EMAIL) or ""
 check("a signup code can be obtained", len(token) == 6, token)
 check("code is six digits", len(token) == 6 and token.isdigit(), token)
 
 s, b = supa.auth("/verify", {"type": "signup", "email": EMAIL, "token": token})
 check("verify with the emailed code signs the user in", s == 200 and b.get("access_token"), f"{s} {b}")
+s, b = supa.auth("/token?grant_type=password", {"email": EMAIL, "password": PW2})
+check("the password of the second signup was dropped", s == 400, f"{s}")
 
 # --- password login and refresh ----------------------------------------------
 s, b = supa.auth("/token?grant_type=password", {"email": EMAIL, "password": PW1})
@@ -59,6 +69,24 @@ access, refresh = b.get("access_token", ""), b.get("refresh_token", "")
 s, b = supa.auth("/token?grant_type=refresh_token", {"refresh_token": refresh})
 check("token refresh", s == 200 and b.get("access_token"), f"{s} {str(b)[:120]}")
 access = b.get("access_token", access)
+
+# --- which sessions a sign-out ends --------------------------------------------
+def signed_in():
+    _, b = supa.auth("/token?grant_type=password", {"email": EMAIL, "password": PW1})
+    return b.get("access_token", ""), b.get("refresh_token", "")
+
+
+def alive(refresh_token):
+    s, b = supa.auth("/token?grant_type=refresh_token", {"refresh_token": refresh_token})
+    return s == 200, b.get("access_token", "")
+
+
+(this, this_refresh), (_, other_refresh) = signed_in(), signed_in()
+s, _ = supa.auth("/logout?scope=local", {}, token=this)
+check("signing out here is accepted", s in (200, 204), f"{s}")
+check("signing out here ends this session", not alive(this_refresh)[0])
+ok, access = alive(other_refresh)
+check("and leaves the other phone signed in", ok)
 
 s, b = supa.auth("/token?grant_type=password", {"email": EMAIL, "password": "wrong"})
 check("wrong password rejected", s in (400, 401), f"{s}")
@@ -98,7 +126,7 @@ check("user now carries the new address", b.get("email") == EMAIL2, str(b.get("e
 
 # --- backups table under row-level security -----------------------------------
 uid = b.get("id", "")
-payload = {"version": 1, "entries": [{"date": "2026-08-28", "kg": 82.4}], "plan": {"targetKg": 75.0}}
+payload = {"version": 1, "uploadId": "upload-1", "entries": [{"date": "2026-08-28", "kg": 82.4}], "plan": {"targetKg": 75.0}}
 s, b = supa.rest(
     "/backups?on_conflict=user_id",
     [{"user_id": uid, "payload": payload}],
@@ -108,19 +136,40 @@ s, b = supa.rest(
 )
 check("backup upsert", s in (200, 201), f"{s} {str(b)[:160]}")
 
+# What the app asks before every upload, and all it wants back from one.
+s, b = supa.rest("/backups?select=updated_at,payload-%3E%3EuploadId", token=access, method="GET")
+check(
+    "the backup can be looked at without its content",
+    s == 200 and len(b) == 1 and set(b[0]) == {"updated_at", "uploadId"} and b[0]["uploadId"] == "upload-1",
+    f"{s} {str(b)[:160]}",
+)
+
 s, b = supa.rest("/backups?select=payload,updated_at", token=access, method="GET")
 check("backup readable by its owner", s == 200 and len(b) == 1 and b[0]["payload"]["version"] == 1, f"{s} {str(b)[:160]}")
 check("updated_at is server time", bool(b[0].get("updated_at")) if s == 200 and b else False)
 
 payload["entries"].append({"date": "2026-08-29", "kg": 82.1})
 s, b = supa.rest(
-    "/backups?on_conflict=user_id",
+    "/backups?on_conflict=user_id&select=updated_at",
     [{"user_id": uid, "payload": payload}],
     token=access,
     method="POST",
     prefer="resolution=merge-duplicates,return=representation",
 )
-check("backup upsert over existing row", s in (200, 201) and b and len(b[0]["payload"]["entries"]) == 2, f"{s} {str(b)[:160]}")
+check("an upload is answered with its time and nothing else", s in (200, 201) and b and set(b[0]) == {"updated_at"}, f"{s} {str(b)[:160]}")
+
+s, b = supa.rest(
+    "/backups?on_conflict=user_id",
+    [{"user_id": uid, "payload": {"version": 1, "entries": ["x" * 2_000_000]}}],
+    token=access,
+    method="POST",
+    prefer="resolution=merge-duplicates",
+)
+check("a backup that is too large is refused", s in (400, 413), f"{s} {str(b)[:160]}")
+s, b = supa.rest("/backups?select=payload", token=access, method="GET")
+check("backup upsert over existing row, and the refused one left it alone", s == 200 and b and len(b[0]["payload"]["entries"]) == 2, f"{s} {str(b)[:160]}")
+s, b = supa.rest("/backups?select=user_id", method="GET")
+check("nobody reads the table without an account", s in (401, 403), f"{s} {str(b)[:120]}")
 
 r = supa.admin("create_user", email=OTHER, password=PW1)
 check("admin create_user", "id" in r, str(r)[:120])
@@ -156,35 +205,17 @@ check("non-test addresses are refused", r.get("_status") == 400, str(r)[:160])
 r = supa.admin("generate_otp", type="recovery", email="someone.real@gmail.com")
 check("codes for non-test addresses cannot be minted", r.get("_status") == 400, str(r)[:160])
 
-# --- the mail the codes arrive in ----------------------------------------------
-# Everything above proves GoTrue mints a code. None of it proves the message the
-# user opens contains one, and for a long time it did not: the project was still on
-# GoTrue's stock templates, which print {{ .ConfirmationURL }} and nothing else, so
-# a new account got a link to site_url — the CLI's http://127.0.0.1:3000 placeholder
-# — while the app sat on the code panel waiting for six digits that were never sent.
+# --- the mail the codes arrive in, and the limits ------------------------------
+# Everything above proves GoTrue mints a code. None of it proves the message the user
+# opens contains one: on GoTrue's stock templates it holds a link and nothing else.
 # The templates are committed, `supabase config push` proves the project is holding
 # these exact bytes, and this proves the bytes are right.
-ROOT = pathlib.Path(supa.ROOT)
-config = tomllib.loads((ROOT / "supabase" / "config.toml").read_text(encoding="utf-8"))
-auth = config["auth"]
-
-site = auth.get("site_url", "")
-check(
-    "site_url is not a loopback placeholder",
-    "127.0.0.1" not in site and "localhost" not in site,
-    site,
-)
+for name, ok, found in check_config.checks():
+    check(name, ok, str(found))
 
 sample = supa.admin("generate_otp", type="recovery", email=OTHER).get("email_otp") or ""
-for kind in ("confirmation", "recovery", "email_change"):
-    template = auth["email"]["template"].get(kind, {})
-    path = template.get("content_path")
-    check(f"{kind} mail has a template of its own", bool(path), str(template))
-    if not path:
-        continue
-    body = (ROOT / path).read_text(encoding="utf-8")
-    check(f"{kind} mail carries the code", "{{ .Token }}" in body, path)
-    check(f"{kind} mail sends nobody to a link", "ConfirmationURL" not in body, path)
+for kind in check_config.MAILS:
+    body = pathlib.Path(supa.ROOT, "supabase/templates", f"{kind}.html").read_text(encoding="utf-8")
     # What the reader actually receives, with the placeholders filled the way GoTrue
     # fills them.
     rendered = (
@@ -194,7 +225,6 @@ for kind in ("confirmation", "recovery", "email_change"):
     )
     check(f"{kind} mail renders the six digits", sample in rendered and len(sample) == 6, sample)
     check(f"{kind} mail leaves no placeholder unfilled", "{{" not in rendered, rendered[:120])
-    check(f"{kind} subject is the app's own", bool(template.get("subject")), str(template))
 
 # --- cleanup -------------------------------------------------------------------
 supa.admin("delete_user", email=OTHER)
