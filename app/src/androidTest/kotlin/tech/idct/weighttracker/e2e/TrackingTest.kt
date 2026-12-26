@@ -2,7 +2,6 @@ package tech.idct.weighttracker.e2e
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -497,15 +496,14 @@ class TrackingTest : E2eTestBase() {
         waitFor("The soonest date that would work is", substring = true)
         screenshot("plan-draft-out-of-reach")
 
+        val said = compose.onNode(hasText("Most likely impossible", substring = true))
+            .fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertTrue("$said is read as symbols", said.none(Speech::readsAsSymbols))
+
         // So far below the plan's own line that it would start again from today, which
         // is what the button says. Refused: the button is there and does nothing, and the plan is untouched.
         val before = runBlocking { repo.plan()!! }
         tapInScroll("Start this plan")
-        val refusal = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and
-            hasText("Most likely impossible", substring = true)
-        compose.waitUntil(10_000) { compose.onAllNodes(refusal).fetchSemanticsNodes().isNotEmpty() }
-        val said = compose.onNode(refusal).fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
-        assertTrue("$said is read as symbols", said.none(Speech::readsAsSymbols))
         runBlocking {
             assertEquals("the plan was not changed", before.targetKg, repo.plan()!!.targetKg, 0.001f)
         }

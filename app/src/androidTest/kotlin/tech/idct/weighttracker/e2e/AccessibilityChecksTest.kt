@@ -77,7 +77,9 @@ class AccessibilityChecksTest : E2eTestBase() {
     /** What is on screen now, whether or not anything on it is tapped next. */
     private fun judge() {
         compose.waitForIdle()
+        val before = found.size
         compose.onRoot().tryPerformAccessibilityChecks()
+        if (found.size > before) screenshot("found")
     }
 
     /**
@@ -169,6 +171,9 @@ class AccessibilityChecksTest : E2eTestBase() {
             tapInScroll("Connect Health Connect")
             judge()
             tapInScroll("Only sync when I open the app")
+            // It would lie over a row of Settings, and a row whose words are covered has none.
+            waitFor("Health Connect linked", substring = true)
+            waitUntilGone("Health Connect linked", substring = true)
             tapTab("Settings")
             tapInScroll("Health Connect")
             waitFor("Review permissions")
