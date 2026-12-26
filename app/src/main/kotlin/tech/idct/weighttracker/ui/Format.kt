@@ -475,6 +475,39 @@ object Format {
         return parts.joinToString(" ")
     }
 
+    /** What the one line of a collapsed notification holds at the default text size. */
+    const val REMINDER_LINE_CHARS = 45
+
+    /**
+     * [reminderBody] in one line, for a card that is not opened: the plan's number, then the
+     * weight to hold against it. Where the two do not fit, the first one stands alone. The
+     * sentences are a tap away, and cut in the middle they lost the second number.
+     */
+    fun reminderLine(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
+        val last = entries.lastOrNull { !it.date.isAfter(today) }
+            ?: return reminderBody(entries, plan, unit, today)
+        val weight = Units.formatWithUnit(last.kg, unit)
+        val weighed = when {
+            last.date == today.minusDays(1) -> "yesterday $weight"
+            last.date < today -> "$weight on ${last.date.format(isoDate)}"
+            last.source == EntrySource.MANUAL -> "today $weight"
+            else -> "Health Connect $weight"
+        }
+        val aim = plan?.let { PlanMath.stats(it, entries, today) }?.let { stats ->
+            when {
+                stats.reached -> spokenGoal(stats, unit)
+                stats.stopped -> STOPPED
+                // Before the scale, off yesterday's weight, there is no verdict: see reminderBody.
+                stats.hasRate && stats.scheduleStarted && last.date == today.minusDays(1) ->
+                    "target ${Units.formatWithUnit(stats.planKgToday, unit)}"
+                else -> planVerdict(stats, unit)
+            }
+        }
+        val both = listOfNotNull(aim, weighed).joinToString(", ")
+        return (if (both.length <= REMINDER_LINE_CHARS) both else aim ?: weighed)
+            .replaceFirstChar { it.uppercaseChar() }
+    }
+
     /**
      * "Yesterday you were 79.4 kg" — or, when the last entry is older than that,
      * its ISO date. The reminder and the log sheet both say this, from here, so

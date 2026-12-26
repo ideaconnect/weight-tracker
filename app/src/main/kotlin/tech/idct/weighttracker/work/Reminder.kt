@@ -370,7 +370,6 @@ object Reminder {
         }
         val plan = repo.plan()
         val body = Format.reminderBody(entries, plan, settings.unit, today)
-        val text = listOfNotNull(note, body).joinToString(" ")
         val lastKnown = entries.lastOrNull { !it.date.isAfter(today) }?.kg
 
         val openLog = openIntent(context, RC_OPEN_LOG, MainActivity.ROUTE_LOG)
@@ -381,8 +380,9 @@ object Reminder {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title(settings.reminderTime))
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            // The channel is silent, so the shade shows the card collapsed, with one line.
+            .setContentText(note ?: Format.reminderLine(entries, plan, settings.unit, today))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(note, body).joinToString(" ")))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)

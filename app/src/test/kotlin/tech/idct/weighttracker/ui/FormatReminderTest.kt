@@ -256,4 +256,84 @@ class FormatReminderTest {
     fun `rejected reply`() {
         assertEquals("Not saved — enter a weight between 20 and 400 kg.", Format.rejectedWeight(kg))
     }
+
+    // ---- the collapsed line ----------------------------------------------------------
+
+    private fun line(
+        entries: List<WeightEntry>,
+        plan: Plan? = this.plan,
+        unit: WeightUnit = kg,
+        on: LocalDate = today,
+    ) = Format.reminderLine(entries, plan, unit, on)
+
+    /**
+     * Every state the card can be posted in, and both numbers in it wherever they fit. The
+     * sentences of [Format.reminderBody] lost the second one: the shade shows one line.
+     */
+    @Test
+    fun `the collapsed line has the plan's number and the weight beside it`() {
+        val yesterday = today.minusDays(1)
+        val before = LocalDate.of(2026, 8, 20)
+        fun off(date: LocalDate, weight: Float) = listOf(entry(start, 82.4f), entry(date, weight))
+        val synced = WeightEntry(today, 79.2f, EntrySource.HEALTH_CONNECT)
+        val gain = plan.copy(startKg = 58f, targetKg = 65f)
+        val open = plan.copy(mode = PlanMode.NO_DEADLINE, targetDate = null)
+        val fresh = plan.copy(startDate = today, targetDate = today.plusDays(152))
+        val lapsed = plan.copy(targetDate = LocalDate.of(2026, 8, 1))
+        val keptUp = listOf(entry(start, 82.4f), entry(LocalDate.of(2026, 7, 30), 75.6f))
+
+        assertEquals("Log today's weight to start the chart.", line(emptyList()))
+        assertEquals("Yesterday 79.2 kg", line(off(yesterday, 79.2f), plan = null))
+        assertEquals("79.2 kg on 2026-08-20", line(off(before, 79.2f), plan = null))
+
+        assertEquals("Target 79.6 kg, yesterday 79.2 kg", line(off(yesterday, 79.2f)))
+        assertEquals("0.7 kg behind plan, 80.3 kg on 2026-08-20", line(off(before, 80.3f)))
+        assertEquals("0.4 kg ahead of plan, Health Connect 79.2 kg", line(listOf(entry(start, 82.4f), synced)))
+        assertEquals("0.4 kg ahead of plan, today 79.2 kg", line(off(today, 79.2f)))
+        assertEquals("On plan, 79.6 kg on 2026-08-20", line(off(before, 79.6f)))
+        assertEquals("Starting from today, yesterday 82.4 kg", line(listOf(entry(yesterday, 82.4f)), fresh))
+
+        // Up is the good side here, and the target is a weight all the same.
+        assertEquals("Target 60.6 kg, yesterday 60.1 kg", line(listOf(entry(start, 58f), entry(yesterday, 60.1f)), gain))
+        assertEquals(
+            "0.5 kg behind plan, 60.1 kg on 2026-08-25",
+            line(listOf(entry(start, 58f), entry(today.minusDays(2), 60.1f)), gain),
+        )
+
+        assertEquals("4.2 kg to the goal, yesterday 79.2 kg", line(off(yesterday, 79.2f), open))
+        assertEquals("Plan stopped, 81.0 kg on 2026-08-20", line(off(before, 81.0f)))
+        // The goal is the level to hold, so it is what the weight is read against.
+        assertEquals("Goal 75.0 kg, yesterday 74.9 kg", line(off(yesterday, 74.9f)))
+        assertEquals(
+            "Goal 75.0 kg, yesterday 75.6 kg",
+            line(listOf(entry(start, 82.4f), entry(today.minusDays(2), 74.9f), entry(yesterday, 75.6f))),
+        )
+        // Two numbers of its own already, so the weight waits for the whole card.
+        assertEquals("Target date passed, 0.5 kg to go", line(keptUp + entry(yesterday, 75.5f), lapsed))
+    }
+
+    /** A line that is cut is the fault, so its length is a promise, in both units. */
+    @Test
+    fun `the collapsed line always fits`() {
+        val heavy = plan.copy(startKg = 142f, targetKg = 130f)
+        val gain = plan.copy(startKg = 58f, targetKg = 65f)
+        val plans = listOf(plan, heavy, gain).flatMap {
+            listOf(it, it.copy(mode = PlanMode.NO_DEADLINE, targetDate = null), it.copy(targetDate = today.minusDays(9)))
+        } + null
+        val lines = plans.flatMap { plan ->
+            val from = plan?.startKg ?: 82.4f
+            val to = plan?.targetKg ?: 75f
+            listOf(0L, 1L, 6L, 40L).flatMap { daysAgo ->
+                (-2..12).flatMap { step ->
+                    val last = WeightEntry(
+                        today.minusDays(daysAgo), from + (to - from) * step / 10f,
+                        if (daysAgo == 0L) EntrySource.HEALTH_CONNECT else EntrySource.MANUAL,
+                    )
+                    WeightUnit.entries.map { line(listOf(entry(start, from), last), plan, it) }
+                }
+            }
+        }
+        val tooLong = lines.filter { it.length > Format.REMINDER_LINE_CHARS }
+        assertEquals("too long for one line", emptyList<String>(), tooLong)
+    }
 }
