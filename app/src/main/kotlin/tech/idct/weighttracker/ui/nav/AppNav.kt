@@ -71,7 +71,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -355,6 +358,15 @@ fun WeightTrackerApp(
             }
         }
 
+        // Nothing is known until the first answer of the database. In the meantime a new start
+        // would show the day-one screen, and a screen brought back by Android that there is no
+        // plan and no weight.
+        fun NavGraphBuilder.screen(
+            route: String,
+            arguments: List<NamedNavArgument> = emptyList(),
+            content: @Composable (NavBackStackEntry) -> Unit,
+        ) = composable(route, arguments) { if (!state.loading) content(it) }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -375,27 +387,23 @@ fun WeightTrackerApp(
                         startDestination = Routes.HOME,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        composable(Routes.ONBOARD) {
+                        screen(Routes.ONBOARD) {
                             OnboardingScreen(
                                 onSignIn = { navController.navigateSingle(Routes.ACCOUNT) },
                                 onContinueOffline = afterWelcome,
                             )
                         }
 
-                        composable(Routes.HEALTH_CONNECT) {
+                        screen(Routes.HEALTH_CONNECT) {
                             HealthConnectRoute(navController, viewModel, state.settings, healthState)
                         }
 
-                        composable(Routes.BACKGROUND_SYNC) {
+                        screen(Routes.BACKGROUND_SYNC) {
                             BackgroundSyncRoute(navController, viewModel, state.settings, healthState)
                         }
 
-                        composable(Routes.HOME) {
-                            // Nothing is known until the first database emission; showing
-                            // the day-one screen in the meantime would flash on every start.
-                            if (state.loading) {
-                                Box(Modifier.fillMaxSize())
-                            } else if (state.hasEntries) {
+                        screen(Routes.HOME) {
+                            if (state.hasEntries) {
                                 HomeScreen(
                                     state = state,
                                     syncing = viewModel.syncing,
@@ -421,7 +429,7 @@ fun WeightTrackerApp(
                             }
                         }
 
-                        composable(Routes.HISTORY) {
+                        screen(Routes.HISTORY) {
                             HistoryScreen(
                                 state = state,
                                 healthAvailable = healthState.available,
@@ -429,7 +437,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.PLAN) {
+                        screen(Routes.PLAN) {
                             PlanScreen(
                                 state = state,
                                 onEdit = { navController.navigateSingle(Routes.PLAN_EDIT) },
@@ -439,7 +447,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(
+                        screen(
                             Routes.PLAN_EDIT_ARG,
                             arguments = listOf(
                                 navArgument("restart") {
@@ -458,7 +466,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.SETTINGS) {
+                        screen(Routes.SETTINGS) {
                             // Gone with the screen, and what it was fetching with it.
                             val onThisScreen = rememberCoroutineScope()
                             var choicesOpening by remember { mutableStateOf(false) }
@@ -502,7 +510,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.ACCOUNT) {
+                        screen(Routes.ACCOUNT) {
                             AccountScreen(
                                 state = state,
                                 viewModel = viewModel,
@@ -513,7 +521,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.REMINDER) {
+                        screen(Routes.REMINDER) {
                             ReminderScreen(
                                 state = state,
                                 notificationsBlocked = notificationsBlocked,
@@ -549,7 +557,7 @@ fun WeightTrackerApp(
                             )
                         }
 
-                        composable(Routes.WIDGETS) {
+                        screen(Routes.WIDGETS) {
                             WidgetsScreen(
                                 state = state,
                                 onTapWidget = { viewModel.openOverlay(Overlay.WidgetInfo(it)) },
@@ -574,7 +582,7 @@ fun WeightTrackerApp(
 
             // ---- overlays ------------------------------------------------
 
-            val overlay = viewModel.overlay
+            val overlay = if (state.loading) Overlay.None else viewModel.overlay
             // See AppViewModel.overlaySession.
             key(viewModel.overlaySession) {
                 // Sheets and dialogs are drawn in this Box rather than in windows of their

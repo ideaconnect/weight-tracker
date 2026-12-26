@@ -1,5 +1,6 @@
 package tech.idct.weighttracker.e2e
 
+import android.annotation.SuppressLint
 import android.os.SystemClock
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -14,14 +15,22 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
+import androidx.room.withTransaction
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.data.db.AppDatabase
+import tech.idct.weighttracker.data.repo.ThemePrefs
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
@@ -33,6 +42,7 @@ import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppViewModel
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.theme.DarkWtColors
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -532,6 +542,74 @@ class PlanSetupTest : E2eTestBase() {
         waitFor("Lost so far")
         assertEquals(LocalDate.of(2026, 8, 28), plan().startDate)
         assertEquals(82f, runBlocking { repo.entry(today)!!.kg })
+    }
+
+    /**
+     * Android ends the app in the background and brings the screen back before the database has
+     * answered. Until then nothing is said about the plan or the weights, in the theme of the app.
+     */
+    @Test
+    fun aRestoredScreenWaitsForTheData() {
+        resetApp(seed = true)
+        val theme = ThemeChoice.entries.first { it != ThemeChoice.SYSTEM && it.name != systemTheme() }
+        runBlocking { repo.updateSettings { it.copy(theme = theme) } }
+        ThemePrefs.write(app, theme)
+        launchApp()
+        waitForHome()
+        try {
+            openEditor()
+            tapByDescription("Lower by 0.5")
+            restoredWithoutData(theme) { listOf("Target weight", "Set a goal").forEach(::assertNotVisible) }
+            waitFor("74.5")
+            waitFor("Starting from 82.4 kg", substring = true)
+            tapByDescription("Back")
+            restoredWithoutData(theme) { assertNotVisible("No plan yet") }
+            waitFor("Lost so far")
+            tapTab("History")
+            restoredWithoutData(theme) { assertNotVisible("Nothing logged yet") }
+            waitFor("79.2", substring = true)
+        } finally {
+            ThemePrefs.write(app, ThemeChoice.SYSTEM)
+        }
+    }
+
+    private fun systemTheme() = if (colours == DarkWtColors) "DARK" else "LIGHT"
+
+    /**
+     * The process is another one, as far as the view model can tell, and the database is kept
+     * waiting. Only that one is new: with the whole store, what the screens have saved goes too.
+     */
+    @SuppressLint("RestrictedApi")
+    private fun restoredWithoutData(theme: ThemeChoice, look: () -> Unit) = runBlocking {
+        coroutineScope {
+            val held = CompletableDeferred<Unit>()
+            val answered = CompletableDeferred<Unit>()
+            val database = async(Dispatchers.IO) {
+                AppDatabase.get(app).withTransaction {
+                    held.complete(Unit)
+                    answered.await()
+                }
+            }
+            held.await()
+            try {
+                onActivity { activity ->
+                    val store = activity.viewModelStore
+                    val key = store.keys().single { store[it] is AppViewModel }
+                    store.put(key, AppViewModel(activity.application))
+                }
+                rebuildScreen()
+                val state = onActivity { ViewModelProvider(it)[AppViewModel::class.java].ui.value }
+                assertTrue("the database has not answered", state.loading)
+                assertEquals(theme, state.settings.theme)
+                look()
+                val corner = compose.onRoot().captureToImage().toPixelMap()[8, 300]
+                val background = if (theme == ThemeChoice.DARK) Color.Black else Color.White
+                assertEquals("the first frame", background, corner)
+            } finally {
+                answered.complete(Unit)
+                database.await()
+            }
+        }
     }
 
     // ---- messages ------------------------------------------------------------------------

@@ -171,7 +171,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             unlock = unlock,
             today = today,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), beforeTheDatabase(app))
+
+    /** Until the database has answered only the theme is known, and it colours the first frame. */
+    private fun beforeTheDatabase(app: Application) =
+        AppUiState(settings = AppSettings(theme = ThemePrefs.read(app)))
 
     private val _healthState = MutableStateFlow(HealthState(available = health.isAvailable))
     val healthState: StateFlow<HealthState> = _healthState
@@ -571,8 +575,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Reminder.refreshIfShowing(getApplication())
     }
 
-    fun setTheme(theme: ThemeChoice) = mutateSettings({ it.copy(theme = theme) }) {
+    fun setTheme(theme: ThemeChoice) {
         ThemePrefs.write(getApplication(), theme)
+        mutateSettings({ it.copy(theme = theme) })
     }
 
     fun setReminderEnabled(enabled: Boolean) {

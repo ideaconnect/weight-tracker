@@ -191,6 +191,9 @@ SCENARIOS = [
     ("plan-calendar", "PlanSetupTest#theCalendarTakesOnlyADayToCome",
      "The calendar, in light and in dark: today and the days before it cannot be chosen, and "
      "2027-01-05 becomes the date of the plan."),
+    ("cold-start-restored", "PlanSetupTest#aRestoredScreenWaitsForTheData",
+     "Android ended the app in the background: until the database answers, Plan, History and the "
+     "editor do not say that nothing is there, and the screen is in the theme that was chosen."),
     ("message-kinds", "PlanSetupTest#aMessageLooksLikeWhatItSaysAndStays",
      "What went wrong has an amber dot and not the green one, and a long message stays until it can "
      "have been read."),
