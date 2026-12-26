@@ -84,6 +84,8 @@ object Reminder {
     private const val RC_SNOOZED_SHOW = 4
     private const val RC_OPEN_HOME = 5
 
+    private const val SNOOZE_HOURS = 1L
+
     /** The Health Connect sync before posting is best effort; the receiver has ~10 s. */
     private const val SYNC_BUDGET_MS = 6_000L
 
@@ -156,6 +158,19 @@ object Reminder {
     }
 
     /**
+     * Today has a weight typed by hand, so there is nothing left to ask: not on the card in
+     * the shade, and not when a snooze ends.
+     */
+    suspend fun answered(context: Context) {
+        dismiss(context)
+        alarmLock.withLock { dropSnooze(context) }
+    }
+
+    /** The day a confirmation is about, or null on a card that asks. */
+    private fun Notification.confirms(): LocalDate? =
+        if (extras.containsKey(EXTRA_CONFIRMS)) LocalDate.ofEpochDay(extras.getLong(EXTRA_CONFIRMS)) else null
+
+    /**
      * Rebuild a reminder that is already showing, so a settings change — the unit,
      * the quick-log switch — or a background sync is reflected in the shade rather
      * than tomorrow.
@@ -166,8 +181,7 @@ object Reminder {
      */
     suspend fun refreshIfShowing(context: Context) {
         val card = showing(context) ?: return
-        if (!card.extras.containsKey(EXTRA_CONFIRMS)) return post(context)
-        val day = LocalDate.ofEpochDay(card.extras.getLong(EXTRA_CONFIRMS))
+        val day = card.confirms() ?: return post(context)
         when {
             Format.loggedByHandToday(WeightRepository.get(context).entries(), day) -> Unit
             day == LocalDate.now() -> post(context)
@@ -214,13 +228,13 @@ object Reminder {
     // ---- scheduling ------------------------------------------------------------
 
     /**
-     * Arm, or cancel, the daily alarm to match the settings — awaited. One caller at
+     * Arm, or cancel, the two alarms to match the settings — awaited. One caller at
      * a time: Application.onCreate and a receiver can both ask on the same cold
-     * start, and the alarm and its mirror must be written as one step.
+     * start, and an alarm and its mirror must be written as one step.
      */
-    suspend fun rescheduleNow(context: Context) = rescheduleLock.withLock { rescheduleLocked(context) }
+    suspend fun rescheduleNow(context: Context) = alarmLock.withLock { rescheduleLocked(context) }
 
-    private val rescheduleLock = Mutex()
+    private val alarmLock = Mutex()
 
     private suspend fun rescheduleLocked(context: Context) {
         val settings = runCatching { WeightRepository.get(context).settings() }
@@ -240,16 +254,18 @@ object Reminder {
             ReminderPrefs.clear(context)
             return
         }
-        val zone = ZoneId.systemDefault()
+        val now = LocalDateTime.now()
         val trigger = ReminderSchedule.nextTrigger(
-            now = LocalDateTime.now(),
+            now = now,
             time = settings.reminderTime,
-            armedAt = ReminderPrefs.armedAt(context, zone),
-            deliveredDay = ReminderPrefs.deliveredDay(context),
+            armedAt = ReminderPrefs.armedAt(context),
+            deliveredAt = ReminderPrefs.deliveredAt(context),
         )
-        val triggerAt = trigger.atZone(zone).toInstant().toEpochMilli()
-        arm(context, alarms, triggerAt, daily)
-        ReminderPrefs.setArmedAt(context, triggerAt)
+        arm(context, alarms, trigger, daily)
+        ReminderPrefs.setArmedAt(context, trigger)
+
+        val snoozed = ReminderSchedule.snoozeTrigger(now, ReminderPrefs.snoozedUntil(context))
+        if (snoozed != null) arm(context, alarms, snoozed, snoozedIntent(context)) else dropSnooze(context)
     }
 
     /** The fire-and-forget form, for call sites that are not already suspended. */
@@ -257,7 +273,8 @@ object Reminder {
         scope.launch { rescheduleNow(context) }
     }
 
-    private fun arm(context: Context, alarms: AlarmManager, triggerAt: Long, pending: PendingIntent) {
+    private fun arm(context: Context, alarms: AlarmManager, at: LocalDateTime, pending: PendingIntent) {
+        val triggerAt = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val exact = runCatching {
             if (!canScheduleExact(context)) return@runCatching false
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
@@ -273,17 +290,30 @@ object Reminder {
         }
     }
 
-    /** Snooze has its own alarm, so the daily one is left exactly as it was. */
-    fun snooze(context: Context, hours: Long = 1) {
-        val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-        val triggerAt = System.currentTimeMillis() + hours * 60 * 60 * 1000
-        arm(context, alarms, triggerAt, snoozedIntent(context))
+    /**
+     * An hour from now. The snooze has its own alarm, so the daily one is left exactly as it
+     * was, and it is written down, because a restart of the phone takes every alarm with it.
+     */
+    suspend fun snooze(context: Context) = alarmLock.withLock {
+        val alarms = context.getSystemService(AlarmManager::class.java) ?: return@withLock
+        val until = LocalDateTime.now().plusHours(SNOOZE_HOURS)
+        ReminderPrefs.setSnoozedUntil(context, until)
+        arm(context, alarms, until, snoozedIntent(context))
     }
 
-    /** Called the moment a show alarm reaches the receiver, before anything can fail. */
-    internal fun markDelivered(context: Context) {
-        ReminderPrefs.setDeliveredDay(context, LocalDate.now())
+    private fun dropSnooze(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(snoozedIntent(context))
+        ReminderPrefs.setSnoozedUntil(context, null)
     }
+
+    /** Called the moment the daily alarm reaches the receiver, before anything can fail. */
+    internal fun markDelivered(context: Context) {
+        ReminderSchedule.delivered(LocalDateTime.now(), ReminderPrefs.armedAt(context))
+            ?.let { ReminderPrefs.setDeliveredAt(context, it) }
+    }
+
+    /** The same for the snooze, which comes once. */
+    internal fun markSnoozeDelivered(context: Context) = ReminderPrefs.setSnoozedUntil(context, null)
 
     // ---- content ---------------------------------------------------------------
 
@@ -310,9 +340,13 @@ object Reminder {
     }
 
     /**
-     * Post the reminder with today's numbers. [note] is prepended when an inline
-     * reply could not be saved, with the rejected text kept visible as the reply
-     * history so the user sees what was refused rather than an unchanged card.
+     * Post the reminder with today's numbers, unless today has its answer already. Only the
+     * user's own entry is one: a record that sync filled in is Health Connect's word, so the
+     * card comes, says whose word it is, and has the field for the real number.
+     *
+     * [note] is prepended when an inline reply could not be saved, with the rejected text
+     * kept visible as the reply history so the user sees what was refused rather than an
+     * unchanged card.
      */
     suspend fun post(context: Context, note: String? = null, rejectedInput: String? = null) {
         ensureChannel(context)
@@ -328,15 +362,16 @@ object Reminder {
             return
         }
         val entries = repo.entries()
-        val plan = repo.plan()
         val today = LocalDate.now()
+        if (Format.loggedByHandToday(entries, today)) {
+            // A card still asking is out of date now. The confirmation of the answer is not.
+            if (showing(context)?.confirms() == null) dismiss(context)
+            return
+        }
+        val plan = repo.plan()
         val body = Format.reminderBody(entries, plan, settings.unit, today)
         val text = listOfNotNull(note, body).joinToString(" ")
         val lastKnown = entries.lastOrNull { !it.date.isAfter(today) }?.kg
-        // Only the user's own entry closes the day. A record sync filled in is
-        // Health Connect's word — the body attributes it as such, and the field
-        // stays so the real number can go in over it.
-        val loggedToday = Format.loggedByHandToday(entries, today)
 
         val openLog = openIntent(context, RC_OPEN_LOG, MainActivity.ROUTE_LOG)
         val snoozePending = broadcast(context, RC_SNOOZE, ACTION_SNOOZE)
@@ -355,9 +390,8 @@ object Reminder {
         if (rejectedInput != null) builder.setRemoteInputHistory(arrayOf(rejectedInput))
 
         // With quick logging on, an inline input — its hint the last known weight —
-        // writes the entry without opening the app. Not once the user has logged
-        // today by hand: the field would only replace their own entry by accident.
-        if (settings.quickLogFromNotification && !loggedToday) {
+        // writes the entry without opening the app.
+        if (settings.quickLogFromNotification) {
             val remoteInput = RemoteInput.Builder(KEY_WEIGHT_INPUT)
                 .setLabel(
                     lastKnown?.let { Units.formatWithUnit(it, settings.unit) } ?: settings.unit.label
@@ -430,6 +464,7 @@ object Reminder {
         val kg = Units.fromDisplay(typed, settings.unit)
         repo.saveManualEntry(today, kg)
         postLogged(context, Units.asShown(kg, settings.unit), settings.unit, today)
+        alarmLock.withLock { dropSnooze(context) }
         // Section 4: the same optional write-back the in-app log sheet does.
         SyncService(context, repo, HealthConnectManager(context)).writeBack(today, kg)
         // A notification action runs inside a receiver. The card above already shows
@@ -440,37 +475,42 @@ object Reminder {
     }
 }
 
-/** The alarm-side mirror: two facts [ReminderSchedule] needs besides the clock. */
+/** The alarm-side mirror: what [ReminderSchedule] needs to know besides the clock. */
 private object ReminderPrefs {
 
     private const val FILE = "reminder"
-    private const val KEY_ARMED_AT = "armed_at"
-    private const val KEY_DELIVERED_DAY = "delivered_day"
+    private const val ARMED_AT = "armed_at"
+    private const val DELIVERED_AT = "delivered_at"
+    private const val SNOOZED_UNTIL = "snoozed_until"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun armedAt(context: Context, zone: ZoneId): LocalDateTime? =
-        prefs(context).getLong(KEY_ARMED_AT, -1L).takeIf { it > 0 }
-            ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
+    // Kept as moments and read in the zone the phone is in now, like the alarms themselves.
+    private fun read(context: Context, key: String): LocalDateTime? =
+        prefs(context).getLong(key, -1L).takeIf { it > 0 }
+            ?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime() }
 
-    fun setArmedAt(context: Context, millis: Long) {
-        prefs(context).edit().putLong(KEY_ARMED_AT, millis).apply()
+    // Synchronous on purpose: what the receiver records must be there for whoever starts the
+    // process next.
+    private fun write(context: Context, key: String, at: LocalDateTime?) {
+        prefs(context).edit().apply {
+            if (at == null) remove(key)
+            else putLong(key, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        }.commit()
     }
 
-    fun deliveredDay(context: Context): LocalDate? =
-        prefs(context).getLong(KEY_DELIVERED_DAY, Long.MIN_VALUE)
-            .takeIf { it != Long.MIN_VALUE }
-            ?.let(LocalDate::ofEpochDay)
+    fun armedAt(context: Context) = read(context, ARMED_AT)
+    fun setArmedAt(context: Context, at: LocalDateTime) = write(context, ARMED_AT, at)
 
-    fun setDeliveredDay(context: Context, day: LocalDate) {
-        // Synchronous on purpose: the receiver records this before any coroutine
-        // — including Application.onCreate's reschedule — can read it.
-        prefs(context).edit().putLong(KEY_DELIVERED_DAY, day.toEpochDay()).commit()
-    }
+    fun deliveredAt(context: Context) = read(context, DELIVERED_AT)
+    fun setDeliveredAt(context: Context, at: LocalDateTime) = write(context, DELIVERED_AT, at)
+
+    fun snoozedUntil(context: Context) = read(context, SNOOZED_UNTIL)
+    fun setSnoozedUntil(context: Context, at: LocalDateTime?) = write(context, SNOOZED_UNTIL, at)
 
     fun clear(context: Context) {
-        prefs(context).edit().clear().apply()
+        prefs(context).edit().clear().commit()
     }
 }
 
@@ -478,11 +518,13 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
         val action = intent.action
-        // Only the daily alarm counts as delivered: the mirror answers "did the alarm
-        // armed for today reach us?", and a snooze that fires after midnight is last
-        // night's card, not today's alarm — marking it would let the next process
-        // start move today's still-pending alarm to tomorrow.
-        if (action == null || action == Reminder.ACTION_SHOW) Reminder.markDelivered(app)
+        // Each alarm is marked off by itself: a snooze that fires after midnight is last
+        // night's card, and taken for today's it would let the next process start move
+        // today's still-pending alarm to tomorrow.
+        when (action) {
+            null, Reminder.ACTION_SHOW -> Reminder.markDelivered(app)
+            Reminder.ACTION_SHOW_SNOOZED -> Reminder.markSnoozeDelivered(app)
+        }
         // goAsync() is only non-null when the system dispatched us; a direct call
         // from a test has nothing to finish.
         val pending: PendingResult? = goAsync()
@@ -514,7 +556,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
 /**
  * Boot, package replace, a clock or time-zone change, and the exact-alarm grant
- * arriving: bring the alarm back in line with the settings, re-arm the midnight
+ * arriving: bring the alarms back in line with the settings, re-arm the midnight
  * widget refresh, and redraw the widgets — a clock change can move "today", and
  * every number they show hangs off it. The daily sync job is not touched here —
  * WorkManager keeps it across reboots on its own, and Application.onCreate
