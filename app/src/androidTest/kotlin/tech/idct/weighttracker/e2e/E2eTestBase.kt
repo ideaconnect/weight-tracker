@@ -568,11 +568,13 @@ abstract class E2eTestBase {
      */
     protected fun logWeightViaKeypad(digits: String) {
         waitFor("Log weight")
-        digits.forEach { d ->
-            compose.onNodeWithTag("key-$d").performClick()
-            compose.waitForIdle()
-        }
+        typeOnKeypad(digits)
         tap("Save")
+    }
+
+    protected fun typeOnKeypad(keys: String) = keys.forEach { key ->
+        compose.onNodeWithTag("key-$key").performClick()
+        compose.waitForIdle()
     }
 
     protected fun pollUntil(

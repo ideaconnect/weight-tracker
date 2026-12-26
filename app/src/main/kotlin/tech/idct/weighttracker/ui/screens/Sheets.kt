@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,9 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -52,20 +48,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tech.idct.weighttracker.domain.KeypadEntry
 import tech.idct.weighttracker.domain.Units
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.components.BigFigure
 import tech.idct.weighttracker.ui.components.BothEnds
-import tech.idct.weighttracker.ui.components.Glyph
+import tech.idct.weighttracker.ui.components.Keypad
 import tech.idct.weighttracker.ui.components.OverScreen
 import tech.idct.weighttracker.ui.components.PrimaryButton
 import tech.idct.weighttracker.ui.components.QuietButton
 import tech.idct.weighttracker.ui.components.ScrollOverButtons
-import tech.idct.weighttracker.ui.components.StepperButton
+import tech.idct.weighttracker.ui.components.SteppedWeight
+import tech.idct.weighttracker.ui.components.WeightKeypad
 import tech.idct.weighttracker.ui.components.WtIcons
 import tech.idct.weighttracker.ui.components.pane
+import tech.idct.weighttracker.ui.components.rememberWeightInput
+import tech.idct.weighttracker.ui.components.shortOfHeight
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -127,36 +127,9 @@ fun SheetPanel(
     }
 }
 
-/** What a keypad key is, for a reader who cannot see the glyph on it. */
-private fun spokenKey(key: String) = when (key) {
-    "⌫" -> "delete the last digit"
-    "." -> "decimal point"
-    else -> key
-}
-
-/** What stands in the display once [key] was pressed over [typed]. */
-private fun afterKey(typed: String, key: String): String = when {
-    key == "⌫" -> typed.dropLast(1)
-    key == "." && typed.contains('.') -> typed
-    key == "." && typed.isEmpty() -> "0."
-    // One decimal is what is kept, so a second one is not taken.
-    typed.substringAfter('.', "").isNotEmpty() -> typed
-    typed.replace(".", "").length >= 4 -> typed
-    else -> typed + key
-}
-
 /**
- * Whether the log sheet has to save height: in half of a split screen, and on a small phone
- * whose text is large. The display and the keys give way, so that both stay in sight together.
- */
-@Composable
-private fun shortOfHeight(): Boolean {
-    val height = LocalWindowInfo.current.containerSize.height
-    return with(LocalDensity.current) { height.toDp() < 560.dp * fontScale }
-}
-
-/**
- * The placeholder shows yesterday's weight; the hint validates plausibility.
+ * The placeholder shows yesterday's weight. The hint says where the figure goes, or why it is
+ * none.
  */
 @Composable
 fun LogSheet(
@@ -165,15 +138,16 @@ fun LogSheet(
     /** [Format.lastWeighIn]: "Yesterday you were …", or the ISO date when older. */
     lastWeighIn: String?,
     today: LocalDate,
-    onSave: (Float) -> Unit,
+    /** In kilograms, as it is stored. */
+    onSave: (kg: Float) -> Unit,
 ) {
     val colors = WtTheme.colors
     var typed by rememberSaveable { mutableStateOf("") }
+    val entry = KeypadEntry(typed, unit)
+    val kg = entry.kg
     val now = remember { LocalTime.now() }
     val short = shortOfHeight()
 
-    val parsed = typed.toFloatOrNull()
-    val valid = parsed != null && Units.isPlausible(parsed, unit)
     val display = if (typed.isEmpty()) {
         lastKnownKg?.let { Units.format(it, unit) } ?: "0.0"
     } else {
@@ -181,15 +155,15 @@ fun LogSheet(
     }
     val hint = when {
         typed.isEmpty() -> lastWeighIn ?: "Enter today's weight in ${unit.label}"
-        valid -> "Saves to today, ${today.format(Format.isoDate)}"
-        else -> "Enter a plausible weight"
+        entry.isDeadEnd -> Format.weightRange(unit)
+        else -> "Saves to today, ${today.format(Format.isoDate)}"
     }
 
     SheetPanel(
         title = LOG_WEIGHT,
         tight = short,
         buttons = {
-            PrimaryButton(label = "Save", enabled = valid, onClick = { parsed?.let(onSave) })
+            PrimaryButton(label = "Save", enabled = kg != null, onClick = { kg?.let(onSave) })
         },
     ) {
         BothEnds {
@@ -231,7 +205,7 @@ fun LogSheet(
         Text(
             hint,
             style = TextStyle(fontSize = 12.sp),
-            color = if (typed.isNotEmpty() && !valid) colors.behind else colors.muted,
+            color = if (entry.isDeadEnd) colors.behind else colors.muted,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
@@ -239,48 +213,15 @@ fun LogSheet(
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
         Spacer(Modifier.height(if (short) 6.dp else 14.dp))
-        Keypad(keyHeight = if (short) WtDimens.touchTarget else 52.dp) { typed = afterKey(typed, it) }
+        Keypad { typed = entry.press(it).text }
     }
 }
 
 private const val LOG_WEIGHT = "Log weight"
 
-private val keyRows = listOf("123", "456", "789", ".0⌫").map { row -> row.map(Char::toString) }
-
-@Composable
-private fun Keypad(keyHeight: Dp, onKey: (String) -> Unit) {
-    val colors = WtTheme.colors
-    val shape = RoundedCornerShape(14.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        keyRows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { key ->
-                    Box(
-                        modifier = Modifier
-                            // Named because the digit alone is not enough to find a key: the
-                            // same digit may stand in the display.
-                            .testTag("key-$key")
-                            // The backspace key is a glyph and nothing else: a control with
-                            // nothing to announce is the one accessibility failure that stops
-                            // somebody using the app rather than merely puzzling them.
-                            .semantics { contentDescription = spokenKey(key) }
-                            .weight(1f)
-                            .height(keyHeight)
-                            .clip(shape)
-                            .background(if (key == "⌫") Color.Transparent else colors.surfaceAlt)
-                            .border(WtDimens.hairline, colors.outline, shape)
-                            .clickable(role = Role.Button) { onKey(key) },
-                        contentAlignment = Alignment.Center,
-                    ) { Glyph(key, 21.sp) }
-                }
-            }
-        }
-    }
-}
-
 /**
- * Section 7 Edit entry sheet: steppers of 0.1, the entry's date, and a line
- * explaining the source consequence.
+ * Section 7 Edit entry sheet: steppers of 0.1, the keypad after a tap on the figure, the
+ * entry's date, and a line explaining the source consequence.
  */
 @Composable
 fun EditEntrySheet(
@@ -292,10 +233,7 @@ fun EditEntrySheet(
     onDelete: () -> Unit,
 ) {
     val colors = WtTheme.colors
-    var kg by rememberSaveable(entry.date) { mutableFloatStateOf(entry.kg) }
-    fun nudge(steps: Float) {
-        kg = Units.stepped(kg, steps, unit)
-    }
+    val weight = rememberWeightInput(entry.date, kg = entry.kg, unit = unit)
 
     SheetPanel(
         title = "Edit entry",
@@ -319,7 +257,8 @@ fun EditEntrySheet(
                     label = "Save changes",
                     icon = WtIcons.Check,
                     height = 50.dp,
-                    onClick = { onSave(kg) },
+                    enabled = weight.kg != null,
+                    onClick = { weight.kg?.let(onSave) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -338,22 +277,15 @@ fun EditEntrySheet(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StepperButton("−", { nudge(-0.1f) }, description = "Lower by 0.1")
-            BigFigure(
-                Units.format(kg, unit),
-                unit.label,
-                TextStyle(fontSize = 44.sp, fontWeight = FontWeight.Light, letterSpacing = (-1.6).sp),
-                unitSize = 15.sp,
-                gap = 7.dp,
-                modifier = Modifier.weight(1f),
-            )
-            StepperButton("+", { nudge(0.1f) }, description = "Raise by 0.1")
-        }
+        SteppedWeight(
+            weight,
+            unit,
+            TextStyle(fontSize = 44.sp, fontWeight = FontWeight.Light, letterSpacing = (-1.6).sp),
+            unitSize = 15.sp,
+            tag = "edited-weight",
+            modifier = Modifier.padding(top = 18.dp),
+        )
+        WeightKeypad(weight, unit, Modifier.padding(top = 4.dp, bottom = 14.dp))
 
         // Section 4 rule 4: the edit sheet says the source consequence in plain words.
         Text(

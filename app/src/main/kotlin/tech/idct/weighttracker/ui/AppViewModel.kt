@@ -434,11 +434,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- entries -----------------------------------------------------------
 
-    /** [displayValue] is in the user's display unit; storage is always kilograms. */
-    fun saveWeight(displayValue: Float, date: LocalDate = LocalDate.now()) {
+    fun saveWeight(kg: Float, date: LocalDate = LocalDate.now()) {
         viewModelScope.launch {
             val settings = repo.settings()
-            val kg = Units.fromDisplay(displayValue, settings.unit)
             repo.saveManualEntry(date, kg)
             // The sheet closes on the save, not on everything that follows it. The
             // write-back and the widget redraw below take as long as Health Connect

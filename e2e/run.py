@@ -192,6 +192,9 @@ SCENARIOS = [
     ("pounds", "HistoryTest#poundsComeBackAsTheyWereTyped",
      "In pounds the figure typed is the figure kept: from the start-weight dialog, the keypad "
      "and the edit sheet, whose 0.1 steps move it by exactly that."),
+    ("history-typed-correction", "HistoryTest#aWrongWeightIsCorrectedByTypingIt",
+     "97.2 typed for 79.2 is put right on the keypad of the edit sheet: a figure that is no weight cannot be "
+     "saved, and the steppers go on from the one typed."),
     ("history-delete-tombstone", "HistoryTest#aDeletedDayStaysEmptyUntilItIsLoggedByHand",
      "Section 4's tombstone, on screen: deleting a day Health Connect holds asks first and "
      "says what it costs, the day is not refilled by the next sync, and logging it by hand "

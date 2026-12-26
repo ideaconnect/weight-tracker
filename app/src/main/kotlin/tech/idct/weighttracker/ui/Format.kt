@@ -761,6 +761,9 @@ object Format {
     fun rejectedWeight(unit: WeightUnit): String =
         "Not saved — enter a weight ${Units.plausibleRangeLabel(unit)}."
 
+    /** What a keypad says to a figure that is nobody's weight. */
+    fun weightRange(unit: WeightUnit): String = "Enter a weight ${Units.plausibleRangeLabel(unit)}"
+
     /**
      * The heading on the card that offers a new goal, which counts in the units a
      * person would: weeks while they are round, days otherwise. Where nobody can say that
