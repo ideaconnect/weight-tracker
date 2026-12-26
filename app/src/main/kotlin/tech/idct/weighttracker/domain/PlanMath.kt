@@ -923,9 +923,9 @@ object PlanMath {
      * set: it would run the other way, start where it ends, or ask for more than
      * [MAX_ACTIONABLE_KCAL].
      *
-     * For a second weigh-in on the plan's first day, which moves the start to the later
-     * reading. Moved without these checks, 74.8 logged over 75.5 turned a plan down to
-     * 75.0 into a plan to gain 0.2 kg on the morning its goal was reached.
+     * For another weight on the plan's first day, a second weigh-in or a correction made weeks
+     * later, which moves the start with it. Moved without these checks, 74.8 logged over 75.5
+     * turned a plan down to 75.0 into a plan to gain 0.2 kg on the morning its goal was reached.
      */
     fun startedFrom(plan: Plan, kg: Float): Plan? {
         val moved = plan.copy(startKg = kg)

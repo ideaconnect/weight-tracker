@@ -177,6 +177,14 @@ SCENARIOS = [
     ("plan-stopped-weighed-late", "PlanSetupTest#theSuggestionFollowsTheWeightConfirmed",
      "The plan suggested for a stopped one is started without a weight for today: a heavier one moves "
      "its date and keeps its pace, and one back at the old line leaves the old plan running."),
+    ("plan-start-again", "PlanSetupTest#aRunningPlanIsStartedAgainFromToday",
+     "A running plan is started again from today's weight, with the same goal and date."),
+    ("plan-remove-goal", "PlanSetupTest#theGoalIsRemovedAndTheWeightsStay",
+     "The goal is removed after a question. Every weight stays, and the copy in the account loses the "
+     "plan too."),
+    ("plan-first-day-corrected", "PlanSetupTest#aCorrectedFirstDayMovesTheStart",
+     "97.2 typed for 79.2 on the first morning is corrected the day after: the plan starts from the "
+     "corrected weight."),
     ("plan-choices-saved", "PlanSetupTest#everyWayToFixAPlanIsSaved",
      "Another date, a pace and no deadline: each is saved as it was tapped, and what was tapped "
      "survives a change of theme."),

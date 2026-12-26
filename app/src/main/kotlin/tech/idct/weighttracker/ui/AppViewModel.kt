@@ -73,6 +73,8 @@ sealed interface Overlay {
 
     /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
     data class StartPlan(val draft: PlanDraft) : Overlay
+
+    data object ConfirmRemoveGoal : Overlay
 }
 
 data class AppUiState(
@@ -540,6 +542,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         return true
+    }
+
+    /** Back to weights without a goal. A backup, the widgets and the reminder follow the plan. */
+    fun removeGoal() {
+        viewModelScope.launch {
+            repo.removePlan()
+            dismissOverlay()
+            WidgetUpdater.updateAll(getApplication())
+            Reminder.refreshIfShowing(getApplication())
+            showToast("Goal removed · your weights are kept")
+        }
     }
 
     // ---- settings ----------------------------------------------------------

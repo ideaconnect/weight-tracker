@@ -112,6 +112,7 @@ import tech.idct.weighttracker.ui.screens.PaywallSheet
 import tech.idct.weighttracker.ui.screens.PlanEditScreen
 import tech.idct.weighttracker.ui.screens.PlanScreen
 import tech.idct.weighttracker.ui.screens.ReminderScreen
+import tech.idct.weighttracker.ui.screens.RemoveGoalDialog
 import tech.idct.weighttracker.ui.screens.SettingsScreen
 import tech.idct.weighttracker.ui.screens.StartWeightDialog
 import tech.idct.weighttracker.ui.screens.SuccessScreen
@@ -452,6 +453,7 @@ fun WeightTrackerApp(
                                 onBack = { navController.leave(Routes.PLAN_EDIT_ARG) },
                                 onSave = { if (viewModel.savePlan(it)) leaveEditor() },
                                 onStart = startDraft,
+                                onRemove = { viewModel.openOverlay(Overlay.ConfirmRemoveGoal) },
                             )
                         }
 
@@ -694,6 +696,23 @@ fun WeightTrackerApp(
                         quickLog = state.settings.quickLogFromNotification,
                         onDismiss = viewModel::dismissOverlay,
                     )
+                }
+
+                DialogScaffold(
+                    visible = overlay is Overlay.ConfirmRemoveGoal,
+                    onDismiss = viewModel::dismissOverlay,
+                ) {
+                    state.plan?.let { plan ->
+                        RemoveGoalDialog(
+                            targetKg = plan.targetKg,
+                            unit = state.settings.unit,
+                            onConfirm = {
+                                viewModel.removeGoal()
+                                leaveEditor()
+                            },
+                            onDismiss = viewModel::dismissOverlay,
+                        )
+                    }
                 }
 
                 val startPlan = overlay as? Overlay.StartPlan

@@ -44,6 +44,7 @@ import tech.idct.weighttracker.ui.screens.OnboardingScreen
 import tech.idct.weighttracker.ui.screens.PaywallSheet
 import tech.idct.weighttracker.ui.screens.PlanScreen
 import tech.idct.weighttracker.ui.screens.ReminderScreen
+import tech.idct.weighttracker.ui.screens.RemoveGoalDialog
 import tech.idct.weighttracker.ui.screens.SettingsScreen
 import tech.idct.weighttracker.ui.screens.StartWeightDialog
 import tech.idct.weighttracker.ui.screens.SuccessScreen
@@ -302,6 +303,14 @@ class LayoutTest : E2eTestBase() {
         compose.onNodeWithTag("start-weight").performScrollTo()
         assertInReach("the weight that can be changed $at", nodes(hasTestTag("start-weight")).single())
         screenshot("start-weight-refused-$scale")
+
+        drawn {
+            DialogScaffold(visible = true, onDismiss = {}) {
+                RemoveGoalDialog(141.7f, WeightUnit.LB, onConfirm = {}, onDismiss = {})
+            }
+        }
+        assertPanel("removing the goal $at", "Remove goal", "Keep it")
+        screenshot("remove-goal-$scale")
 
         drawn {
             BottomSheetScaffold(visible = true, onDismiss = {}) {

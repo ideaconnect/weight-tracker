@@ -242,3 +242,25 @@ private fun EnteredWeight(weight: WeightInput, unit: WeightUnit) {
         }
     }
 }
+
+/** Before the goal is taken away, because the way it was going cannot be brought back. */
+@Composable
+fun RemoveGoalDialog(targetKg: Float, unit: WeightUnit, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val colors = WtTheme.colors
+    DialogPanel(
+        icon = WtIcons.Flag,
+        iconTint = colors.behind,
+        title = "Remove your goal of ${Units.formatWithUnit(targetKg, unit)}?",
+        text = "The plan goes with it, and nothing measures your weight against a goal any more. " +
+            "Every weight stays. You can set a new goal at any time.",
+        buttons = {
+            PrimaryButton(
+                label = "Remove goal",
+                background = colors.behind,
+                contentColor = colors.background,
+                onClick = onConfirm,
+            )
+            QuietButton("Keep it", onClick = onDismiss)
+        },
+    )
+}

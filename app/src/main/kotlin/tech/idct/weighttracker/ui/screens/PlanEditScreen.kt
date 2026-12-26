@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.StartWeightNeed
@@ -46,6 +48,7 @@ import tech.idct.weighttracker.ui.components.BothEnds
 import tech.idct.weighttracker.ui.components.EqualParts
 import tech.idct.weighttracker.ui.components.IconTapTarget
 import tech.idct.weighttracker.ui.components.PrimaryButton
+import tech.idct.weighttracker.ui.components.QuietButton
 import tech.idct.weighttracker.ui.components.SegmentedControl
 import tech.idct.weighttracker.ui.components.SteppedWeight
 import tech.idct.weighttracker.ui.components.WeightKeypad
@@ -77,9 +80,10 @@ fun PlanEditScreen(
      * hands over is what it did settle.
      */
     onStart: (PlanDraft) -> Unit,
+    onRemove: () -> Unit,
     /**
      * Set when the plan on file is being replaced rather than edited: after an ending, or
-     * instead of a plan that has stopped.
+     * instead of a plan that has stopped. A running one is started over from this screen.
      */
     restart: Boolean = false,
     modifier: Modifier = Modifier,
@@ -87,9 +91,10 @@ fun PlanEditScreen(
     val colors = WtTheme.colors
     val unit = state.settings.unit
     val today = state.today
+    var startsAgain by rememberSaveable { mutableStateOf(restart) }
     // What is being edited, if anything: a new plan keeps the goal in view but not
     // the pinned origin, because it starts today by definition.
-    val plan = state.plan.takeIf { !restart }
+    val plan = state.plan.takeIf { !startsAgain }
 
     val opening = remember { state.openingDraft(restart) }
     val target = rememberWeightInput(kg = opening.targetKg, unit = unit)
@@ -126,6 +131,7 @@ fun PlanEditScreen(
     val problem = refusal(draft).takeIf { startIsKnown || !nowhere }
 
     val scroll = rememberScrollState()
+    val onThisScreen = rememberCoroutineScope()
 
     Column(
         modifier = modifier
@@ -141,7 +147,7 @@ fun PlanEditScreen(
         ) {
             IconTapTarget(WtIcons.ArrowBack, onBack, contentDescription = "Back")
             Text(
-                if (restart) "A new plan" else "Your goal",
+                if (startsAgain) "A new plan" else "Your goal",
                 style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp),
                 color = colors.onSurface,
             )
@@ -282,6 +288,19 @@ fun PlanEditScreen(
                 )
             },
         )
+        if (edited != null && edited.startDate < today) {
+            QuietButton(
+                "Start again from today",
+                icon = WtIcons.Restart,
+                color = colors.onSurface,
+                onClick = {
+                    startsAgain = true
+                    // To what has changed: the title, and what is said under the goal.
+                    onThisScreen.launch { scroll.animateScrollTo(0) }
+                },
+            )
+        }
+        if (state.plan != null) QuietButton("Remove goal", onClick = onRemove, color = colors.behind)
     }
 
     if (showDatePicker) {

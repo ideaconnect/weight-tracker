@@ -311,6 +311,100 @@ class PlanSetupTest : E2eTestBase() {
 
     // ---- a plan that is running --------------------------------------------------------
 
+    @Test
+    fun aRunningPlanIsStartedAgainFromToday() {
+        resetApp(seed = true)
+        launchApp()
+        waitForHome()
+        val before = plan()
+        openEditor()
+        waitFor("A plan to lose 7.4 kg. Starting from 82.4 kg on ${before.startDate}.")
+        tapInScroll("Start again from today")
+        waitFor("A new plan")
+        waitFor("A plan to lose 4.2 kg. Starts today, from the 79.2 kg you logged.")
+        rebuildScreen()
+        waitFor("A new plan")
+        assertNotVisible("Start again from today")
+        screenshot("starts-again")
+        assertEquals("nothing is saved yet", before, plan())
+        tapInScroll("Start this plan")
+        waitFor("Plan started from 79.2 kg today")
+        assertEquals(before.copy(startDate = today, startKg = 79.2f), plan())
+    }
+
+    /** What hangs on the plan goes with it: the copy in the account, and what was shown for it. */
+    @Test
+    fun theGoalIsRemovedAndTheWeightsStay() {
+        standInAccount()
+        val email = "remove-goal@example.com"
+        createConfirmedUser(email, "a password")
+        resetApp(seed = true, signedIn = email to "a password")
+        val key = plan().key
+        val weights = runBlocking {
+            repo.updateSettings { it.copy(backupEnabled = true, celebratedPlanKey = key, missedPlanKey = key) }
+            repo.entries()
+        }
+        launchApp()
+        waitForHome()
+        openEditor()
+        tapInScroll("Remove goal")
+        waitFor("Remove your goal of 75.0 kg?")
+        screenshot("remove-goal")
+        tap("Keep it")
+        waitUntilGone("Remove your goal of 75.0 kg?")
+        waitFor("Target weight")
+        tapInScroll("Remove goal")
+        waitFor("Remove your goal of 75.0 kg?")
+        compose.onAllNodes(hasText("Remove goal") and hasClickAction())
+            .let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
+        waitFor("No plan yet")
+        waitFor("Goal removed · your weights are kept")
+        screenshot("goal-removed")
+        runBlocking {
+            assertNull(repo.plan())
+            assertEquals(weights, repo.entries())
+            assertEquals(null to null, repo.settings().let { it.celebratedPlanKey to it.missedPlanKey })
+        }
+        tapTab("Home")
+        waitFor("No goal yet")
+        pollUntil(timeoutMs = 60_000) {
+            serverBackup(email)?.getJSONObject("payload")?.let { it.isNull("plan") && it.getJSONArray("entries").length() == weights.size } == true
+        }
+        // The word at the top of the Plan tab leads to a first goal again.
+        tapTab("Plan")
+        tap("Set")
+        waitFor("Your goal")
+        assertNotVisible("Remove goal")
+    }
+
+    /** 97.2 typed for 79.2 on the first morning, and found the day after. */
+    @Test
+    fun aCorrectedFirstDayMovesTheStart() {
+        resetApp()
+        val first = today.minusDays(1)
+        runBlocking { repo.startPlan(Plan(first, 97.2f, 75f, PlanMode.BY_DATE, today.plusDays(200), null)) }
+        weigh(0L to 79f)
+        launchApp()
+        tapTab("Plan")
+        waitFor("18.2 kg")
+        tapTab("History")
+        tap(first.format(Format.monthDay))
+        waitFor("Edit entry")
+        typeOver("edited-weight", "79.2")
+        tap("Save changes")
+        waitUntilGone("Edit entry")
+        tapTab("Plan")
+        waitFor("0.2 kg")
+        assertEquals(79.2f, plan().startKg, 0f)
+        screenshot("the-start-was-corrected")
+
+        // Any other day is a weight on the way, and a goal below the first weight is not the start.
+        weigh(0L to 78f)
+        assertEquals(79.2f, plan().startKg, 0f)
+        runBlocking { repo.updateEntry(first, 74f) }
+        assertEquals("not a plan to gain", 79.2f, plan().startKg, 0f)
+    }
+
     /** Date, pace and no date: each is saved as it was chosen, and survives the screen being built again. */
     @Test
     fun everyWayToFixAPlanIsSaved() {
