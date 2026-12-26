@@ -202,23 +202,26 @@ which is the failure of this kind that stops somebody rather than puzzling them.
 The Plan screen needed nothing: its rows are label-and-value pairs already.
 
 Two tests keep all of it true, and both test the wiring rather than the wording —
-`FormatPlanCopyTest` pins the words and needs no device. `WidgetSpeechTest`
-composes each widget to the RemoteViews a launcher is handed, inflates them and
-walks the view tree. `ScreenSpeechTest` walks the merged semantics tree of Home,
-History, Plan, Settings and the log sheet. They share one rule, `Speech.readsAsSymbols`:
-any text holding `−`, `≈`, `·`, `±`, `×`, `⌫`, a spaced slash or a bare percentage
-must carry a description. Adding a figure without a spoken form fails them, which
-is how the 2x2's own energy line and the Settings footer were caught.
+`FormatPlanCopyTest` pins the words and needs no device. `WidgetSpeechTest` composes
+each widget to the RemoteViews a launcher is handed, inflates them and walks the view
+tree. `ScreenSpeechTest` walks the merged semantics tree of Home, History, Plan,
+Settings, the log sheet, the locked gallery with its dialog, and both endings. It also
+holds that a choice says it is chosen (`Modifier.choice`), that a sheet or dialog has a
+title (`Modifier.pane`), and that what changes is a live region. They share one rule,
+`Speech.readsAsSymbols`: any text holding `−`, `≈`, `·`, `±`, `×`, `⌫`, a spaced slash
+or a bare percentage must carry a description. Adding a figure without a spoken form
+fails them, which is how the 2x2's own energy line and the Settings footer were caught.
 
-Google's own framework runs too, in `AccessibilityChecksTest`: attached to the
-Compose rule, from the root of the tree, on every tap of a walk through every
-screen. It is worth having beside this repository's own rules because it says the
-things nobody thought to write down, and because it judges what was rendered
-rather than what the tokens promise. One check is suppressed and only one: it asks
-for Material's 48 dp touch target where §12 asks for 44. Raising the token would
-move every row, chip, switch and stepper in the app against a written contract, so
-it is a decision for whoever owns the specification. The dependency is
-androidTest-only and never reaches the shipped APK.
+Google's own framework runs too, in `AccessibilityChecksTest`: attached to the Compose
+rule, from the root of the tree, on every tap of a walk through every screen and once on
+each screen it opens (`judge`), because the checks run before a tap and the last screen
+of a walk is never tapped. It is worth having beside this repository's own rules because
+it says the things nobody thought to write down, and because it judges what was rendered
+rather than what the tokens promise. One check is suppressed and only one: it asks for
+Material's 48 dp touch target where §12 asks for 44. Raising the token would move every
+row, chip, switch and stepper in the app against a written contract, so it is a decision
+for whoever owns the specification. The dependency is androidTest-only and never reaches
+the shipped APK.
 
 `e2e/contrast_search.py` is the other half of `ContrastTest`: the test says whether
 a colour can be read, and the search says which colour to pick — the one closest to
@@ -226,16 +229,28 @@ the original that clears the threshold, by CIEDE2000, with the hue held. Run it
 when a palette colour fails or when the surfaces it sits on change, rather than
 darkening by eye.
 
-Type is asked for in sp and the host multiplies it, so the reader's text setting is
-the one variable the design cannot see, and `maxLines = 1` with an ellipsis fails
-silently — the semantics tree still reports the whole string. `e2e/screens.py`
-photographs every screen, sheet and dialog from top to end, for people in pounds, on a
-gain plan or without a date too, on three sizes of screen, in both themes and up to 2.0x
-text: one sheet of pictures per look in `e2e/report/screens/`, the same answer
-`widget_sizing.py` gives for the widgets. Run it after touching a layout. Three pairs of text drew over each other at 2.0x when it was
-first run, all of them a `Row` with `SpaceBetween` holding two texts that fit at
-one size and not at another; a `FlowRow` wraps instead, and lays out identically
-on one line.
+Type is asked for in sp and the host multiplies it, so the reader's text setting is the
+one variable the design cannot see, and `maxLines = 1` with an ellipsis fails silently —
+the semantics tree still reports the whole string. `e2e/screens.py` photographs every
+screen, sheet and dialog from top to end, for people in pounds, on a gain plan or
+without a date too, on three sizes of screen, in both themes and up to 2.0x text: one
+sheet of pictures per look in `e2e/report/screens/`, the same answer `widget_sizing.py`
+gives for the widgets. Run it after touching a layout. Three pairs of text drew over
+each other at 2.0x when it was first run, all of them a `Row` with `SpaceBetween`
+holding two texts that fit at one size and not at another; `BothEnds`, `WtRow` and
+`EqualParts` in `Common.kt` wrap instead, and lay out identically on one line.
+
+The buttons of a sheet or dialog are handed to `SheetPanel` or `DialogPanel` apart from
+the text (`buttons = …`), or they scroll away at large text. A screen uses
+`Modifier.page`, which keeps it 600 dp wide on a tablet. `LayoutTest` draws the app at
+any window and text size (`show`, `showApp`) and checks that the buttons can be reached
+and no text is cut. Before Android 16 the look `tablet-wide` of `screens.py` stays a
+portrait picture, because the app is locked to portrait there.
+
+A text field's label lives in its decoration box. Do not give the field a
+`contentDescription`: it is read instead of what was typed. The icons of the bottom bar
+have no description either, so a test finds a tab with `tapTab`.
+
 
 Two more things a screen reader needs, and both are measured rather than trusted.
 `ContrastTest` holds every text colour to WCAG AA's 4.5:1 on every surface it is
@@ -698,11 +713,12 @@ and not about the plan, on Home, the 4x2 and the gallery.
 - The start weight follows a second weigh-in on the plan's first day only to where the
   plan could have been started from (`PlanMath.startedFrom`). Moved blindly, 74.8 logged
   over 75.5 turned a plan down to 75.0 into a plan to gain 0.2 kg.
-- An ending screen is a takeover, not a layer: Home is still composed underneath it
-  and still hit-testable. `MissedScreen` and `SuccessScreen` therefore consume
-  touches on their root. Without it a tap that missed a button reached whatever was
-  behind — and since a lapsed plan puts the same offer on a card down there, that
-  included a second copy of the screen's own button.
+- An ending screen is a takeover, not a layer: Home is still composed underneath it and
+  still hit-testable. `Modifier.pane` on their root therefore consumes touches, and what
+  is behind an ending, a sheet or a dialog is silent (`silentWhile`). A test cannot find
+  a text behind one, so close it first. Without it a tap that missed a button reached
+  whatever was behind — and since a lapsed plan puts the same offer on a card down
+  there, that included a second copy of the screen's own button.
 - Every database migration is replayed in `MigrationTest` against a database the
   older schema really wrote, and the rows are read back. Room validates the
   resulting schema itself; what it cannot check is whether the data survived, and
@@ -768,6 +784,9 @@ and not about the plan, on Home, the 4x2 and the gallery.
   landed, and long enough for two of the fifteen-day scenario's photographs to
   catch it. Editing, deleting and starting a plan follow the same order. The toast
   is the one thing that still waits, because it says the widgets are updated.
+- A weight is typed or stepped in one place, `KeypadEntry` and `WeightInput`
+  (`WeightPad.kt`), on the log sheet and on the edit sheet. What they hand on is
+  kilograms: `saveWeight(kg, date)` never sees the text.
 - A widget is pinned by the launcher's dialog, and the dialog takes a moment. The
   E2E placement helper polled for its button by label with the gallery's own "Add
   to home screen" among the candidates, and until the dialog was up that button

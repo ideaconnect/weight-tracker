@@ -1147,6 +1147,38 @@ Five things asked for after living with the app on a phone.
   phone with a goal already reached, the trophy could stand over the last step of the
   welcome.
 
+- **The buttons of a sheet or a dialog could be out of reach at large text.** On a small
+  phone, in a split screen or at 2.0x text they were pushed off the screen or cut. They
+  stay in sight now, and only the text above them scrolls.
+
+- **Labels, dates and weights were cut or broken over two lines at large text.**
+  Buttons, rows and badges grow with the text, and a date or a weight stays in one
+  piece. Where two figures do not fit beside each other, they stand under each other.
+
+- **The buttons of the two ending screens were under the system's own.** "Keep tracking"
+  stands above the navigation bar now, and both screens scroll where they do not fit.
+
+- **On a tablet every screen was stretched from edge to edge.** The content is at most
+  600 dp wide and centred. The home chart takes at most three fifths of the height, so
+  the figures below it can be seen.
+
+- **The keyboard covered the end of the account form.** The last field and the button
+  can be scrolled to while it is open.
+
+- **The calendar did not fit a phone narrower than 360 dp.** All seven days of a week
+  can be seen and tapped there.
+
+- **A screen reader did not hear what was chosen, typed or changed.** It says which
+  chip, theme, unit or tab is chosen, what stands in a text field, and the new weight
+  when it is stepped. The short messages at the bottom are read out as well.
+
+- **A screen reader could wander behind an open sheet, dialog or ending screen.** Only
+  what is open is read, and it starts with its title.
+
+- **A wrong weight can be corrected by typing it.** The edit sheet only had steps of 0.1
+  kg, so 28.4 typed for 82.4 took 540 taps. A tap on the figure opens the keypad there
+  now, and both sheets say which weights they take.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then
