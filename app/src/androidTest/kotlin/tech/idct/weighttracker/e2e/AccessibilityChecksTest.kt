@@ -120,11 +120,22 @@ class AccessibilityChecksTest : E2eTestBase() {
         tapInScroll("Ad privacy choices")
         instrumentation.runOnMainSync { google.reply() }
 
-        // Onboarding, which a first-time user cannot avoid.
+        // The welcome, which a first-time user cannot avoid, and its pages about Health Connect
+        // where the phone has it. Allowed already, so nothing of Android's stands in the way.
+        grantHealthPermissions()
         resetApp(seed = false)
         runBlocking { repo.updateSettings { it.copy(onboardingComplete = false) } }
         launchApp()
-        compose.waitForIdle()
+        tapInScroll("Continue offline")
+        compose.waitUntil(25_000) { shows("Log first weight") || shows("Connect Health Connect") }
+        if (shows("Connect Health Connect")) {
+            tapInScroll("Connect Health Connect")
+            tapInScroll("Only sync when I open the app")
+            tapTab("Settings")
+            tapInScroll("Health Connect")
+            waitFor("Review permissions")
+            tapByDescription("Back")
+        }
 
         assertTrue(
             "the framework found ${found.size}:\n" + found.joinToString("\n"),

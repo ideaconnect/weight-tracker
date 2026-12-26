@@ -6,22 +6,32 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.data.ads.AdConsent
 import tech.idct.weighttracker.domain.AppSettings
+import tech.idct.weighttracker.domain.EntrySource
+import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.domain.WeightUnit
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.HealthState
+import tech.idct.weighttracker.ui.SyncState
+import tech.idct.weighttracker.ui.screens.BackgroundSyncScreen
+import tech.idct.weighttracker.ui.screens.HealthConnectScreen
+import tech.idct.weighttracker.ui.screens.HomeScreen
 import tech.idct.weighttracker.ui.screens.NotificationPreview
+import tech.idct.weighttracker.ui.screens.OnboardingScreen
 import tech.idct.weighttracker.ui.screens.ReminderScreen
 import tech.idct.weighttracker.ui.screens.SettingsScreen
 import java.time.LocalDateTime
@@ -168,6 +178,91 @@ class ScreenSpeechTest : E2eTestBase() {
         check("Settings with the ad choices", spoken())
 
         withTheReminderOn(check)
+        healthPages(check)
+    }
+
+    /**
+     * The two pages about Health Connect in every state they have, and Home and Settings
+     * beside them. Most of these need a permission that is missing, which a test cannot take
+     * away from its own app.
+     */
+    private fun healthPages(check: (String, List<Spoken>) -> Unit) {
+        val allowed = HealthState(
+            available = true, readGranted = true, writeGranted = true,
+            backgroundGranted = true, backgroundSupported = true, answered = true,
+        )
+        val nothingAllowed = allowed.copy(readGranted = false, writeGranted = false, backgroundGranted = false)
+
+        @Composable
+        fun Connection(sync: SyncState, health: HealthState, refused: Boolean = false, inWelcome: Boolean = false) =
+            HealthConnectScreen(
+                health, sync, refused, onConnect = {}, onOpenHealthConnect = {}, onDecline = {},
+                onBack = {}.takeUnless { inWelcome },
+            )
+
+        @Composable
+        fun Background(sync: SyncState, refused: Boolean = false, inWelcome: Boolean = false) =
+            BackgroundSyncScreen(
+                sync, refused, onAllow = {}, onOpenHealthConnect = {}, onDecline = {},
+                onBack = {}.takeUnless { inWelcome },
+            )
+
+        fun page(name: String, lastButton: String, content: @Composable () -> Unit) {
+            show(content = content)
+            waitFor(lastButton)
+            check(name, spoken())
+            node(lastButton).performScrollTo()
+            screenshot(name.replace(' ', '-'))
+        }
+
+        page("Health Connect in the welcome", "Not now, I'll log by hand") {
+            Connection(SyncState.OFF, nothingAllowed, inWelcome = true)
+        }
+        page("Health Connect refused in the welcome", "Open Health Connect") {
+            Connection(SyncState.OFF, nothingAllowed, refused = true, inWelcome = true)
+        }
+        page("Health Connect connected", "Turn Health Connect off") { Connection(SyncState.ON, allowed) }
+        page("Health Connect without its permission", "Turn Health Connect off") {
+            Connection(SyncState.NEEDS_PERMISSION, nothingAllowed)
+        }
+        page("Background sync in the welcome", "Only sync when I open the app") {
+            Background(SyncState.OFF, inWelcome = true)
+        }
+        page("Background sync refused", "Open Health Connect") { Background(SyncState.OFF, refused = true) }
+        page("Background sync on", "Turn background sync off") { Background(SyncState.ON) }
+        page("Background sync not possible", "Only sync when I open the app") { Background(SyncState.UNSUPPORTED) }
+        waitFor("This phone can't read health data in the background")
+        assertNotVisible("Allow background sync")
+
+        val synced = AppUiState(
+            loading = false, today = LocalDate.of(2026, 12, 26),
+            entries = listOf(WeightEntry(LocalDate.of(2026, 12, 26), 79.2f, EntrySource.MANUAL)),
+            settings = AppSettings(
+                onboardingComplete = true, healthConnectEnabled = true, backgroundSyncEnabled = true, lastSyncAt = 0L,
+            ),
+        )
+        fun home(health: HealthState) = show {
+            HomeScreen(
+                synced, syncing = false, health = health, onSettings = {}, onPlan = {}, onPlanEdit = {},
+                onNewPlan = {}, onStartSuggested = {}, onHealthConnect = {}, onLog = {}, onSyncNow = {}, adSlot = {},
+            )
+        }
+        home(allowed)
+        waitFor("Sync now")
+        check("Home with a background sync", spoken())
+        home(nothingAllowed)
+        waitFor("Health Connect needs permission")
+        check("Home without the permission", spoken())
+
+        show {
+            SettingsScreen(
+                synced, allowed.copy(backgroundSupported = false), reminderBlocked = false,
+                onUnit = {}, onTheme = {}, onHealthConnect = {}, onBackgroundSync = {}, onReminder = {},
+                onAccount = {}, onExportCsv = {}, onWidgets = {}, onDeleteAll = {},
+            )
+        }
+        waitFor("Health Connect here can't read in the background")
+        check("Settings on a phone that cannot read in the background", spoken())
     }
 
     private val reminderOn =
@@ -304,6 +399,16 @@ class ScreenSpeechTest : E2eTestBase() {
             assertTrue("$tag is $width dp wide", width >= TARGET_DP)
         }
         screenshot("reminder-320dp-text-200")
+    }
+
+    /** The way out of the first screen is at its end, below everything the largest text pushes down. */
+    @Test
+    fun theWelcomeCanBeLeftAtTheLargestTextOnTheNarrowestPhone() {
+        show(width = 320.dp, fontScale = 2f) { OnboardingScreen(onSignIn = {}, onContinueOffline = {}) }
+        listOf("Sign in or create account", "Continue offline").forEach { way ->
+            node(way).performScrollTo().assertIsDisplayed()
+        }
+        screenshot("welcome-320dp-text-200")
     }
 
     /**
