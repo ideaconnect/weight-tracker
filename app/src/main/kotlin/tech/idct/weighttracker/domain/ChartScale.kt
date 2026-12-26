@@ -1,7 +1,7 @@
 package tech.idct.weighttracker.domain
 
-import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -175,38 +175,35 @@ object ChartScale {
      * Calendar-aligned date ticks for the window of day indices [x0, x1] relative
      * to [startDate]: every day, every other day, Mondays, alternate Mondays,
      * month starts, then coarser — the finest that fits [maxTicks] labels.
+     *
+     * The days of a window are counted and never listed: a pinch asks for this with every
+     * step, and three years of days are a thousand.
      */
     fun dateTicks(startDate: LocalDate, x0: Float, x1: Float, maxTicks: Int): List<LocalDate> {
         val from = startDate.plusDays(ceil(x0).toLong())
         val to = startDate.plusDays(floor(x1).toLong())
         if (to.isBefore(from) || maxTicks < 1) return emptyList()
-        val limit = max(1, maxTicks)
-        val days = daysBetween(from, to)
-        for (rule in RULES) {
-            val ticks = days.filter(rule)
-            if (ticks.size <= limit) return ticks
+        for ((every, anchor) in DAY_STEPS) {
+            val first = from.plusDays(Math.floorMod(anchor - from.toEpochDay(), every))
+            if (Math.floorDiv(to.toEpochDay() - first.toEpochDay(), every) < maxTicks) {
+                return upTo(to, first) { it.plusDays(every) }
+            }
+        }
+        val firsts = upTo(to, from.minusDays(1).with(TemporalAdjusters.firstDayOfNextMonth())) { it.plusMonths(1) }
+        for (every in MONTH_STEPS) {
+            val ticks = firsts.filter { (it.monthValue - 1) % every == 0 }
+            if (ticks.size <= maxTicks) return ticks
         }
         // Beyond a decade in one window: every Nth January.
-        val januaries = days.filter { it.dayOfMonth == 1 && it.monthValue == 1 }
-        val every = ceil(januaries.size / limit.toFloat()).toInt().coerceAtLeast(1)
+        val januaries = firsts.filter { it.monthValue == 1 }
+        val every = ceil(januaries.size / maxTicks.toFloat()).toInt()
         return januaries.filterIndexed { index, _ -> index % every == 0 }
     }
 
-    private fun daysBetween(from: LocalDate, to: LocalDate): List<LocalDate> =
-        generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList()
+    private fun upTo(last: LocalDate, first: LocalDate, next: (LocalDate) -> LocalDate): List<LocalDate> =
+        generateSequence(first, next).takeWhile { it <= last }.toList()
 
-    /** 1970-01-05 was a Monday, so weeks are counted from epoch day 4. */
-    private fun weekIndex(date: LocalDate): Long = Math.floorDiv(date.toEpochDay() - 4, 7L)
-
-    private val RULES: List<(LocalDate) -> Boolean> = listOf(
-        { true },
-        { it.toEpochDay() % 2 == 0L },
-        { it.dayOfWeek == DayOfWeek.MONDAY },
-        { it.dayOfWeek == DayOfWeek.MONDAY && weekIndex(it) % 2 == 0L },
-        { it.dayOfMonth == 1 },
-        { it.dayOfMonth == 1 && it.monthValue % 2 == 1 },
-        { it.dayOfMonth == 1 && it.monthValue in setOf(1, 4, 7, 10) },
-        { it.dayOfMonth == 1 && it.monthValue in setOf(1, 7) },
-        { it.dayOfMonth == 1 && it.monthValue == 1 },
-    )
+    /** A step in days, and a day it starts from: 1970-01-05 was a Monday, and epoch day 4. */
+    private val DAY_STEPS = listOf(1L to 0L, 2L to 0L, 7L to 4L, 14L to 4L)
+    private val MONTH_STEPS = listOf(1, 2, 3, 6, 12)
 }

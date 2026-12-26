@@ -41,15 +41,18 @@ class LandingFrameTest {
     private fun landing(stats: PlanStats): Int? =
         stats.projectedFinish?.let { PlanMath.dayIndex(start, it) }
 
+    private fun frame(stats: PlanStats) =
+        ChartFrame(stats, emptyList(), stats.todayDate, readableDays(411f))
+
     /** Does the home chart's own window hold the trend's landing? */
     private fun appFramesLanding(stats: PlanStats): Boolean {
-        val frame = ChartFrame(stats, emptyList())
+        val frame = frame(stats)
         return landing(stats)?.let { it in frame.window(frame.opening) } ?: false
     }
 
     /** And the widget's, which cannot be panned. */
     private fun widgetFramesLanding(stats: PlanStats): Boolean =
-        landing(stats)?.let { it in ChartFrame(stats, emptyList()).sparkline } ?: false
+        landing(stats)?.let { it in frame(stats).sparkline } ?: false
 
     /**
      * §5's worked example lived through at two paces a little slower than it asks for,
@@ -123,7 +126,7 @@ class LandingFrameTest {
         val stats = PlanMath.stats(p, entries, start.plusDays(7))
         val landing = PlanMath.dayIndex(start, stats.projectedFinish!!)
         assertTrue("the projection is months out: day $landing", landing > 150)
-        assertEquals("the widget frames the plan, not the projection", 21f, ChartFrame(stats, emptyList()).sparkline.x1, 0f)
+        assertEquals("the widget frames the plan, not the projection", 21f, frame(stats).sparkline.x1, 0f)
         assertTrue(!appFramesLanding(stats) && !widgetFramesLanding(stats))
     }
 
@@ -143,6 +146,6 @@ class LandingFrameTest {
             WeightEntry(start.plusDays(10), 89.0f, EntrySource.MANUAL),
         )
         val stats = PlanMath.stats(p, entries, start.plusDays(10))
-        assertEquals("today is as far as it draws", 10f, ChartFrame(stats, emptyList()).sparkline.x1, 0f)
+        assertEquals("today is as far as it draws", 10f, frame(stats).sparkline.x1, 0f)
     }
 }

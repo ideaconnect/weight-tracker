@@ -36,6 +36,7 @@ import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.HealthState
 import tech.idct.weighttracker.ui.SyncState
+import tech.idct.weighttracker.ui.chart.ChartDesign
 import tech.idct.weighttracker.ui.chart.WeightChart
 import tech.idct.weighttracker.ui.components.BothEnds
 import tech.idct.weighttracker.ui.components.EqualParts
@@ -145,44 +146,17 @@ fun HomeScreen(
             )
         }
 
-        if (stats != null && state.plan != null) {
-            // A plan lost for a week has a chart with nothing left to say: the line it
-            // measures against is out of reach, and drawing it squeezes the readings
-            // flat. The plan to start instead stands in its place.
-            val suggested = stats.suggestion
-            if (suggested != null) {
-                StoppedPlanCard(stats, suggested, unit, onLog, onStart = onStartSuggested, onChange = onNewPlan)
-            } else {
-                WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = 8.dp) {
-                    Spacer(Modifier.height(4.dp))
-                    WeightChart(
-                        entries = state.entries,
-                        plan = state.plan,
-                        stats = stats,
-                        unit = unit,
-                        today = state.today,
-                    )
-                    // The energy version of the daily rate, under the chart it belongs to.
-                    // Amber when it is the out-of-reach sentence rather than a figure:
-                    // `colors.behind` as a warning colour, not `WtTheme.accent`, which
-                    // would be green on a plan that is somehow still on track.
-                    Format.kcalNeeded(stats)?.let { line ->
-                        val spoken = Format.spokenKcal(stats) ?: line
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            line,
-                            style = TextStyle(fontSize = 11.5.sp),
-                            color = if (stats.kcalOutOfReach) colors.behind else colors.muted,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 4.dp)
-                                .semantics { contentDescription = spoken },
-                        )
-                    }
-                }
-            }
+        // A plan lost for a week has a chart with nothing left to say: the line it measures
+        // against is out of reach, and drawing it squeezes the readings flat. The plan to start
+        // instead stands in its place.
+        val suggested = stats?.suggestion
+        if (stats != null && suggested != null) {
+            StoppedPlanCard(stats, suggested, unit, onLog, onStart = onStartSuggested, onChange = onNewPlan)
+        } else if (stats != null || state.currentKg != null) {
+            ChartCard(state)
+        }
 
+        if (stats != null) {
             // A plan whose date has gone by has no daily rate left to ask for, and the
             // cards below go on reporting one. The way forward goes above them.
             if (stats.missed) MissedPlanCard(stats, unit, onNewPlan)
@@ -324,6 +298,34 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+/** The chart, and under it the energy version of the daily rate, which belongs to it. */
+@Composable
+private fun ChartCard(state: AppUiState) {
+    val stats = state.stats
+    WtCard(radius = WtDimens.cardRadiusLarge, contentPadding = ChartDesign.cardPadding) {
+        Spacer(Modifier.height(4.dp))
+        WeightChart(entries = state.entries, stats = stats, unit = state.settings.unit, today = state.today)
+        if (stats == null) return@WtCard
+        // Amber when it is the out-of-reach sentence rather than a figure: `colors.behind` as a
+        // warning colour, not `WtTheme.accent`, which would be green on a plan that is somehow
+        // still on track.
+        Format.kcalNeeded(stats)?.let { line ->
+            val spoken = Format.spokenKcal(stats) ?: line
+            Spacer(Modifier.height(2.dp))
+            Text(
+                line,
+                style = TextStyle(fontSize = 11.5.sp),
+                color = if (stats.kcalOutOfReach) WtTheme.colors.behind else WtTheme.colors.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+                    .semantics { contentDescription = spoken },
+            )
+        }
     }
 }
 
