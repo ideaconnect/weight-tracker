@@ -1,9 +1,15 @@
 package tech.idct.weighttracker.e2e
 
+import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.domain.ThemeChoice
+import tech.idct.weighttracker.widget.PhoneLook
+import tech.idct.weighttracker.widget.WidgetPalette
 import tech.idct.weighttracker.widget.WidgetUpdater
 
 /**
@@ -26,7 +32,7 @@ class WidgetsTest : E2eTestBase() {
         openWidgetGallery()
         placeWidget("BAR")
 
-        // The two lock-screen sizes were the only widgets no scenario ever placed.
+        // The two glances were the only widgets no scenario ever placed.
         launchApp()
         openWidgetGallery()
         placeWidget("GLANCE")
@@ -142,5 +148,87 @@ class WidgetsTest : E2eTestBase() {
         device.pressHome()
         SystemClock.sleep(2_500)
         screenshot("launcher-chart-widgets")
+    }
+
+    /**
+     * Where a tap leads, on the launcher and with the app closed: Home, or the unlock while
+     * the widget is locked. After the purchase the same widget leads Home again.
+     */
+    @Test
+    fun aTapOpensTheAppOrTheUnlock() {
+        resetApp(seed = true, unlock = true)
+        emptyLauncher()
+        startAppByIntent()
+        openWidgetGallery()
+        placeWidget("BAR")
+
+        fun unlock(paid: Boolean) = runBlocking {
+            repo.setUnlocked(paid)
+            WidgetUpdater.updateAll(app)
+        }
+        fun tapOnLauncher(text: String) {
+            device.pressHome()
+            assertTrue("\"$text\" is not on the launcher", onLauncher(text))
+            device.findObject(By.text(text)).click()
+            pollUntil(timeoutMs = 15_000, intervalMs = 200) { device.currentPackageName == app.packageName }
+        }
+
+        tapOnLauncher("4.2 kg left")
+        waitForHome()
+        screenshot("from-the-widget")
+
+        unlock(paid = false)
+        tapOnLauncher("Unlock for the bar")
+        waitFor("Keep using the free version")
+        screenshot("from-the-locked-widget")
+
+        unlock(paid = true)
+        tapOnLauncher("4.2 kg left")
+        waitUntilGone("Keep using the free version")
+        waitForHome()
+    }
+
+    /**
+     * The phone goes dark and its text grows with nothing logged in the app. On the System
+     * theme the widget is dark at once, and at a larger text size it leaves out what no
+     * longer fits, read off the launcher both times.
+     */
+    @Test
+    fun widgetsFollowThePhonesDarkModeAndTextSize() {
+        resetApp(seed = true, unlock = true)
+        runBlocking { repo.updateSettings { it.copy(theme = ThemeChoice.SYSTEM) } }
+        emptyLauncher()
+        startAppByIntent()
+        openWidgetGallery()
+        placeWidget("BAR")
+        device.pressHome()
+        val wasNight = PhoneLook.of(app.resources.configuration).night
+        try {
+            assertTrue("the energy figure fits at first", onLauncher("−370 kcal / day"))
+            listOf(false, true, false).forEach { night ->
+                device.executeShellCommand("cmd uimode night ${if (night) "yes" else "no"}")
+                val card = WidgetPalette(dark = night, behind = false).background
+                pollUntil(timeoutMs = 20_000) { cardColour("4.2 kg left") == card }
+                screenshot(if (night) "launcher-by-night" else "launcher-by-day")
+            }
+            device.executeShellCommand("settings put system font_scale 2.0")
+            pollUntil(timeoutMs = 40_000) { onLauncher("4.2 kg left") && notOnLauncher("−370 kcal / day") }
+            screenshot("launcher-at-twice-the-text-size")
+            device.executeShellCommand("settings put system font_scale 1.0")
+            pollUntil(timeoutMs = 40_000) { !notOnLauncher("−370 kcal / day") }
+        } finally {
+            device.executeShellCommand("settings put system font_scale 1.0")
+            device.executeShellCommand("cmd uimode night ${if (wasNight) "yes" else "no"}")
+        }
+    }
+
+    /** The colour [text] is written on, which is the commonest one around it. */
+    private fun cardColour(text: String): Int? {
+        val bounds = device.findObject(By.text(text))?.visibleBounds ?: return null
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            .copy(Bitmap.Config.ARGB_8888, false)
+        val pixels = IntArray(bounds.width() * bounds.height())
+        shot.getPixels(pixels, 0, bounds.width(), bounds.left, bounds.top, bounds.width(), bounds.height())
+        return pixels.groupBy { it }.maxByOrNull { (_, same) -> same.size }?.key
     }
 }
