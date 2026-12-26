@@ -500,7 +500,7 @@ class ScreenSpeechTest : E2eTestBase() {
         assertSaidWhenItChanges(hasTestTag("typed-weight") and hasContentDescription("No weight typed yet"))
         "792".forEach { compose.onNodeWithTag("key-$it").performClick() }
         assertSaidWhenItChanges(hasTestTag("typed-weight") and hasText("792"))
-        assertSaidWhenItChanges(hasText("Enter a plausible weight"))
+        assertSaidWhenItChanges(hasText("Enter a weight between 20 and 400 kg"))
         compose.onNodeWithTag("key-⌫").performClick()
         logWeightViaKeypad(".2")
         waitFor("Logged 79.2 kg", substring = true)

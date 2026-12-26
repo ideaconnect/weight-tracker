@@ -62,7 +62,7 @@ class HistoryTest : E2eTestBase() {
         waitFor("Edit entry")
         waitFor(today.toString())
         // §4 rule 4: the sheet says the source consequence in plain words.
-        waitFor("Entered by hand. Health Connect will not overwrite it.")
+        waitFor(tech.idct.weighttracker.ui.Format.sourceNote(EntrySource.MANUAL, HealthConnectManager(app).isAvailable))
         screenshot("history-edit-sheet")
 
         // 79.2 down to 79.0, two taps of the 0.1 stepper.

@@ -290,6 +290,7 @@ fun WeightTrackerApp(
         val pastWelcome = remember(shownRoute) { navController.pastWelcome() }
         val showSuccess = state.showSuccess && pastWelcome
         val showMissed = state.showMissed && pastWelcome
+        val ending = showSuccess || showMissed
 
         // Section 10's banner, and what comes with it since the law asks: the question before
         // the first ad, and the row in Settings that changes the answer. All of it is for
@@ -305,7 +306,7 @@ fun WeightTrackerApp(
         // with nothing on it: no sheet, no ending, no tap on a widget still being followed.
         val quietHome = bannerDue && consent.questionWaiting && initialRoute == null &&
             shownRoute == Routes.HOME && viewModel.overlay == Overlay.None &&
-            !showSuccess && !showMissed
+            !ending
         LaunchedEffect(quietHome, activity) {
             if (!quietHome || activity == null) return@LaunchedEffect
             activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -360,7 +361,7 @@ fun WeightTrackerApp(
                 modifier = Modifier
                     // Whatever stands over the screen is all there is to read, as in a window
                     // of its own.
-                    .silentWhile(viewModel.overlay != Overlay.None || state.showSuccess || state.showMissed)
+                    .silentWhile(viewModel.overlay != Overlay.None || ending)
                     .fillMaxSize()
                     // The keyboard too, or the last field and its button lie under it.
                     .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -753,7 +754,7 @@ fun WeightTrackerApp(
             // the same height as its primary button: logging the weight that earns
             // the trophy put "Logged 79.8 kg" straight over "Set a new goal" for as
             // long as it lasted. The trophy is already saying the number anyway.
-            viewModel.toast?.takeIf { !showSuccess && !showMissed }?.let { message ->
+            viewModel.toast?.takeIf { !ending }?.let { message ->
                 Message(
                     message,
                     // Clear of the bottom bar, where there is one.
