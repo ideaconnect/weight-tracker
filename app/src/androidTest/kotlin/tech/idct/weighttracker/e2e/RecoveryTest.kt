@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -32,6 +33,13 @@ class RecoveryTest : E2eTestBase() {
             .commit()
     }
 
+    /** The copy in the account was made then, and nobody could reach it since. */
+    private fun lastBackup(daysAgo: Long) {
+        val then = System.currentTimeMillis() - daysAgo * 24 * 60 * 60 * 1000
+        app.getSharedPreferences("wt_backup", Context.MODE_PRIVATE).edit()
+            .putLong("lastBackupAt", then).putLong("lastGoodAt", then).commit()
+    }
+
     /**
      * "Too many requests" is not "signed out". It used to be: any 4xx on a refresh ended
      * the session and switched the backup off. A session the server says is gone still ends.
@@ -40,10 +48,12 @@ class RecoveryTest : E2eTestBase() {
     fun aBusyServerDoesNotSignAnybodyOut() {
         server.refresh = 429 to """{"code":429,"error_code":"over_request_rate_limit","msg":"Slow down"}"""
         signedInWithAnExpiredToken()
+        lastBackup(daysAgo = 30)
         launchApp()
         pollUntil { server.refreshes > 0 }
         tapTab("Settings")
-        waitFor("$EMAIL · backup on")
+        // One failure is nobody's business. After a month of them "backup on" would be a lie.
+        waitFor("$EMAIL · last backup ${LocalDate.now().minusDays(30)}")
         screenshot("busy-server-still-signed-in")
         assertEquals("nothing went up", 0, server.uploads)
 
@@ -53,6 +63,9 @@ class RecoveryTest : E2eTestBase() {
         tapByDescription("Log weight")
         logWeightViaKeypad("78.8")
         pollUntil(timeoutMs = 20_000) { server.uploads > 0 }
+        tapTab("Settings")
+        waitFor("$EMAIL · backup on")
+        tapTab("Home")
 
         server.refresh = 400 to """{"code":400,"error_code":"refresh_token_not_found","msg":"Gone"}"""
         expireToken()
@@ -73,25 +86,29 @@ class RecoveryTest : E2eTestBase() {
         server.holdsAnotherDevicesCopy(EMAIL)
         signedInWithAnExpiredToken()
         launchApp()
-        waitFor("Backup paused · another device has a newer copy", timeoutMs = 20_000)
+        waitFor("Backup paused · the copy in your account differs", timeoutMs = 20_000)
         screenshot("backup-paused-on-home")
         tapTab("Settings")
         waitFor("Backup paused · choose which copy to keep")
         screenshot("backup-paused-in-settings")
 
         tap("Account & backup")
-        waitFor("Another device backed up more recently")
+        waitFor(QUESTION)
+        // Neither copy is called the newer one: what each of them holds is for the reader to judge.
+        waitFor("holds 1 weight from 2026-08-19.", substring = true)
+        waitFor("This phone holds ${runBlocking { repo.entries().size }} weights, the last from ${LocalDate.now()}.", substring = true)
+        screenshot("which-copy-to-keep")
         tap("Decide later")
-        waitUntilGone("Another device backed up more recently")
+        waitUntilGone(QUESTION)
         device.pressBack()
         waitFor("Backup paused · choose which copy to keep")
         assertEquals("the other copy is untouched", 0, server.uploads)
 
         tap("Account & backup")
-        waitFor("Another device backed up more recently")
-        tap("Replace it with this phone")
+        waitFor(QUESTION)
+        tap("Keep this phone's data")
         pollUntil(timeoutMs = 20_000) { server.uploads > 0 }
-        waitUntilGone("Another device backed up more recently")
+        waitUntilGone(QUESTION)
         device.pressBack()
         waitFor("$EMAIL · backup on")
     }
@@ -139,7 +156,7 @@ class RecoveryTest : E2eTestBase() {
             assertEquals("$late: nor its id", null, stored("wt_backup").getString("lastUploadId", null))
             // Only the upload that had already left when everything was deleted.
             assertEquals("$late: uploads", uploads, server.uploads)
-            assertNotVisible("Backup paused · another device has a newer copy")
+            assertNotVisible("Backup paused")
             server.holds = null
         }
     }
@@ -169,6 +186,7 @@ class RecoveryTest : E2eTestBase() {
         pollUntil(timeoutMs = 20_000) { server.holding }
         tapTab("Settings")
         tap("Delete all data")
+        waitFor("You are signed out here. A backup in your account stays", substring = true)
         tap("Delete everything")
         waitFor("All data deleted")
         answer.countDown()
@@ -233,5 +251,6 @@ class RecoveryTest : E2eTestBase() {
 
     private companion object {
         const val EMAIL = "stand-in@example.com"
+        const val QUESTION = "The backup and this phone differ"
     }
 }

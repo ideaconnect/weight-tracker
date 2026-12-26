@@ -129,6 +129,26 @@ class ConsentTest : E2eTestBase() {
     }
 
     @Test
+    fun onlyHomeCarriesTheBanner() {
+        resetApp(seed = true)
+        launchApp()
+        waitForHome()
+        until { bannerNow() }
+        for (tab in listOf("History", "Plan", "Settings")) {
+            tapTab(tab)
+            assertTrue("no ad on $tab", !bannerShown())
+        }
+        tap("Account & backup")
+        waitFor("Create an account")
+        assertTrue("no ad on the account", !bannerShown())
+        device.pressBack()
+        tapTab("Home")
+        until { bannerNow() }
+        runBlocking { repo.setUnlocked(true) }
+        until { !bannerNow() }
+    }
+
+    @Test
     fun theQuestionWaitsUntilAnEndingWasRead() {
         google.answer = europe
         google.slow = true

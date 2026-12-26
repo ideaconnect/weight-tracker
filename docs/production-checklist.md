@@ -52,9 +52,27 @@ tests drive. It should not be.
       is `e2e-admin`: a service-role function, narrow and address-guarded, but
       still privileged. Deploying it to a project that holds real users is a
       choice to make deliberately — see the E2E section above.
-- [ ] **Check the email rate limits** in `[auth.rate_limit]`. They are currently
-      raised to 720/hour so the test suite can run; production wants something
-      closer to the default.
+- [ ] **Push the migrations before the first user**, all of them. A project created after
+      2026-05-30 gives a new table no rights by itself, and without
+      `20261226120000_backup_grants_and_size.sql` sign-in works and every backup is refused.
+      It also refuses a copy of 2 MB or more; five years of daily weights are about 250 KB.
+- [ ] **Push the config, and look at what is live afterwards.** `supabase/config.toml` holds
+      production values since 2026-12-26 and nothing in it is raised for tests.
+      `python3 e2e/check_config.py` holds them without a server and `e2e/verify_backend.py`
+      runs the same checks. What an earlier push raised stays raised until the next one, so compare the
+      dashboard (Authentication → Rate Limits, and the email provider):
+      - `token_verifications` 30 and `sign_in_sign_ups` 30, for 5 minutes and one IP address.
+        The auth server does not count wrong tries for an account, so this is the only limit on
+        guessing a code.
+      - `max_frequency` 60 s between two mails to the same person.
+      - `otp_expiry` 900 s. The three mails and the privacy policy say 15 minutes.
+      - `email_sent` 30 an hour, for all users together. That is the default and enough for a
+        start; once it is reached nobody gets a code, so raise it with the number of sign-ups,
+        at most to what the plan at Resend covers.
+- [ ] **Run `e2e/verify_backend.py` against the new project.** Its answers to the small look at
+      the backup, to `logout?scope=local`, to a second sign-up and to a backup that is too
+      large were written from the documentation and the source of auth v2.195.0. No server has
+      been asked yet.
 
 ## Google Play
 

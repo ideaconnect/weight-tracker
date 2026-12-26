@@ -1,8 +1,12 @@
 package tech.idct.weighttracker.e2e
 
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.idct.weighttracker.ui.Format
@@ -54,6 +58,40 @@ class NavigationTest : E2eTestBase() {
         tapByDescription("Back")
         waitFor("UNITS")
         assertTrue(runBlocking { repo.settings().backgroundSyncEnabled })
+    }
+
+    /** Back on a question is "no" here too, and the question goes before the screen does. */
+    @Test
+    fun backOnAQuestionAboutTheAccountKeepsTheScreen() {
+        standInAccount()
+        val email = "stand-in@example.com"
+        createConfirmedUser(email, "stand-in-pass-1")
+        server.holdsAnotherDevicesCopy(email)
+        resetApp(seed = true, signedIn = email to "stand-in-pass-1")
+        launchApp()
+        openAccount()
+        waitFor("Verified")
+        for ((row, question) in listOf(
+            "Restore from the backup" to "Restore from the backup?",
+            "Clear backed-up data" to "Delete the backed-up data?",
+            "Delete account" to "Delete this account?",
+        )) {
+            tapInScroll(row)
+            waitFor(question)
+            back()
+            waitUntilGone(question)
+            waitFor("Verified")
+        }
+
+        compose.onNodeWithTag("backupSwitch").performScrollTo().performClick()
+        waitFor("The backup and this phone differ")
+        screenshot("question-before-back")
+        back()
+        waitUntilGone("The backup and this phone differ")
+        waitFor("Verified")
+        assertEquals("back chose nothing", 0, server.uploads)
+        back()
+        waitFor("UNITS")
     }
 
     @Test

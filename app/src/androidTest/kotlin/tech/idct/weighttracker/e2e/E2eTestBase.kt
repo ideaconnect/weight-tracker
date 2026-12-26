@@ -35,6 +35,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.core.app.RemoteInput
+import androidx.core.os.bundleOf
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -63,6 +65,8 @@ import tech.idct.weighttracker.ui.theme.WtTheme
 import tech.idct.weighttracker.widget.WidgetData
 import tech.idct.weighttracker.widget.WidgetKind
 import tech.idct.weighttracker.widget.WidgetPalette
+import tech.idct.weighttracker.work.Reminder
+import tech.idct.weighttracker.work.ReminderReceiver
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -106,8 +110,11 @@ abstract class E2eTestBase {
     protected val server: StandInServer by lazy { StandInServer().also { serverStarted = true } }
     private var serverStarted = false
 
-    /** From here on the app talks to [server], whatever the run was given. */
+    private var standsIn = false
+
+    /** From here on the app and [admin] talk to [server], whatever the run was given. */
     protected fun standInAccount() {
+        standsIn = true
         SupabaseClient.urlForTests = server.url
     }
 
@@ -174,7 +181,7 @@ abstract class E2eTestBase {
             ?: error("missing instrumentation argument -e $key")
 
     protected fun admin(action: String, vararg fields: Pair<String, Any>): JSONObject {
-        if (realServer == null) return server.admin(action, fields.toMap())
+        if (standsIn) return server.admin(action, fields.toMap())
         val body = JSONObject().put("action", action)
         fields.forEach { (k, v) -> body.put(k, v) }
         val conn = URL("$realServer/functions/v1/e2e-admin")
@@ -233,6 +240,45 @@ abstract class E2eTestBase {
 
     protected fun serverBackup(email: String): JSONObject? =
         admin("get_backup", "email" to email).optJSONObject("backup")
+
+    protected fun openAccount() {
+        tapTab("Settings")
+        tap("Account & backup")
+    }
+
+    protected fun signIn(email: String, password: String) {
+        waitFor("Create an account")
+        typeInto("EMAIL", email)
+        typeInto("PASSWORD", password)
+        tap("Sign in")
+    }
+
+    /** Up to the panel that asks for the emailed code. */
+    protected fun signUp(email: String, password: String) {
+        tap("Create an account")
+        typeInto("EMAIL", email)
+        typeInto("PASSWORD · AT LEAST 6 CHARACTERS", password)
+        tap("Create account")
+        waitFor("Check your email")
+    }
+
+    /** What a new account is asked once its code was right. */
+    protected fun answerBackupQuestion(yes: Boolean) {
+        waitFor("Back up your weights to this account?")
+        tap(if (yes) "Back up" else "Not now")
+        waitUntilGone("Back up your weights to this account?")
+    }
+
+    /** The real server sends one address no more than one message a minute. */
+    protected fun waitForTheNextMail() {
+        if (!standsIn) SystemClock.sleep(61_000)
+    }
+
+    /** What the app wrote to the log since it was started, which any adb and bug report can read. */
+    protected fun assertNotInTheLog(vararg private: String) {
+        val log = device.executeShellCommand("logcat -d --pid=${android.os.Process.myPid()}")
+        private.forEach { check(it !in log) { "\"$it\" is in the log" } }
+    }
 
     // ---- device state ------------------------------------------------------
 
@@ -487,6 +533,9 @@ abstract class E2eTestBase {
         compose.waitForIdle()
     }
 
+    protected fun shows(text: String, substring: Boolean = false): Boolean =
+        compose.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
+
     protected fun assertNotVisible(text: String) {
         val nodes = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes()
         check(nodes.isEmpty()) { "\"$text\" should not be on screen, but is" }
@@ -608,6 +657,28 @@ abstract class E2eTestBase {
         check(added) { "the launcher never offered to pin the $kind widget" }
         pollUntil { placed(kind) > before }
         SystemClock.sleep(1_500)
+    }
+
+    /**
+     * Whether an alarm under [action] is pending. Only a pending entry has its
+     * `tag=` line followed by the `type=… origWhen=` line; the removal history
+     * repeats the tag, so a plain contains() would never see a cancel.
+     */
+    protected fun pendingAlarm(action: String): Boolean {
+        val dump = device.executeShellCommand("dumpsys alarm")
+        return Regex("""tag=\*walarm\*:${Regex.escape(action)}\s*\n\s*type=RTC_WAKEUP origWhen=""")
+            .containsMatchIn(dump)
+    }
+
+    /** The receiver, exactly as SystemUI would send it an inline reply. */
+    protected fun replyInline(text: String) {
+        val intent = Intent(app, ReminderReceiver::class.java).setAction(Reminder.ACTION_LOG)
+        RemoteInput.addResultsToIntent(
+            arrayOf(RemoteInput.Builder(Reminder.KEY_WEIGHT_INPUT).build()),
+            intent,
+            bundleOf(Reminder.KEY_WEIGHT_INPUT to text),
+        )
+        app.sendBroadcast(intent)
     }
 
     protected fun grantHealthPermissions() {

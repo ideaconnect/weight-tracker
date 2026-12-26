@@ -1,0 +1,306 @@
+package tech.idct.weighttracker.e2e
+
+import android.content.Context
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+
+/**
+ * An account flow is several calls, and any of them can fail with the ones before it done.
+ * What the reader is told then, and what they are left with. Always against the stand-in
+ * server, because the real one cannot be asked to fail.
+ */
+class AccountStepsTest : E2eTestBase() {
+
+    @Before
+    fun onThePhone() = standInAccount()
+
+    private fun openedSignedOut() {
+        resetApp(seed = true)
+        launchApp()
+        openAccount()
+    }
+
+    private fun openedSignedIn() {
+        createConfirmedUser(EMAIL, PASSWORD)
+        resetApp(seed = true, signedIn = EMAIL to PASSWORD)
+        launchApp()
+        openAccount()
+        waitFor("Verified")
+    }
+
+    private fun entries(): Int = runBlocking { repo.entries().size }
+
+    /** This phone's own session, as the stand-in numbers them. */
+    private fun ownSession(): String = app.getSharedPreferences("wt_account", Context.MODE_PRIVATE)
+        .getString("access", null).orEmpty().removePrefix("access-")
+
+    /** The server keeps the password of the first try and says nothing about it. */
+    @Test
+    fun theLastPasswordTypedIsTheOneThatCounts() {
+        openedSignedOut()
+        signUp(EMAIL, "sumer2026")
+        device.pressBack()
+        waitFor("Create an account")
+        typeInto("PASSWORD · AT LEAST 6 CHARACTERS", "summer2026")
+        tap("Create account")
+        waitFor("Check your email")
+        typeInto("CODE", waitForCode(EMAIL, "signup"))
+        tap("Verify")
+        answerBackupQuestion(yes = false)
+        waitFor("Verified")
+
+        tap("Sign out")
+        signIn(EMAIL, "summer2026")
+        waitFor("Verified")
+        screenshot("signed-in-with-the-corrected-password")
+        assertNotInTheLog(EMAIL, "summer2026", "sumer2026", "access-", "refresh-")
+    }
+
+    /** The code signs in, and only then can the password be set: two calls, and the second can fail. */
+    @Test
+    fun aPasswordThatWasNotSavedIsAskedForAgain() {
+        createConfirmedUser(EMAIL, PASSWORD)
+        openedSignedOut()
+        tap("Forgot password?")
+        typeInto("EMAIL", EMAIL)
+        tap("Send reset code")
+        waitFor("Choose a new password")
+        typeInto("CODE", waitForCode(EMAIL, "recovery"))
+        typeInto("NEW PASSWORD · AT LEAST 6 CHARACTERS", "new-password-2")
+        server.refuses["PUT /auth/v1/user"] = 0 to ""
+        tap("Set new password")
+
+        waitFor("Set the password again")
+        waitFor("Couldn't reach the server — check your connection")
+        screenshot("password-not-saved")
+        compose.onNodeWithTag("NEW PASSWORD · AT LEAST 6 CHARACTERS").assertTextContains("••••••••••••••")
+        rebuildScreen()
+        waitFor("Set the password again")
+
+        server.refuses.clear()
+        typeInto("NEW PASSWORD · AT LEAST 6 CHARACTERS", "new-password-2")
+        tap("Save password")
+        waitFor("Verified")
+        tap("Sign out")
+        signIn(EMAIL, "new-password-2")
+        waitFor("Verified")
+        // That is for a new account, and this one is not.
+        assertNotVisible("Back up your weights to this account?")
+    }
+
+    @Test
+    fun noCodeIsPromisedThatWasNotSent() {
+        openedSignedOut()
+        signUp(EMAIL, PASSWORD)
+        waitFor("We sent a 6-digit code to $EMAIL.")
+        device.pressBack()
+        tap("I already have an account")
+
+        server.refuses["/auth/v1/resend"] =
+            429 to """{"code":429,"error_code":"over_email_send_rate_limit","msg":"Slow down"}"""
+        signIn(EMAIL, PASSWORD)
+        waitFor("Enter the last 6-digit code you got at $EMAIL, or send a new one.")
+        waitFor("Too many emails just now — wait a minute and try again")
+        assertNotVisible("We sent a 6-digit code")
+        screenshot("no-code-was-sent")
+
+        server.refuses.clear()
+        tap("Send a new code")
+        waitFor("We sent a 6-digit code to $EMAIL.")
+        typeInto("CODE", waitForCode(EMAIL, "signup"))
+        tap("Verify")
+        answerBackupQuestion(yes = false)
+        waitFor("Verified")
+    }
+
+    /** The code is in another app. Whoever comes back from there finds everything as it was. */
+    @Test
+    fun theFormIsStillThereAfterTheMailWasRead() {
+        openedSignedOut()
+        tap("Create an account")
+        typeInto("EMAIL", EMAIL)
+        rebuildScreen()
+        compose.onNodeWithTag("EMAIL").assertTextContains(EMAIL)
+        typeInto("PASSWORD · AT LEAST 6 CHARACTERS", PASSWORD)
+        tap("Create account")
+        waitFor("Check your email")
+        val old = waitForCode(EMAIL, "signup")
+        typeInto("CODE", old.take(3))
+        rebuildScreen()
+        waitFor("We sent a 6-digit code to $EMAIL.")
+        compose.onNodeWithTag("CODE").assertTextContains(old.take(3))
+        screenshot("code-kept-after-a-rebuild")
+
+        // Read too late: the hour of the code is over.
+        server.expireCodes()
+        typeInto("CODE", old)
+        tap("Verify")
+        waitFor("That code is wrong or has expired — send a new one")
+        tap("Send a new code")
+        waitFor("Code sent")
+        typeInto("CODE", waitForCode(EMAIL, "signup"))
+        tap("Verify")
+        answerBackupQuestion(yes = false)
+        waitFor("Verified")
+    }
+
+    /** The same with the app really left, which takes a start that can be left. */
+    @Test
+    fun theCodePanelWaitsWhileTheMailIsRead() {
+        resetApp(seed = true)
+        startAppByIntent()
+        openAccount()
+        signUp(EMAIL, PASSWORD)
+        backgroundApp()
+        foregroundApp()
+        waitFor("We sent a 6-digit code to $EMAIL.")
+        typeInto("CODE", waitForCode(EMAIL, "signup"))
+        tap("Verify")
+        answerBackupQuestion(yes = false)
+        waitFor("Verified")
+    }
+
+    @Test
+    fun signingInWithoutAConnectionKeepsWhatWasTyped() {
+        createConfirmedUser(EMAIL, PASSWORD)
+        openedSignedOut()
+        server.refuses["/auth/v1/token"] = 0 to ""
+        signIn(EMAIL, PASSWORD)
+        waitFor("Couldn't reach the server — check your connection")
+        screenshot("signed-out-and-offline")
+        server.refuses.clear()
+        tap("Sign in")
+        waitFor("Verified")
+    }
+
+    @Test
+    fun anAddressChangesOnlyWithItsCode() {
+        val taken = "taken@example.com"
+        val wanted = "wanted@example.com"
+        createConfirmedUser(taken, PASSWORD)
+        openedSignedIn()
+        tap("Change email address")
+        typeInto("NEW EMAIL", taken)
+        tap("Send code to the new address")
+        waitFor("There's already an account with this address")
+        screenshot("address-taken")
+
+        typeInto("NEW EMAIL", wanted)
+        tap("Send code to the new address")
+        waitFor("Verify the new address")
+        repeat(2) { device.pressBack(); compose.waitForIdle() }
+        waitFor("Verified")
+        waitFor(EMAIL)
+        assertFalse(admin("user_exists", "email" to wanted).getBoolean("exists"))
+        assertTrue(admin("user_exists", "email" to EMAIL).getBoolean("exists"))
+    }
+
+    /** "Data stays on this phone", and so do the sessions on every other one. */
+    @Test
+    fun signingOutIsForThisPhoneOnly() {
+        openedSignedIn()
+        val weights = entries()
+        val tablet = server.signInElsewhere(EMAIL)
+        val here = ownSession()
+        tap("Sign out")
+        waitFor("Signed out · data stays on this phone")
+        waitFor("Create an account")
+        assertFalse("this phone is signed out", server.isSignedIn(here))
+        assertTrue("the tablet is not", server.isSignedIn(tablet))
+        assertEquals(weights, entries())
+
+        // A new password is how a phone that was lost is locked out.
+        signIn(EMAIL, PASSWORD)
+        waitFor("Verified")
+        tap("Change password")
+        typeInto("NEW PASSWORD · AT LEAST 6 CHARACTERS", "another-password-2")
+        tap("Change password")
+        waitFor("Password changed")
+        assertFalse("the tablet is signed out now", server.isSignedIn(tablet))
+        assertTrue("this phone is not", server.isSignedIn(ownSession()))
+        waitFor("Verified")
+
+        // Nobody has to wait for a server to leave.
+        server.refuses["/auth/v1/logout"] = 0 to ""
+        tap("Sign out")
+        waitFor("Create an account")
+        assertEquals("", ownSession())
+        assertEquals(weights, entries())
+    }
+
+    /** With a question about the backup open as well: it has its own line, and so has this. */
+    @Test
+    fun aRefusedDeletionIsSaid() {
+        openedSignedIn()
+        server.holdsAnotherDevicesCopy(EMAIL)
+        compose.onNodeWithTag("backupSwitch").performClick()
+        waitFor("The backup and this phone differ")
+        tap("Decide later")
+        val answer = CountDownLatch(1)
+        server.holds = "/rpc/delete_user" to answer
+        server.refuses["/rpc/delete_user"] = 503 to "{}"
+        tapInScroll("Delete account")
+        tap("Delete my account")
+        waitFor("Deleting…")
+        screenshot("deleting")
+        answer.countDown()
+        waitFor("The server is having trouble — try again in a moment")
+        waitFor("The backup and this phone differ. Choose which copy to keep.")
+        waitUntilGone("Deleting…")
+        screenshot("deletion-refused")
+        assertTrue(admin("user_exists", "email" to EMAIL).getBoolean("exists"))
+        waitFor("Verified")
+
+        // This time it works, for somebody who does not wait for it.
+        server.refuses.clear()
+        val late = CountDownLatch(1)
+        server.holds = "/rpc/delete_user" to late
+        tapInScroll("Delete account")
+        tap("Delete my account")
+        pollUntil { server.holding }
+        device.pressBack()
+        waitFor("UNITS")
+        late.countDown()
+        waitFor("Account deleted · data stays on this phone")
+        waitFor("Offline — nothing uploaded")
+        assertTrue(entries() > 0)
+    }
+
+    /** A new phone: sign in from the welcome, take the copy, go on to Home. */
+    @Test
+    fun theWelcomeBringsEverythingBack() {
+        createConfirmedUser(EMAIL, PASSWORD)
+        server.holds(EMAIL, CloudCopies.inKilograms())
+        resetApp(seed = false)
+        runBlocking { repo.updateSettings { it.copy(onboardingComplete = false) } }
+        launchApp()
+        tapInScroll("Sign in or create account")
+        signIn(EMAIL, PASSWORD)
+        waitFor("Last backup date:")
+        tap("Restore from the backup")
+        tap("Restore everything")
+        waitFor("Everything restored from the backup")
+        screenshot("restored-in-the-welcome")
+        tapInScroll("Continue")
+        // With Health Connect on the phone the welcome has one more step.
+        compose.waitUntil(25_000) { shows("Last 7 days") || shows("Not now, I'll log by hand") }
+        if (shows("Not now, I'll log by hand")) tapInScroll("Not now, I'll log by hand")
+        waitForHome()
+        waitFor("80.5", substring = true)
+        screenshot("home-after-the-welcome")
+        assertTrue(runBlocking { repo.settings().onboardingComplete })
+    }
+
+    private companion object {
+        const val EMAIL = "stand-in@example.com"
+        const val PASSWORD = "stand-in-pass-1"
+    }
+}

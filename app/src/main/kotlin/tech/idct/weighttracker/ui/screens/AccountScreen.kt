@@ -40,8 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import tech.idct.weighttracker.data.account.BackupService
+import tech.idct.weighttracker.data.account.SupabaseAuth
+import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.AppViewModel
+import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.ui.Leaving
 import tech.idct.weighttracker.ui.SignUpOutcome
 import tech.idct.weighttracker.ui.components.IconTapTarget
 import tech.idct.weighttracker.ui.components.PrimaryButton
@@ -57,9 +61,6 @@ import tech.idct.weighttracker.ui.components.WtTextField
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * §11, rebuilt on email accounts: sign in, create and verify with a six-digit
@@ -68,15 +69,14 @@ import java.time.format.DateTimeFormatter
  */
 private enum class Panel {
     SIGNED_OUT, CREATE, VERIFY_SIGNUP, RESET_REQUEST, RESET_COMPLETE,
-    SIGNED_IN, CHANGE_PASSWORD, CHANGE_EMAIL, VERIFY_EMAIL_CHANGE,
+    SIGNED_IN, SAVE_PASSWORD, CHANGE_PASSWORD, CHANGE_EMAIL, VERIFY_EMAIL_CHANGE,
 }
 
 private enum class Confirm { RESTORE, CLEAR, DELETE }
 
-private val signedInPanels =
-    setOf(Panel.SIGNED_IN, Panel.CHANGE_PASSWORD, Panel.CHANGE_EMAIL, Panel.VERIFY_EMAIL_CHANGE)
-
-private val stampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd · HH:mm")
+private val signedInPanels = setOf(
+    Panel.SIGNED_IN, Panel.SAVE_PASSWORD, Panel.CHANGE_PASSWORD, Panel.CHANGE_EMAIL, Panel.VERIFY_EMAIL_CHANGE,
+)
 
 @Composable
 fun AccountScreen(
@@ -103,26 +103,36 @@ fun AccountScreen(
     var codeInput by rememberSaveable { mutableStateOf("") }
     var newPassword by rememberSaveable { mutableStateOf("") }
     var newEmail by rememberSaveable { mutableStateOf("") }
+    var codeSent by rememberSaveable { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
 
-    // Signing in and out are the only ways across this line, whichever panel
-    // they happen on.
     LaunchedEffect(Unit) { viewModel.onAccountOpened() }
+    LaunchedEffect(session) { if (session != null) viewModel.refreshBackupInfo() }
 
-    LaunchedEffect(session) {
-        if (session != null && panel !in signedInPanels) {
-            panel = Panel.SIGNED_IN
-            error = null
-            codeInput = ""
-            password = ""
+    // Signing in and out are the only ways across this line, whichever panel they happen on.
+    // Not before the call is over: a right code signs in, and the password that goes with it
+    // is saved after that. Moved in between, its failure had no form left to be shown on.
+    LaunchedEffect(session, busy) {
+        when {
+            busy -> Unit
+            session == null -> if (panel in signedInPanels) {
+                panel = Panel.SIGNED_OUT
+                error = null
+            }
+            viewModel.passwordUnsaved -> {
+                panel = Panel.SAVE_PASSWORD
+                codeInput = ""
+                password = ""
+            }
+            panel !in signedInPanels -> {
+                panel = Panel.SIGNED_IN
+                error = null
+                codeInput = ""
+                password = ""
+            }
         }
-        if (session == null && panel in signedInPanels) {
-            panel = Panel.SIGNED_OUT
-            error = null
-        }
-        if (session != null) viewModel.refreshBackupInfo()
     }
 
     fun run(block: suspend () -> String?, onOk: () -> Unit = {}) {
@@ -140,13 +150,14 @@ fun AccountScreen(
         Panel.CREATE, Panel.RESET_REQUEST -> Panel.SIGNED_OUT
         Panel.VERIFY_SIGNUP -> Panel.CREATE
         Panel.RESET_COMPLETE -> Panel.RESET_REQUEST
-        Panel.CHANGE_PASSWORD, Panel.CHANGE_EMAIL -> Panel.SIGNED_IN
+        Panel.SAVE_PASSWORD, Panel.CHANGE_PASSWORD, Panel.CHANGE_EMAIL -> Panel.SIGNED_IN
         Panel.VERIFY_EMAIL_CHANGE -> Panel.CHANGE_EMAIL
         else -> null
     }
 
     fun goBack() {
         if (parent != null) {
+            if (panel == Panel.SAVE_PASSWORD) viewModel.keepOldPassword()
             error = null
             codeInput = ""
             panel = parent
@@ -190,7 +201,7 @@ fun AccountScreen(
                         password, { password = it }, "PASSWORD",
                         password = true, imeAction = ImeAction.Done,
                     )
-                    ErrorText(error)
+                    ErrorText(error ?: viewModel.accountError)
                     Spacer(Modifier.height(18.dp))
                     PrimaryButton(
                         if (busy) "Signing in…" else "Sign in",
@@ -201,14 +212,12 @@ fun AccountScreen(
                                 // An account created but never verified can only be
                                 // finished from the code panel, so send them there
                                 // rather than repeating the same refusal.
-                                if (failure != null && failure.contains("isn't verified")) {
-                                    viewModel.accountResendSignupCode(email.trim())
-                                    codeInput = ""
-                                    panel = Panel.VERIFY_SIGNUP
-                                    null
-                                } else {
-                                    failure
-                                }
+                                if (failure != SupabaseAuth.NOT_VERIFIED) return@run failure
+                                val notSent = viewModel.accountResendSignupCode(email.trim())
+                                codeSent = notSent == null
+                                codeInput = ""
+                                panel = Panel.VERIFY_SIGNUP
+                                notSent
                             })
                         },
                     )
@@ -247,6 +256,7 @@ fun AccountScreen(
                                 when (outcome) {
                                     is SignUpOutcome.CodeSent -> {
                                         codeInput = ""
+                                        codeSent = true
                                         panel = Panel.VERIFY_SIGNUP
                                     }
                                     // The server will not admit the address is taken,
@@ -271,17 +281,25 @@ fun AccountScreen(
             }
 
             Panel.VERIFY_SIGNUP -> {
-                Title("Check your email", "We sent a 6-digit code to ${email.trim()}.")
+                Title(
+                    "Check your email",
+                    if (codeSent) "We sent a 6-digit code to ${email.trim()}."
+                    else "Enter the last 6-digit code you got at ${email.trim()}, or send a new one.",
+                )
                 WtTextField(codeInput, { codeInput = it }, "CODE", code = true, imeAction = ImeAction.Done)
                 ErrorText(error)
                 Spacer(Modifier.height(18.dp))
                 PrimaryButton(
                     if (busy) "Verifying…" else "Verify",
                     enabled = !busy && codeInput.length == 6,
-                    onClick = { run({ viewModel.accountVerifySignup(email.trim(), codeInput) }) },
+                    onClick = {
+                        newPassword = password
+                        run({ viewModel.accountVerifySignup(email.trim(), codeInput, newPassword) })
+                    },
                 )
                 TextAction("Send a new code") {
                     run({ viewModel.accountResendSignupCode(email.trim()) }) {
+                        codeSent = true
                         viewModel.showToast("Code sent")
                     }
                 }
@@ -390,9 +408,7 @@ fun AccountScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            lastBackupAt?.let {
-                                Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(stampFormat)
-                            } ?: "No backup yet",
+                            lastBackupAt?.let(Format::stamp) ?: "No backup yet",
                             style = TextStyle(fontFamily = RobotoMono, fontSize = 12.5.sp),
                             color = if (lastBackupAt != null) colors.onSurface else colors.muted,
                         )
@@ -439,17 +455,19 @@ fun AccountScreen(
                         }
                     }
                 }
-                ErrorText(viewModel.backupMessage ?: error)
+                ErrorText(viewModel.backupMessage)
 
                 Spacer(Modifier.height(20.dp))
                 SectionLabel("SECURITY")
                 Spacer(Modifier.height(8.dp))
+                // Nothing else can be started while the account is being left.
+                val leaving = viewModel.leaving
                 WtRowGroup {
                     WtRow(onClick = {
                         newPassword = ""
                         error = null
                         panel = Panel.CHANGE_PASSWORD
-                    }) {
+                    }.takeIf { leaving == null }) {
                         Icon(WtIcons.Password, null, Modifier.size(21.dp), tint = colors.muted)
                         Text(
                             "Change password",
@@ -462,7 +480,7 @@ fun AccountScreen(
                         newEmail = ""
                         error = null
                         panel = Panel.CHANGE_EMAIL
-                    }) {
+                    }.takeIf { leaving == null }) {
                         Icon(WtIcons.Mail, null, Modifier.size(21.dp), tint = colors.muted)
                         Text(
                             "Change email address",
@@ -471,7 +489,7 @@ fun AccountScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    WtRow(onClick = viewModel::accountSignOut) {
+                    WtRow(onClick = viewModel::accountSignOut.takeIf { leaving == null }) {
                         Icon(WtIcons.Logout, null, Modifier.size(21.dp), tint = colors.muted)
                         Text(
                             "Sign out",
@@ -480,12 +498,12 @@ fun AccountScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            "Data stays on this phone",
+                            if (leaving == Leaving.SIGN_OUT) "Signing out…" else "Data stays on this phone",
                             style = TextStyle(fontSize = 11.5.sp),
                             color = colors.muted,
                         )
                     }
-                    WtRow(onClick = { confirm = Confirm.DELETE }) {
+                    WtRow(onClick = { confirm = Confirm.DELETE }.takeIf { leaving == null }) {
                         Icon(WtIcons.PersonRemove, null, Modifier.size(21.dp), tint = colors.behind)
                         Text(
                             "Delete account",
@@ -494,12 +512,36 @@ fun AccountScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            "And its backup",
+                            if (leaving == Leaving.DELETE) "Deleting…" else "And its backup",
                             style = TextStyle(fontSize = 11.5.sp),
                             color = colors.muted,
                         )
                     }
                 }
+                ErrorText(viewModel.accountError)
+            }
+
+            Panel.SAVE_PASSWORD -> {
+                Title(
+                    "Set the password again",
+                    "The code was right and you're signed in, but the new password wasn't saved.",
+                )
+                WtTextField(
+                    newPassword, { newPassword = it }, "NEW PASSWORD · AT LEAST 6 CHARACTERS",
+                    password = true, imeAction = ImeAction.Done,
+                )
+                ErrorText(error)
+                Spacer(Modifier.height(18.dp))
+                PrimaryButton(
+                    if (busy) "Saving…" else "Save password",
+                    enabled = !busy && newPassword.length >= 6,
+                    onClick = {
+                        run({ viewModel.accountSavePassword(newPassword) }) {
+                            viewModel.showToast("Password saved")
+                            panel = Panel.SIGNED_IN
+                        }
+                    },
+                )
             }
 
             Panel.CHANGE_PASSWORD -> {
@@ -565,15 +607,27 @@ fun AccountScreen(
 
     // ---- confirmations ---------------------------------------------------
 
+    // §11: a wholesale replace must never silently win. Where the stored backup is not the
+    // one this phone knows, the user picks which copy survives.
+    val conflict = viewModel.backupConflict.takeUnless { viewModel.backupConflictPutOff }
+    val askToBackUp = viewModel.backupQuestionOpen && panel == Panel.SIGNED_IN
+
+    // Drawn inside this screen, so back has to be told about them. On a question it means "no".
+    BackHandler(enabled = confirm != null || conflict != null || askToBackUp) {
+        when {
+            confirm != null -> confirm = null
+            conflict != null -> viewModel.putOffBackupConflict()
+            else -> viewModel.answerBackupQuestion(yes = false)
+        }
+    }
+
     DialogScaffold(visible = confirm != null, onDismiss = { confirm = null }) {
         when (confirm) {
             Confirm.RESTORE -> ConfirmPanel(
                 icon = WtIcons.Restore,
                 title = "Restore from the backup?",
                 body = "Everything on this phone — entries, plan, deleted days — is replaced by " +
-                    "the backup from " + (lastBackupAt?.let {
-                        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(stampFormat)
-                    } ?: "the cloud") + ".",
+                    "the backup from " + (lastBackupAt?.let(Format::stamp) ?: "the cloud") + ".",
                 confirmLabel = "Restore everything",
                 danger = false,
                 // The dialog closes at once; failures land on the line under the
@@ -588,7 +642,7 @@ fun AccountScreen(
             Confirm.CLEAR -> ConfirmPanel(
                 icon = WtIcons.Delete,
                 title = "Delete the backed-up data?",
-                body = "The cloud copy is deleted so you can start from scratch. " +
+                body = "The cloud copy is deleted and backup is switched off. " +
                     "Everything on this phone stays exactly as it is.",
                 confirmLabel = "Delete the backup",
                 danger = true,
@@ -608,7 +662,7 @@ fun AccountScreen(
                 danger = true,
                 onConfirm = {
                     confirm = null
-                    run({ viewModel.accountDelete() })
+                    viewModel.accountDelete()
                 },
                 onDismiss = { confirm = null },
             )
@@ -617,61 +671,58 @@ fun AccountScreen(
         }
     }
 
-    // §11: a wholesale replace must never silently win. When the stored backup was
-    // written by another device, the user picks which copy survives.
-    val conflict = viewModel.backupConflict.takeUnless { viewModel.backupConflictPutOff }
     DialogScaffold(visible = conflict != null, onDismiss = viewModel::putOffBackupConflict) {
-        conflict?.let { BackupConflictPanel(it, viewModel) }
+        conflict?.let { BackupConflictPanel(it, state.entries, viewModel) }
+    }
+
+    DialogScaffold(visible = askToBackUp, onDismiss = { viewModel.answerBackupQuestion(yes = false) }) {
+        ConfirmPanel(
+            icon = WtIcons.CloudUpload,
+            title = "Back up your weights to this account?",
+            body = "A copy of your weights and your plan is stored in this account after every change, " +
+                "so a new phone can pick up where this one left off. You can switch it off and " +
+                "delete the copy here at any time.",
+            confirmLabel = "Back up",
+            dismissLabel = "Not now",
+            danger = false,
+            onConfirm = { viewModel.answerBackupQuestion(yes = true) },
+            onDismiss = { viewModel.answerBackupQuestion(yes = false) },
+        )
     }
 }
 
 @Composable
 private fun BackupConflictPanel(
     conflict: BackupService.Result.Conflict,
+    here: List<WeightEntry>,
     viewModel: AppViewModel,
 ) {
     val colors = WtTheme.colors
-    val stamp = conflict.at?.let {
-        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(stampFormat)
-    }
     Row {
         Icon(WtIcons.CloudUpload, null, Modifier.size(24.dp), tint = colors.behind)
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Another device backed up more recently",
+            "The backup and this phone differ",
             style = TextStyle(fontSize = 20.sp, lineHeight = 26.sp),
             color = colors.onSurface,
         )
         Text(
-            buildString {
-                append("The backup ")
-                if (stamp != null) append("from $stamp ") else append("in the cloud ")
-                append("holds ")
-                append(
-                    if (conflict.entryCount == 1) "1 entry" else "${conflict.entryCount} entries"
-                )
-                append(". Replacing it with this phone's data can't be undone.")
-            },
+            Format.twoCopies(conflict.at, conflict.weights, conflict.lastDay, here),
             style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp),
             color = colors.muted,
         )
     }
+    // Drawn alike: either of them throws something away.
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PrimaryButton(
-            label = "Restore that backup instead",
-            icon = WtIcons.Restore,
+            label = "Keep the backup",
             onClick = {
                 viewModel.putOffBackupConflict()
                 viewModel.backupRestore()
             },
         )
-        PrimaryButton(
-            label = "Replace it with this phone",
-            background = colors.behind,
-            contentColor = colors.background,
-            onClick = viewModel::backupReplaceRemote,
-        )
+        PrimaryButton(label = "Keep this phone's data", onClick = viewModel::backupReplaceRemote)
         Box(
             modifier = Modifier.fillMaxWidth().height(46.dp)
                 .clickable(onClick = viewModel::putOffBackupConflict),
@@ -754,6 +805,7 @@ private fun ConfirmPanel(
     body: String,
     confirmLabel: String,
     danger: Boolean,
+    dismissLabel: String = "Cancel",
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -777,7 +829,7 @@ private fun ConfirmPanel(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                "Cancel",
+                dismissLabel,
                 style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
                 color = colors.muted,
             )

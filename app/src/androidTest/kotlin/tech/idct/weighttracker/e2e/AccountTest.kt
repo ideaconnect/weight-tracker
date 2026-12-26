@@ -7,11 +7,6 @@ import org.junit.Test
 /** Account lifecycle, driven through the real UI against the real project. */
 class AccountTest : E2eTestBase() {
 
-    private fun openAccount() {
-        tapTab("Settings")
-        tap("Account & backup")
-    }
-
     @Test
     fun signup() {
         val email = testEmail("signup")
@@ -33,9 +28,21 @@ class AccountTest : E2eTestBase() {
         typeInto("CODE", code)
         tap("Verify")
 
+        // An account is for the backup, and the backup has to be asked for.
+        waitFor("Back up your weights to this account?")
+        screenshot("asked-to-back-up")
+        assertEquals("nothing goes up before the answer", null, serverBackup(email))
+        answerBackupQuestion(yes = true)
         waitFor("Verified")
-        waitFor("Last backup date:")
+        pollUntil { serverBackup(email) != null }
         screenshot("signed-in")
+
+        // Asked once: neither on the next visit nor at the next sign-in.
+        tap("Sign out")
+        signIn(email, "e2e-signup-pass-1")
+        dismissAutofillPrompt()
+        waitFor("Last backup date:")
+        assertNotVisible("Back up your weights to this account?")
     }
 
     @Test
@@ -81,10 +88,7 @@ class AccountTest : E2eTestBase() {
 
         // The proof of a reset is the next sign-in.
         tap("Sign out")
-        waitFor("Create an account")
-        typeInto("EMAIL", email)
-        typeInto("PASSWORD", "new-password-2")
-        tap("Sign in")
+        signIn(email, "new-password-2")
         dismissAutofillPrompt()
         waitFor("Verified")
         screenshot("signed-in-with-new-password")
@@ -107,10 +111,7 @@ class AccountTest : E2eTestBase() {
         screenshot("password-changed")
 
         tap("Sign out")
-        waitFor("Create an account")
-        typeInto("EMAIL", email)
-        typeInto("PASSWORD", "second-password-2")
-        tap("Sign in")
+        signIn(email, "second-password-2")
         dismissAutofillPrompt()
         waitFor("Verified")
         screenshot("signed-in-with-changed-password")
