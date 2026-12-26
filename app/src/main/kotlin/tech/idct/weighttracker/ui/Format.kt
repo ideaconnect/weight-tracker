@@ -458,22 +458,8 @@ object Format {
         }
     }
 
-    /**
-     * [draftEnergy] said aloud, and null on exactly the same terms.
-     *
-     * The written form spends "≈" and a spaced slash on being short, and a screen
-     * reader gets neither — `ScreenSpeechTest` failed on this line the first time it
-     * shipped, which is what that rule is for. Only the figure needs rewriting; the
-     * sentences after it are already words.
-     */
-    fun spokenDraftEnergy(stats: PlanStats): String? {
-        val written = draftEnergy(stats) ?: return null
-        val word = if (stats.direction > 0) "deficit" else "surplus"
-        return written.replace(
-            "≈${stats.planKcalRounded} kcal / day $word",
-            "about ${stats.planKcalRounded} kcal a day $word",
-        )
-    }
+    /** [draftEnergy] said aloud, and null on exactly the same terms. */
+    fun spokenDraftEnergy(stats: PlanStats): String? = draftEnergy(stats)?.let(::aloud)
 
     /** The widget-sized version: "−370 kcal / day" for a deficit, "+" for a surplus. */
     fun kcalCompact(stats: PlanStats): String? {
@@ -482,6 +468,13 @@ object Format {
         val sign = if (stats.direction > 0) "−" else "+"
         return "$sign${stats.neededKcalRounded} kcal / day"
     }
+
+    /** [text] in words: a size is "4 by 2", a dot between two things a pause, "≈" is about. */
+    fun aloud(text: String): String = text
+        .replace("×", " by ")
+        .replace(" · ", ", ")
+        .replace("≈", "about ")
+        .replace(" / day", " a day")
 
     // ---- Health Connect --------------------------------------------------------
 

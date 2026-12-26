@@ -85,7 +85,7 @@ fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(WtDimens.cardGap),
     ) {
         item {
-            BothEnds(Modifier.centred().padding(horizontal = 2.dp, vertical = 2.dp)) {
+            BothEnds(Modifier.centred(WtDimens.contentWidth - WtDimens.screenPadding * 2).padding(horizontal = 2.dp, vertical = 2.dp)) {
                 Text("History", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
                 Text(
                     "${state.entries.size} " + if (state.entries.size == 1) "entry" else "entries",
@@ -99,7 +99,7 @@ fun HistoryScreen(
             item {
                 Column(
                     modifier = Modifier
-                        .centred()
+                        .centred(WtDimens.contentWidth - WtDimens.screenPadding * 2)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(WtDimens.cardRadiusLarge))
                         .background(colors.surface)
@@ -128,7 +128,7 @@ fun HistoryScreen(
         }
 
         items(groups, key = { it.label }) { group ->
-            WtRowGroup(Modifier.centred()) {
+            WtRowGroup(Modifier.centred(WtDimens.contentWidth - WtDimens.screenPadding * 2)) {
                 BothEnds(
                     Modifier
                         .background(colors.surfaceAlt)

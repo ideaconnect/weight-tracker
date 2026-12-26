@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -29,14 +27,13 @@ import tech.idct.weighttracker.ui.AppUiState
 import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.HealthState
 import tech.idct.weighttracker.ui.SyncState
+import tech.idct.weighttracker.ui.components.LabelledRow
 import tech.idct.weighttracker.ui.components.SectionLabel
 import tech.idct.weighttracker.ui.components.SegmentedControl
 import tech.idct.weighttracker.ui.components.WtBadge
 import tech.idct.weighttracker.ui.components.WtIcons
-import tech.idct.weighttracker.ui.components.WtRow
 import tech.idct.weighttracker.ui.components.WtRowGroup
 import tech.idct.weighttracker.ui.components.page
-import tech.idct.weighttracker.ui.components.readAloud
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -127,45 +124,28 @@ fun SettingsScreen(
             SectionLabel("DATA")
             WtRowGroup {
                 if (health.available) {
-                    WtRow(onClick = onHealthConnect) {
-                        Icon(WtIcons.EcgHeart, null, Modifier.size(21.dp), tint = colors.muted)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                            Text("Health Connect", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
-                            Text(
-                                Format.healthRow(onOpen),
-                                style = TextStyle(fontSize = 11.5.sp),
-                                color = colors.muted,
-                            )
-                        }
+                    LabelledRow(
+                        WtIcons.EcgHeart, "Health Connect",
+                        note = Format.healthRow(onOpen),
+                        onClick = onHealthConnect,
+                    ) {
                         WtBadge(
                             label = if (onOpen == SyncState.ON) "Connected" else "Off",
                             contentColor = if (onOpen == SyncState.ON) colors.onTrack else colors.muted,
                         )
                     }
-                    WtRow(onClick = onBackgroundSync) {
-                        Icon(WtIcons.Sync, null, Modifier.size(21.dp), tint = colors.muted)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                            Text("Background sync", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
-                            Text(
-                                Format.backgroundRow(onOpen, inBackground),
-                                style = TextStyle(fontSize = 11.5.sp),
-                                color = colors.muted,
-                            )
-                        }
+                    LabelledRow(
+                        WtIcons.Sync, "Background sync",
+                        note = Format.backgroundRow(onOpen, inBackground),
+                        onClick = onBackgroundSync,
+                    ) {
                         WtBadge(
                             label = if (inBackground == SyncState.ON) "On" else "Off",
                             contentColor = if (inBackground == SyncState.ON) colors.onTrack else colors.muted,
                         )
                     }
                 }
-                WtRow(onClick = onReminder) {
-                    Icon(WtIcons.Notifications, null, Modifier.size(21.dp), tint = colors.muted)
-                    Text(
-                        "Daily reminder",
-                        style = TextStyle(fontSize = 14.5.sp),
-                        color = colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
+                LabelledRow(WtIcons.Notifications, "Daily reminder", onClick = onReminder) {
                     Text(
                         Format.reminderLine(settings, reminderBlocked),
                         style = TextStyle(fontFamily = RobotoMono, fontSize = 13.sp),
@@ -176,20 +156,13 @@ fun SettingsScreen(
                         },
                     )
                 }
-                WtRow(onClick = onAccount) {
-                    Icon(WtIcons.AccountCircle, null, Modifier.size(21.dp), tint = colors.muted)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                        Text("Account & backup", style = TextStyle(fontSize = 14.5.sp), color = colors.onSurface)
-                        val line = Format.accountLine(
-                            settings, backupPaused, lastBackupAt, lastGoodBackupAt, state.today,
-                        )
-                        Text(
-                            line,
-                            style = TextStyle(fontSize = 11.5.sp),
-                            color = colors.muted,
-                            modifier = Modifier.readAloud(line),
-                        )
-                    }
+                LabelledRow(
+                    WtIcons.AccountCircle, "Account & backup",
+                    note = Format.accountLine(
+                        settings, backupPaused, lastBackupAt, lastGoodBackupAt, state.today,
+                    ),
+                    onClick = onAccount,
+                ) {
                     Text(
                         when {
                             settings.signedInEmail == null -> "Sign in"
@@ -200,14 +173,7 @@ fun SettingsScreen(
                         color = colors.onTrack,
                     )
                 }
-                WtRow(onClick = onExportCsv) {
-                    Icon(WtIcons.Download, null, Modifier.size(21.dp), tint = colors.muted)
-                    Text(
-                        "Export CSV",
-                        style = TextStyle(fontSize = 14.5.sp),
-                        color = colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
+                LabelledRow(WtIcons.Download, "Export CSV", onClick = onExportCsv) {
                     Text(
                         "${state.entries.size} " + if (state.entries.size == 1) "entry" else "entries",
                         style = TextStyle(fontSize = 12.5.sp),
@@ -220,21 +186,12 @@ fun SettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionLabel("WIDGETS & ADS")
             WtRowGroup {
-                WtRow(onClick = onWidgets, verticalPadding = 15.dp) {
-                    Icon(WtIcons.Widgets, null, Modifier.size(21.dp), tint = colors.muted)
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (state.unlocked) "Widgets unlocked" else "Widgets & no ads",
-                            style = TextStyle(fontSize = 14.5.sp),
-                            color = colors.onSurface,
-                        )
-                        // Section 10: the same wording in all three places.
-                        Text(
-                            if (state.unlocked) "Ad banner is off. Thanks." else "One payment, no subscription",
-                            style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
-                            color = colors.muted,
-                        )
-                    }
+                LabelledRow(
+                    WtIcons.Widgets, if (state.unlocked) "Widgets unlocked" else "Widgets & no ads",
+                    // Section 10: the same wording in all three places.
+                    note = if (state.unlocked) "Ad banner is off. Thanks." else "One payment, no subscription",
+                    onClick = onWidgets, verticalPadding = 15.dp,
+                ) {
                     if (state.unlocked) {
                         WtBadge("Active", contentColor = colors.onTrack)
                     } else {
@@ -247,31 +204,26 @@ fun SettingsScreen(
                     }
                 }
                 if (onAdChoices != null) {
-                    WtRow(onClick = onAdChoices, verticalPadding = 15.dp) {
-                        Icon(WtIcons.Tune, null, Modifier.size(21.dp), tint = colors.muted)
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Ad privacy choices",
-                                style = TextStyle(fontSize = 14.5.sp),
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                if (adChoicesOpening) "Opening…" else "What Google may use for the banner",
-                                style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
-                                color = colors.muted,
-                            )
-                        }
-                    }
+                    LabelledRow(
+                        WtIcons.Tune, "Ad privacy choices",
+                        note = if (adChoicesOpening) "Opening…" else "What Google may use for the banner",
+                        onClick = onAdChoices, verticalPadding = 15.dp,
+                    )
                 }
             }
         }
 
-        DangerRow(
-            icon = WtIcons.DeleteForever,
-            label = "Delete all data",
-            note = "Can't be undone",
+        val shape = RoundedCornerShape(WtDimens.cardRadius)
+        LabelledRow(
+            WtIcons.DeleteForever, "Delete all data",
+            danger = true,
+            modifier = Modifier.clip(shape).border(WtDimens.hairline, colors.outline, shape),
+            background = colors.background,
+            verticalPadding = 15.dp,
             onClick = onDeleteAll,
-        )
+        ) {
+            Text("Can't be undone", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+        }
 
         Text(
             "Weight Tracker ${BuildConfig.VERSION_NAME} · 2026",
@@ -283,21 +235,5 @@ fun SettingsScreen(
                 .semantics { contentDescription = "Weight Tracker, version ${BuildConfig.VERSION_NAME}, 2026" },
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-    }
-}
-
-@Composable
-private fun DangerRow(icon: ImageVector, label: String, note: String, onClick: () -> Unit) {
-    val colors = WtTheme.colors
-    val shape = RoundedCornerShape(WtDimens.cardRadius)
-    WtRow(
-        modifier = Modifier.clip(shape).border(WtDimens.hairline, colors.outline, shape),
-        background = colors.background,
-        verticalPadding = 15.dp,
-        onClick = onClick,
-    ) {
-        Icon(icon, null, Modifier.size(21.dp), tint = colors.behind)
-        Text(label, style = TextStyle(fontSize = 14.5.sp), color = colors.behind, modifier = Modifier.weight(1f))
-        Text(note, style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
     }
 }

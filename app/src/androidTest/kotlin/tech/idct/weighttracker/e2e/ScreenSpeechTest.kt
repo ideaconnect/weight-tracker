@@ -487,6 +487,9 @@ class ScreenSpeechTest : E2eTestBase() {
         val node = compose.onNode(what).fetchSemanticsNode().config
         assertEquals("${what.description} is said when it changes", LiveRegionMode.Polite, node.getOrNull(SemanticsProperties.LiveRegion))
         assertTrue("${what.description} is not a button", SemanticsActions.OnClick !in node)
+        val said = node.getOrNull(SemanticsProperties.ContentDescription)
+            ?: node.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+        assertTrue("$said is read as symbols", said.none(Speech::readsAsSymbols))
     }
 
     @Test
