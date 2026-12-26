@@ -42,6 +42,8 @@ TEST_SETTINGS = (
 class Device:
     # A folder for what each test reached; only `coverage.py` sets it.
     measure_into = None
+    # Where the emulator lives, for `restore_clock`.
+    zone = None
 
     def __init__(self, serial):
         self.serial = serial
@@ -84,6 +86,7 @@ class Device:
     def test_settings(self):
         was = {(ns, key): self.shell("settings", "get", ns, key).strip()
                for ns, key, _ in TEST_SETTINGS}
+        self.zone = self.shell("getprop", "persist.sys.timezone").strip()
         try:
             for ns, key, value in TEST_SETTINGS:
                 self.shell("settings", "put", ns, key, value)
@@ -177,6 +180,20 @@ def restore_clock(device):
     emulator — living three weeks in the future."""
     device.shell("cmd", "alarm", "set-time", str(int(time.time() * 1000)), timeout=60)
     device.shell("settings", "put", "global", "auto_time", "1", timeout=60)
+    if device.zone and device.shell("getprop", "persist.sys.timezone").strip() != device.zone:
+        device.shell("cmd", "alarm", "set-timezone", device.zone, timeout=60)
+        device.shell("settings", "put", "global", "auto_time_zone", "1", timeout=60)
+
+
+def as_installed(device):
+    """Notifications and exact alarms as a new install has them. A grant outlives the
+    scenario that asked for it, and the next one must not depend on which that was. Android
+    ends the app when a grant is taken back, so a test cannot do this for itself."""
+    device.shell("am", "force-stop", PKG)
+    device.shell("pm", "revoke", PKG, "android.permission.POST_NOTIFICATIONS")
+    device.shell("pm", "clear-permission-flags", PKG, "android.permission.POST_NOTIFICATIONS",
+                 "user-set", "user-fixed")
+    device.shell("appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "default")
 
 
 def display(device):

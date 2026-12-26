@@ -22,7 +22,7 @@ import shutil
 import sys
 import time
 
-from device import (FILES, PKG, ROOT, build_and_install, devices, downscale,
+from device import (FILES, ROOT, as_installed, build_and_install, devices, downscale,
                     restore_clock, share_out)
 
 REPORT = ROOT / "e2e" / "report"
@@ -193,17 +193,41 @@ SCENARIOS = [
     ("finish-plan", "TrackingTest#finishPlan",
      "Logging the target weight earns the trophy screen, once."),
     ("reminder-screen", "ReminderTest#reminderScreen",
-     "Switch the daily reminder on, pick 21:00 and preview it; the alarm is really armed."),
+     "Switch the daily reminder on, pick 21:00 and preview tomorrow's card with the field and "
+     "without it; the alarm is really armed for 21:00, and gone once the switch is off."),
+    ("reminder-clock", "ReminderTest#theClockPickerKeepsWhatWasTurnedTo",
+     "The clock picker: Cancel changes nothing, and the time turned to survives the screen being "
+     "built again."),
+    ("reminder-permission", "ReminderPermissionTest#theReminderWithoutItsPermissions",
+     "A new install, with nothing granted: refusing leaves the switch off, allowing notifications in "
+     "Android's settings switches it on, the reminder still comes within the hour, and to the minute "
+     "once exact alarms are allowed."),
     ("reminder-synced-weight", "ReminderTest#aSyncedWeightIsNotTheUsersOwnWeighIn",
      "A weight Health Connect supplied for today is named as such rather than reported as "
      "the user's own weigh-in, and the inline field stays so the real number can go in."),
-    ("reminder-after-delete", "ReminderTest#deletingTodaysEntryRebuildsAReminderAlreadyInTheShade",
-     "Deleting today's entry reaches a card already in the shade: \"Already logged today\" stops "
-     "being said, and the inline field comes back with the question."),
-    ("reminder-inline-log", "ReminderTest#postInlineLogAndSnooze",
-     "The reminder posts with real numbers; a bad inline reply is refused in words, a good one saves and confirms; Snooze arms its own alarm without touching the daily one."),
-    ("reminder-deep-link", "ReminderTest#notificationTapOpensTheLogSheetOnce",
-     "Tapping the reminder while the app is in the background opens the log sheet in the one existing activity."),
+    ("reminder-after-delete", "ReminderTest#deletingTodaysEntryBringsTheQuestionBack",
+     "Deleting today's entry reaches the confirmation in the shade: \"Logged 79.2 kg\" goes, and the "
+     "question comes back with its field."),
+    ("reminder-inline-log", "ReminderTest#postAndInlineLog",
+     "The reminder posts with real numbers, two of them on its closed line; a bad inline reply is "
+     "refused in words, a good one saves and confirms, and the confirmation stays."),
+    ("reminder-snooze", "ReminderTest#aSnoozeComesBackUnlessTheDayIsAnswered",
+     "Snooze brings the card back an hour later, a restart in between or not, and leaves the daily "
+     "one alone. A weight logged in the app during the hour calls it off."),
+    ("reminder-reply-units", "ReminderTest#aReplyIsReadInTheUnitItNames",
+     "\"175 lb\" is saved as 175 lb on a phone set to kilograms, and \"80 kg\" as 80 kg on one set to pounds."),
+    ("reminder-reply-everywhere", "ReminderTest#aReplyReachesHealthConnectTheWidgetsAndTheBackup",
+     "A weight logged from the shade with the app closed reaches Health Connect, the widgets and the cloud copy."),
+    ("reminder-health-connect", "ReminderTest#theCardHasWhatHealthConnectHas",
+     "Health Connect is asked just before the card is posted, and the half-hourly sync keeps the card in step."),
+    ("reminder-settings", "ReminderTest#theCardFollowsTheSettings",
+     "A change of unit and the switch for the field reach a card already in the shade; a reply sent "
+     "after a switch went off saves nothing."),
+    ("reminder-deep-link", "ReminderTest#theTapOpensTheLogSheetOnce",
+     "A tap on the card opens the log sheet, once, with the app closed and with it in the background; "
+     "a tap on the confirmation opens Home."),
+    ("background-jobs", "BackgroundJobsTest",
+     "The background sync switch starts and stops its job, and the hourly job puts a missed midnight right."),
     ("seven-days-reached", "TemporalTest#sevenDaysThatReachTheGoal",
      "A week of real use on a plan that works out: 82.0 kg to 81.0 kg in seven days, the clock moved "
      "on a morning at a time, the weight typed in on the keypad, the reminder read each morning, and "
@@ -236,9 +260,9 @@ SCENARIOS = [
      "chart's own accessibility description."),
     ("temporal-reached", "TemporalTest#aReachedGoalIsNeverAMissedPlan",
      "A goal reached before the deadline stays reached however far past the deadline the clock runs."),
-    ("temporal-already-logged", "TemporalTest#theReminderStopsSayingAlreadyLoggedWhenTodayEnds",
-     "The card that says today is answered stops saying it at midnight, with the app closed and "
-     "nothing posted by hand."),
+    ("temporal-already-logged", "TemporalTest#aDayThatIsAnsweredGetsNoReminder",
+     "A weight typed in before 08:00 is the day's answer and no reminder comes. The next morning's asks, "
+     "names a weight Health Connect brings as its own, and at midnight moves on with the app closed."),
     ("temporal-plan", "TemporalTest#planFollowsTheCalendar",
      "The clock moves from day 57 to day 92 of the plan and nothing else does: the same 79.2 kg reads "
      "0.4 ahead, 0.1 ahead, 0.3 behind, 0.7 behind, the daily rate climbs from 0.04 to 0.06 kg, and on "
@@ -249,6 +273,13 @@ SCENARIOS = [
     ("temporal-reminder", "TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs",
      "Four days of the alarm chain with nothing posted by hand: the reminder arrives by itself each "
      "morning after 08:00, carrying that day's arithmetic, and turns from ahead to behind on the same data."),
+    ("temporal-late-reminder", "TemporalTest#anEveningReminderAfterMidnightComesOnce",
+     "The time is moved from 08:00 to 23:30 after the morning's card. The evening's still comes, "
+     "delivered after midnight, and once it is swiped away it stays away."),
+    ("temporal-time-zone", "TemporalTest#aFlightMovesTheReminderAndTheDay",
+     "The phone lands in another time zone: the reminder is due at 08:00 there, and the app has the day it is there."),
+    ("temporal-midnight-open", "TemporalTest#theOpenAppNoticesMidnight",
+     "The app is left open on screen across midnight, and the day on it moves on."),
 ]
 
 
@@ -264,7 +295,7 @@ def account_server():
 def run_scenario(device, scenario, report):
     name, target, description = scenario
     device.shell("rm", "-rf", DEVICE_SHOTS)
-    device.shell("am", "force-stop", PKG)
+    as_installed(device)
     started = time.time()
     ok, out = device.instrument(
         f"tech.idct.weighttracker.e2e.{target}",
@@ -315,7 +346,8 @@ def caption(filename):
 def tail_failure(out):
     lines = out.splitlines()
     for i, line in enumerate(lines):
-        if "There was 1 failure" in line or "FAILURES!!!" in line or "INSTRUMENTATION_STATUS: stack=" in line:
+        if (re.match(r"There (was|were) \d+ failure", line) or "FAILURES!!!" in line
+                or "INSTRUMENTATION_STATUS: stack=" in line):
             return "\n".join(lines[i:i + 60])
     return "\n".join(lines[-40:])
 
