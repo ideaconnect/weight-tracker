@@ -2,12 +2,14 @@ package tech.idct.weighttracker.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,12 +29,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tech.idct.weighttracker.ui.AppUiState
+import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.components.IconTapTarget
 import tech.idct.weighttracker.ui.components.SecondaryButton
 import tech.idct.weighttracker.ui.components.WtCard
@@ -111,7 +117,11 @@ fun ReminderScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    // The switch keeps its width at any text size, and the words wrap.
+                    modifier = Modifier.weight(1f).padding(end = 14.dp),
+                ) {
                     Text(
                         "Remind me to weigh in",
                         style = TextStyle(fontSize = 14.5.sp),
@@ -150,7 +160,11 @@ fun ReminderScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showTimePicker = true }
+                        .clickable(onClickLabel = "Change the time", role = Role.Button) { showTimePicker = true }
+                        .semantics {
+                            contentDescription = "Reminder time, ${settings.reminderTime.format(Format.clock)}"
+                        }
+                        .testTag("reminderTime")
                         .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.Bottom,
@@ -182,7 +196,7 @@ fun ReminderScreen(
             ) {
                 quickTimes.forEach { time ->
                     WtChip(
-                        label = "${twoDigits(time.hour)}:${twoDigits(time.minute)}",
+                        label = time.format(Format.clock),
                         selected = settings.reminderTime == time,
                         onClick = { onTime(time) },
                     )
@@ -255,15 +269,20 @@ fun ReminderScreen(
 private fun SystemNote(text: String, action: String, onAction: () -> Unit) {
     val colors = WtTheme.colors
     Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
     ) {
         Text(text, style = TextStyle(fontSize = 12.sp, lineHeight = 17.sp), color = colors.muted)
-        Text(
-            action,
-            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
-            color = colors.onTrack,
-            modifier = Modifier.clickable(onClick = onAction).padding(vertical = 4.dp),
-        )
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier
+                .clickable(role = Role.Button, onClick = onAction)
+                .heightIn(min = WtDimens.touchTarget),
+        ) {
+            Text(
+                action,
+                style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                color = colors.onTrack,
+            )
+        }
     }
 }
