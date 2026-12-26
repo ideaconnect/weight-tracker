@@ -1046,8 +1046,8 @@ Five things asked for after living with the app on a phone.
 
 - **A closed reminder shows both of its numbers.** Android shows a silent notification
   as one line, and the second number was cut off. The line is now "Target 79.6 kg,
-  79.2 kg yesterday", short enough for Android 13 as well, and the sentences are in the
-  opened card.
+  79.2 kg yesterday", with both numbers where a narrow phone does not cut them, and the
+  sentences are in the opened card.
 
 - **"175 lb" is 175 lb.** A reply to the reminder that named the other unit was saved in
   the app's own, so 175 lb became 175 kg. The unit typed is the unit used.

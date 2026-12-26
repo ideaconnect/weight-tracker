@@ -719,10 +719,11 @@ and not about the plan, on Home, the 4x2 and the 4x4.
   seconds. A trigger already delivered is never armed again. The snooze is stored beside
   it, because a restart takes every alarm with it.
 - The reminder's channel is silent, so Android shows the card closed, with one line.
-  That line is `Format.reminderLine`, at most `REMINDER_LINE_CHARS` (39), and the weight
-  comes before the word that says when it is from, because the end is what a narrow phone
-  cuts. The 39 are Android 13's, which has less room than the versions after it.
-  `reminderBody` is the opened card. `FormatReminderTest` holds the length in both units.
+  That line is `Format.reminderLine`: the plan's number, the weight, and only then the word
+  that says when the weight is from, because the end is what a narrow phone cuts. Android
+  13 at 360 dp has room for about 25 characters, less than the versions after it, and
+  `FormatReminderTest` holds that both numbers are said by then. `reminderBody` is the
+  opened card.
 - The confirmation after an inline reply stands in the reminder's place, under the same
   id, and carries the day it confirms (`EXTRA_CONFIRMS`). `Reminder.refreshIfShowing`
   leaves it alone while that entry stands. Taken for a reminder, "Logged 79.2 kg" was back

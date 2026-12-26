@@ -641,7 +641,7 @@ class ReminderTest : ReminderTestBase() {
             posted.text(),
             posted.text().startsWith("Health Connect has 79.2 kg for today."),
         )
-        assertEquals("0.4 kg ahead of plan, 79.2 kg synced", posted.line())
+        assertEquals("0.4 kg ahead, 79.2 kg synced", posted.line())
         assertFalse(
             "the app must not say the user logged what Health Connect supplied",
             posted.text().contains("Already logged"),

@@ -885,16 +885,11 @@ object Format {
     }
 
     /**
-     * What the one line of a collapsed notification holds at the default text size, on a phone
-     * 411 dp wide. Android 13 has less room for it than the versions after it.
-     */
-    const val REMINDER_LINE_CHARS = 39
-
-    /**
      * [reminderBody] in one line, for a card that is not opened: the plan's number, then the
      * weight to hold against it. The sentences are a tap away, and cut in the middle they lost
-     * the second number. Where the two do not fit, the word goes that says when the weight is
-     * from, and then the weight. It comes before that word, so a narrower phone cuts the word.
+     * the second number. A phone 360 dp wide with Android 13 cuts the line after 25 characters
+     * or so, and by then both numbers are said. What it cuts is the word for when the weight is
+     * from.
      */
     fun reminderLine(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
         val last = entries.lastOrNull { !it.date.isAfter(today) }
@@ -907,17 +902,19 @@ object Format {
             else -> "$weight synced"
         }
         val aim = plan?.let { PlanMath.stats(it, entries, today) }?.let { stats ->
+            val toGo = "${Units.formatWithUnit(stats.leftKg, unit)} to go"
             when {
                 stats.reached -> spokenGoal(stats, unit)
                 stats.stopped -> STOPPED
+                stats.targetDatePassed -> "time is up, $toGo"
+                !stats.dated -> toGo
                 // Before the scale, off yesterday's weight, there is no verdict: see reminderBody.
-                stats.hasRate && stats.scheduleStarted && last.date == today.minusDays(1) ->
+                stats.scheduleStarted && last.date == today.minusDays(1) ->
                     "target ${Units.formatWithUnit(stats.planKgToday, unit)}"
-                else -> planVerdict(stats, unit)
+                else -> aheadLine(stats, unit)
             }
         }
-        val fits = listOf("$aim, $weighed", "$aim, $weight").firstOrNull { it.length <= REMINDER_LINE_CHARS }
-        return (if (aim == null) weighed else fits ?: aim).replaceFirstChar { it.uppercaseChar() }
+        return listOfNotNull(aim, weighed).joinToString(", ").replaceFirstChar { it.uppercaseChar() }
     }
 
     /**
