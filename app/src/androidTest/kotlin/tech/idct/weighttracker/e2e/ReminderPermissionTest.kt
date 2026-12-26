@@ -31,7 +31,7 @@ class ReminderPermissionTest : ReminderTestBase() {
 
     @Before
     fun nothingGranted() {
-        assumeTrue("Android asks since 13", Build.VERSION.SDK_INT >= 33)
+        assumeTrue("Android denies exact alarms by default since 14", Build.VERSION.SDK_INT >= 34)
         check(!Reminder.canDeliver(app) && !Reminder.canScheduleExact(app)) {
             "something was granted already: run this through e2e/run.py"
         }

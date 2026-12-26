@@ -588,11 +588,9 @@ object Format {
      * for a number that measured nothing), "Yesterday" only when it was
      * yesterday, and today's own entry when there already is one.
      *
-     * Today's entry is named by where it came from. "Already logged today" over a
-     * figure the user never entered is the false reminder this was reported as:
-     * a synced record is Health Connect's word, not theirs, so it is attributed —
-     * and the notification keeps its inline Log field, so the real number can
-     * still go in over it.
+     * An entry for today can only be Health Connect's, because no card comes on a day the
+     * user has answered (`Reminder.post`). It is attributed, and the notification keeps its
+     * inline Log field, so the real number can still go in over it.
      */
     fun reminderBody(entries: List<WeightEntry>, plan: Plan?, unit: WeightUnit, today: LocalDate): String {
         if (entries.isEmpty()) return "Log today's weight to start the chart."
@@ -603,12 +601,7 @@ object Format {
         val pendingWeighIn = loggedToday == null &&
             entries.lastOrNull { it.date < today }?.date == today.minusDays(1)
         if (loggedToday != null) {
-            val weight = Units.formatWithUnit(loggedToday.kg, unit)
-            parts += if (loggedToday.source == EntrySource.MANUAL) {
-                "Already logged today: $weight."
-            } else {
-                "Health Connect has $weight for today."
-            }
+            parts += "Health Connect has ${Units.formatWithUnit(loggedToday.kg, unit)} for today."
         }
         if (plan != null) {
             val stats = PlanMath.stats(plan, entries, today)
@@ -663,7 +656,6 @@ object Format {
         val weighed = when {
             last.date == today.minusDays(1) -> "yesterday $weight"
             last.date < today -> "$weight on ${last.date.format(isoDate)}"
-            last.source == EntrySource.MANUAL -> "today $weight"
             else -> "Health Connect $weight"
         }
         val aim = plan?.let { PlanMath.stats(it, entries, today) }?.let { stats ->

@@ -306,11 +306,15 @@ object Reminder {
         ReminderPrefs.setSnoozedUntil(context, null)
     }
 
-    /** Called the moment the daily alarm reaches the receiver, before anything can fail. */
-    internal fun markDelivered(context: Context) {
+    /**
+     * Called the moment the daily alarm reaches the receiver, before anything can fail.
+     * Returns the day it was for, which is yesterday where Android held an evening's alarm
+     * until after midnight.
+     */
+    internal fun markDelivered(context: Context): LocalDate? =
         ReminderSchedule.delivered(LocalDateTime.now(), ReminderPrefs.armedAt(context))
-            ?.let { ReminderPrefs.setDeliveredAt(context, it) }
-    }
+            ?.also { ReminderPrefs.setDeliveredAt(context, it) }
+            ?.toLocalDate()
 
     /** The same for the snooze, which comes once. */
     internal fun markSnoozeDelivered(context: Context) = ReminderPrefs.setSnoozedUntil(context, null)
@@ -344,15 +348,20 @@ object Reminder {
     }
 
     /**
-     * Post the reminder with today's numbers, unless today has its answer already. Only the
-     * user's own entry is one: a record that sync filled in is Health Connect's word, so the
+     * Post the reminder with today's numbers, unless today has its answer already, or the day
+     * the reminder was [due] on. Only the user's own entry is one: a record that sync filled in is Health Connect's word, so the
      * card comes, says whose word it is, and has the field for the real number.
      *
      * [note] is prepended when an inline reply could not be saved, with the rejected text
      * kept visible as the reply history so the user sees what was refused rather than an
      * unchanged card.
      */
-    suspend fun post(context: Context, note: String? = null, rejectedInput: String? = null) {
+    suspend fun post(
+        context: Context,
+        note: String? = null,
+        rejectedInput: String? = null,
+        due: LocalDate? = null,
+    ) {
         ensureChannel(context)
         if (!canDeliver(context)) {
             Log.w(TAG, "Notifications are blocked; reminder not posted")
@@ -367,7 +376,7 @@ object Reminder {
         }
         val entries = repo.entries()
         val today = LocalDate.now()
-        if (Format.loggedByHandToday(entries, today)) {
+        if (listOfNotNull(today, due).any { Format.loggedByHandToday(entries, it) }) {
             // A card still asking is out of date now. The confirmation of the answer is not.
             if (showing(context)?.confirms() == null) dismiss(context)
             return
@@ -526,8 +535,9 @@ class ReminderReceiver : BroadcastReceiver() {
         // Each alarm is marked off by itself: a snooze that fires after midnight is last
         // night's card, and taken for today's it would let the next process start move
         // today's still-pending alarm to tomorrow.
+        var due: LocalDate? = null
         when (action) {
-            null, Reminder.ACTION_SHOW -> Reminder.markDelivered(app)
+            null, Reminder.ACTION_SHOW -> due = Reminder.markDelivered(app)
             Reminder.ACTION_SHOW_SNOOZED -> Reminder.markSnoozeDelivered(app)
         }
         // goAsync() is only non-null when the system dispatched us; a direct call
@@ -547,7 +557,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         // Tomorrow first: if posting fails, the chain must not.
                         Reminder.rescheduleNow(app)
                         Reminder.syncBeforePosting(app)
-                        Reminder.post(app)
+                        Reminder.post(app, due = due)
                     }
                 }
             } catch (error: Throwable) {

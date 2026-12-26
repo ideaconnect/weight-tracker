@@ -189,6 +189,16 @@ class ReminderScheduleTest {
         assertEquals(todayAtEight.plusDays(1), chain.arm(todayAtEight.minusMinutes(2)))
     }
 
+    /** The phone was a day ahead, and is put right after that day's card came. */
+    @Test
+    fun `a date put back leaves the real morning its reminder`() {
+        val chain = Chain(eight)
+        val tomorrowAtEight = todayAtEight.plusDays(1)
+        chain.arm(tomorrowAtEight.minusHours(1))
+        chain.deliver(tomorrowAtEight)
+        assertEquals(tomorrowAtEight, chain.arm(todayAtEight.plusMinutes(30)))
+    }
+
     // ---- the snooze -----------------------------------------------------------------
 
     @Test
