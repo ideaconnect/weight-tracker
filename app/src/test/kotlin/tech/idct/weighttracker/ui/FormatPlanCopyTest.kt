@@ -297,6 +297,80 @@ class FormatPlanCopyTest {
         )
     }
 
+    @Test
+    fun `a chart of weights without a goal is described as one`() {
+        val from = LocalDate.of(2026, 7, 1)
+        assertEquals(
+            "Weight chart, 2026-07-01 to 2026-08-27, today 2026-08-27, no goal set",
+            Format.chartDescription(null, kg, from, day57, day57),
+        )
+    }
+
+    /** Panned to weeks nobody weighed in on, it was a band and a line and no word about it. */
+    @Test
+    fun `a chart with no weight in view says so`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals(
+            "Weight chart, 2026-07-10 to 2026-07-20, no weights in these days, 0.4 kg ahead of plan",
+            Format.chartDescription(
+                s, kg, LocalDate.of(2026, 7, 10), LocalDate.of(2026, 7, 20), today = null, weighedIn = false,
+            ),
+        )
+    }
+
+    // ---- the day under the finger ----------------------------------------------
+
+    @Test
+    fun `a day is held against the plan's line on that day`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 79.2f))
+        assertEquals(Against("−0.4 vs plan", "0.4 kg ahead of plan", Tone.GOOD), Format.against(s, entry(day57, 79.2f), kg))
+        assertEquals(Against("+0.4 vs plan", "0.4 kg behind plan", Tone.BAD), Format.against(s, entry(day57, 80.0f), kg))
+        assertEquals("−0.9 vs plan", Format.against(s, entry(day57, 79.2f), WeightUnit.LB)?.text)
+        // The line stood at 81.0 kg on day 29.
+        assertEquals("+1.0 vs plan", Format.against(s, entry(start.plusDays(29), 82.0f), kg)?.text)
+    }
+
+    /** "−0.0" in green stood under a header that said "0.0 vs plan". */
+    @Test
+    fun `a day on the line is on plan, and has no colour`() {
+        val s = stats(entry(start, 82.4f), entry(day57, 79.6f))
+        assertEquals(Against("0.0 vs plan", "on plan", Tone.NEUTRAL), Format.against(s, entry(day57, 79.6f), kg))
+        assertEquals("the header says the same", Format.aheadChip(s, kg), Format.against(s, entry(day57, 79.6f), kg)?.text)
+    }
+
+    @Test
+    fun `a day that nothing was asked of is a weight and no more`() {
+        val s = stats(entry(start.minusDays(20), 86f), entry(start, 82.4f), entry(day57, 79.6f))
+        assertNull("before the plan", Format.against(s, entry(start.minusDays(20), 86f), kg))
+        assertNull("the day it began", Format.against(s, entry(start, 82.4f), kg))
+        assertNull("without a deadline", Format.against(undatedAt(80.3f), entry(day57, 80.3f), kg))
+        assertNull("without a goal", Format.against(null, entry(day57, 80.3f), kg))
+    }
+
+    /** "−4.0" in green stood under a header that said "+0.6 vs goal" in amber. */
+    @Test
+    fun `from the day the goal was reached a day is held against the goal`() {
+        val weights = arrayOf(entry(start, 82.4f), entry(day57.minusDays(3), 79f), entry(day57.minusDays(2), 75f), entry(day57, 75.6f))
+        val s = stats(*weights)
+        assertEquals(Against("+0.6 vs goal", "0.6 kg over the goal", Tone.BAD), Format.against(s, weights[3], kg))
+        assertEquals("the header says the same", Format.aheadChip(s, kg), Format.against(s, weights[3], kg)?.text)
+        assertEquals(Against("0.0 vs goal", "at the goal", Tone.NEUTRAL), Format.against(s, weights[2], kg))
+        assertEquals("the day before it was still on its way", "−0.8 vs plan", Format.against(s, weights[1], kg)?.text)
+        val undated = PlanMath.stats(undated, weights.toList(), day57)
+        assertEquals("and a goal without a date is one too", "+0.6 vs goal", Format.against(undated, weights[3], kg)?.text)
+    }
+
+    @Test
+    fun `the legend says what the colour of the readings means`() {
+        assertEquals("Actual", Format.actualLine(stats(entry(start, 82.4f), entry(day57, 79.2f))))
+        assertEquals("Actual · behind", Format.actualLine(stats(entry(start, 82.4f), entry(day57, 80.4f))))
+        val held = entry(start, 82.4f) to entry(day57.minusDays(1), 75f)
+        assertEquals("Actual", Format.actualLine(stats(held.first, held.second, entry(day57, 74.8f))))
+        assertEquals("Actual · over goal", Format.actualLine(stats(held.first, held.second, entry(day57, 75.6f))))
+        assertEquals("no deadline, nothing to be behind of", "Actual", Format.actualLine(undatedAt(83f)))
+        assertEquals("Actual", Format.actualLine(null))
+    }
+
     // ---- the widget headers, said aloud --------------------------------------
 
     @Test
