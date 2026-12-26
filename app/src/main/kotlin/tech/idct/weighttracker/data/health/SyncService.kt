@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import tech.idct.weighttracker.data.repo.WeightRepository
 import tech.idct.weighttracker.domain.Units
+import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.widget.WidgetUpdater
+import tech.idct.weighttracker.work.BackupWorker
 import java.time.LocalDate
 
 /**
@@ -71,13 +73,23 @@ class SyncService(
             if (!repo.settings().healthConnectEnabled) {
                 return@runCatching Result(false, 0, "Health Connect is off")
             }
-            val written = repo.mergeHealthConnectEntries(incoming)
-            repo.updateSettings { it.copy(lastSyncAt = System.currentTimeMillis()) }
-            repaint(context)
-            Result(true, written)
+            store(incoming, repaint)
         }.getOrElse { error ->
             Log.w("SyncService", "Health Connect sync failed", error)
             Result(false, 0, error.message ?: "Sync failed")
         }
+    }
+
+    /** What was read goes into the history, and from there to the widgets and the backup. */
+    internal suspend fun store(
+        incoming: List<WeightEntry>,
+        repaint: suspend (Context) -> Unit = WidgetUpdater::updateAll,
+    ): Result {
+        val merged = repo.mergeHealthConnectEntries(incoming)
+        repo.updateSettings { it.copy(lastSyncAt = System.currentTimeMillis()) }
+        repaint(context)
+        // Most syncs run with the app closed, and then nobody else notices a new weight.
+        if (BackupWorker.due(merged.changed, repo.settings())) BackupWorker.enqueue(context)
+        return Result(true, merged.newDays)
     }
 }

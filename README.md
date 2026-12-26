@@ -241,23 +241,23 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-Ninety-five scenarios drive the real UI on an emulator — accounts (sign-up with the
-emailed code, login, password reset and change, email change, deletion), the backup
-round trip, Health Connect in both directions, manual logging, widget placement (in both
-status colours), deleting all data, the daily reminder (its screen, clock picker and
-preview, the permissions Android withholds, the notification with its inline reply and
-snooze, and the tap that opens the log sheet), the chart's ranges and gestures read back
-from its own axis, the two chart-carrying widgets, every widget and every main screen
-read out the way a screen reader reads them, the weigh-in a plan has to start from, and
-the plan verdicts including both endings — the trophy and the missed deadline — and a
-plan that stops and resumes, plus the paths people hit by accident: a wrong password, a
-wrong code, a resend, and signing up with an address that already has an account. The
-account's server is a stand-in on the phone, which can also lose an answer or hold it
-back; `--real-server` runs the same scenarios against the Supabase project. Every
-scenario has a stand-in for Google's consent service too, because the real one puts a
-form over Home when the machine is in Europe; `ads-google-form` is the one that shows
-the real form. Each scenario captures screenshots as it goes, and every account it
-creates is deleted afterwards even if it fails.
+A hundred and eighteen scenarios drive the real UI on an emulator — accounts (sign-up
+with the emailed code, login, password reset and change, email change, deletion), the
+backup round trip, Health Connect in both directions, manual logging, widget placement
+(in both status colours), deleting all data, the daily reminder (its screen, clock
+picker and preview, the permissions Android withholds, the notification with its inline
+reply and snooze, and the tap that opens the log sheet), the chart's ranges and gestures
+read back from its own axis, the two chart-carrying widgets, every widget and every main
+screen read out the way a screen reader reads them, the weigh-in a plan has to start
+from, and the plan verdicts including both endings — the trophy and the missed deadline
+— and a plan that stops and resumes, plus the paths people hit by accident: a wrong
+password, a wrong code, a resend, and signing up with an address that already has an
+account. The account's server is a stand-in on the phone, which can also refuse, lose an
+answer or hold it back; `--real-server` runs the same scenarios against the Supabase
+project. Every scenario has a stand-in for Google's consent service too, because the
+real one puts a form over Home when the machine is in Europe; `ads-google-form` is the
+one that shows the real form. Each scenario captures screenshots as it goes, and every
+account it creates is deleted afterwards even if it fails.
 
 Sixteen of them are temporal: they move the emulator's clock across the life of the plan
 and then only watch. `temporal-plan` walks day 57 to day 92 without logging anything:
@@ -329,10 +329,9 @@ em-dash (house style for the site is plain English without them).
 
 ## Before a public release
 
-`docs/production-checklist.md` lists what is configured for development
-convenience and has to change first — the testing-only edge function, the raised
-email rate limits, a signing key, and Play's account-deletion and privacy
-requirements.
+`docs/production-checklist.md` lists what is configured for development convenience and
+has to change first — the testing-only edge function, a signing key, and Play's
+account-deletion and privacy requirements.
 
 ## Still open
 

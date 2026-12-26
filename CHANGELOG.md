@@ -1064,6 +1064,48 @@ Five things asked for after living with the app on a phone.
   changed and that notifications are blocked, and the two links on that screen are as
   tall as every other control.
 
+- **A deleted backup stays deleted.** The switch stayed on, so the next return to the
+  app put everything back. Clearing the backed-up data now switches the backup off and
+  says so.
+
+- **Signing out is for this phone only.** It ended the session on every other phone too
+  and stopped its backup. A new password still signs the others out.
+
+- **The phone knows its own backup.** After signing out and in again it was offered as
+  another device's, and taking it lost what had been logged since. Where the two copies
+  really differ, the question now gives the date and the number of weights of both, and
+  calls neither of them the newer one.
+
+- **Nothing is sent when nothing changed.** Every return to the app fetched and sent the
+  whole history. It now asks for a few bytes and uploads only a change, of the plan or
+  the unit as well.
+
+- **Weights that arrive with the app closed are backed up.** A weight from a background
+  sync waited until somebody opened the app.
+
+- **Settings says when the last backup was.** After a week without a good one it names
+  that day in place of "backup on". A new account is asked once whether to back up.
+
+- **A restore brings the unit back.** Somebody who weighs in pounds saw kilograms on the
+  new phone. A backup made before this version changes nothing about the unit.
+
+- **Account steps no longer fail without a word.** Signing up twice kept the first
+  password, a reset could end with the old one, and a code was promised that had not
+  been sent. A failed deletion shows its reason, and back on a question closes the
+  question and not the screen.
+
+- **"Delete all data" says what stays.** With an account it did not mention the copy on
+  the server. It now says that the copy stays and where to clear it.
+
+- **An export replaces the file it is saved over.** A shorter history could leave the
+  last rows of the old file at its end, in another unit. A file that could not be opened
+  was called saved.
+
+- **Codes are harder to guess, and the next backend accepts backups.** A code is good
+  for 15 minutes, with 30 tries in five minutes. The limits for the tests were what
+  production would have got. A new migration grants the rights a new Supabase project no
+  longer gives by itself, and refuses a backup of 2 MB or more.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

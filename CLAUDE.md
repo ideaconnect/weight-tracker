@@ -513,13 +513,14 @@ and not about the plan, on Home, the 4x2 and the gallery.
   The back stack is also null for a moment after a rebuild, and that is not a destination.
 - Back is `leave(route)`, never a bare `popBackStack()`. A screen can be tapped while it
   fades out, and the second pop took the one underneath as well. `back-twice` is the test.
-- Whatever waited for a server or for Health Connect looks again before it writes. "Delete
-  all data" during a token refresh signed the account back in on an empty phone, during an
-  upload it let that phone replace the cloud copy, and during a restore everything came back.
-  `BackupService.forgotten` counts the times the tie to the cloud copy was cut, because "is
-  this account signed in" is true again as soon as somebody signs back in.
-  `delete-during-upload` and `delete-during-restore` hold the stand-in server's answers back
-  to walk it.
+- Whatever waited for a server or for Health Connect looks again before it writes.
+  "Delete all data" during a token refresh signed the account back in on an empty phone,
+  during an upload it let that phone replace the cloud copy, and during a restore
+  everything came back. `BackupService.cuts` counts the times the tie to the cloud copy
+  was cut, because "is this account signed in" is true again as soon as somebody signs
+  back in. What is stored about the copy is written through `ifStillTied`, which checks
+  that count. `delete-during-upload` and `delete-during-restore` hold the stand-in
+  server's answers back to walk it.
 - Deleting a day is not just removing a row: §4 writes a tombstone, so the day is
   held empty against the next sync until it is logged by hand again. It used to be
   one tap on a bin icon with a toast saying "Entry removed" — irreversible, with a
@@ -691,11 +692,29 @@ and not about the plan, on Home, the 4x2 and the gallery.
 - A refresh that fails ends the session only when the server says by name that it is over
   (`SupabaseAuth.endsSession`). Any 4xx used to, so "too many requests" signed people out
   and switched their backup off.
-- A backup conflict stands until somebody chooses: `backupConflict` is what Settings says
-  "Backup paused" from, and "Decide later" only puts the question off until the next visit
-  to Account. The toast is for an automatic upload, once per foreign copy. A copy carrying
-  the `uploadId` this phone sent last is its own, whatever its time says: the answer to an
-  upload can be lost after the row is written.
+- A backup conflict stands until somebody chooses: `backupConflict` is what Settings
+  says "Backup paused" from, and "Decide later" only puts the question off until the
+  next visit to Account. The toast is for an automatic upload, once per foreign copy,
+  and the dialog gives the date and size of both copies without calling either the newer
+  one: nobody has checked that. A copy carrying the `uploadId` this phone sent last is
+  its own, whatever its time says: the answer to an upload can be lost after the row is
+  written. The id outlives a sign-out and a session that ended (`onSignedOut`); only
+  "Delete all data" and deleting the account forget it (`forgetCopy`).
+- A backup is sent when `BackupPayload.fingerprint` differs from the last one sent, and
+  the look before it asks for `updated_at` and `uploadId` only. So the row's time
+  (`lastBackupAt`, the one printed) can be weeks old while the copy is complete. For how
+  long nobody could tell is `lastGoodAt`, and `Format.accountLine` judges by that one. A
+  field added to the payload is part of the fingerprint by itself; bump
+  `BackupPayload.VERSION` only when an older app could not do without it.
+- Clearing the copy switches the backup off, or the next change puts it back. Whether
+  the backup is on is asked with the lock held (`backupIfOn`), because what held the
+  lock may have been the clearing.
+- A right code signs in, and the password is saved by a second call. The Account screen
+  therefore changes its panel only when the whole step is over, and `passwordUnsaved`
+  brings the form back when the second half failed. Sign-up saves the password as well:
+  for an address that was never verified the server keeps the first one without a word.
+- `logout` without a scope ends every session of the account. `signOut` sends
+  `scope=local`, a new password `scope=others`.
 - `BillingManager.connect` is called on every return to the app and whenever the paywall
   opens, because a connection that failed or dropped stays closed until somebody opens it.
   The library's `enableAutoServiceReconnection` is not the shortcut it looks like: with it
@@ -710,10 +729,12 @@ and not about the plan, on Home, the 4x2 and the gallery.
   (`conclusive`). No emulator can buy anything, so no test reaches that half; `noteFromPlay`
   is where a test says what Play would.
 - Every account scenario runs against `StandInServer`, a server on the phone itself
-  (`SupabaseClient.urlForTests`, plain http to 127.0.0.1 in debug only). It keeps accounts,
-  sessions and one backup each, and it can lose or hold back an answer, which the real one
-  cannot be asked to do. `run.py --real-server` takes the real project instead, and
-  `verify_backend.py` is what holds that one to the same contract.
+  (`SupabaseClient.urlForTests`, plain http to 127.0.0.1 in debug only). It keeps
+  accounts, sessions and one backup each, honours logout scopes and `select=`, and lists
+  what it was asked with the bytes both ways (`asked`). It can refuse, lose or hold back
+  an answer, which the real one cannot be asked to do. `run.py --real-server` takes the
+  real project instead, and `verify_backend.py` is what holds that one to the same
+  contract.
 - Whether a phone can read health data in the background is asked of Health
   Connect (`HealthConnectFeatures.getFeatureStatus`), never inferred from
   `SDK_INT`. The feature ships in the Health Connect module, not the platform: its
@@ -787,15 +808,16 @@ in `run.py`.
 
 ## Configuration
 
-`app/src/main/res/values/config.xml` holds the Play product ID and the
-Supabase URL and publishable key. Values may be empty or placeholder; the app
-degrades gracefully and says so rather than failing. The Supabase project
-lives in `supabase/` (schema migrations, auth config, one edge function);
-`e2e/verify_backend.py` proves the backend contract, and `secrets/` (never
-committed) holds the admin secret the E2E tooling uses. The real AdMob IDs live
-in `secrets/admob.env` (`APP_ID` into the manifest placeholder, `AD_ID` into the
-release `BuildConfig`); debug builds and checkouts without that file use
-Google's public test values. Do not commit real credentials.
+`app/src/main/res/values/config.xml` holds the Play product ID and the Supabase URL and
+publishable key. Values may be empty or placeholder; the app degrades gracefully and
+says so rather than failing. The Supabase project lives in `supabase/` (schema
+migrations, auth config, one edge function); `e2e/check_config.py` holds the limits, the
+lifetime of a code and the grants without a server, `e2e/verify_backend.py` proves the
+backend contract against a real one, and `secrets/` (never committed) holds the admin
+secret the E2E tooling uses. The real AdMob IDs live in `secrets/admob.env` (`APP_ID`
+into the manifest placeholder, `AD_ID` into the release `BuildConfig`); debug builds and
+checkouts without that file use Google's public test values. Do not commit real
+credentials.
 
 ## Copy
 

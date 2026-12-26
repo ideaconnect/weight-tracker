@@ -253,7 +253,7 @@ class BillingManager(
         if (result.responseCode !in left) purchaseFailed(result)
     }
 
-    private fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
+    internal fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
         when (result.responseCode) {
             BillingClient.BillingResponseCode.OK ->
                 if (take(purchases.orEmpty(), conclusive = false)) _state.update { it.copy(owned = true) }

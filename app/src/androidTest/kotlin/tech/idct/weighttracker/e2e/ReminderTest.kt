@@ -28,6 +28,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,7 +52,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import kotlin.math.abs
 
 /**
  * Section 9, end to end: the screen that switches the reminder on, the
@@ -78,17 +78,6 @@ class ReminderTest : ReminderTestBase() {
 
     private fun send(action: String) =
         app.sendBroadcast(Intent(app, ReminderReceiver::class.java).setAction(action))
-
-    /** The receiver, exactly as SystemUI would send it an inline reply. */
-    private fun replyInline(text: String) {
-        val intent = Intent(app, ReminderReceiver::class.java).setAction(Reminder.ACTION_LOG)
-        RemoteInput.addResultsToIntent(
-            arrayOf(RemoteInput.Builder(Reminder.KEY_WEIGHT_INPUT).build()),
-            intent,
-            bundleOf(Reminder.KEY_WEIGHT_INPUT to text),
-        )
-        app.sendBroadcast(intent)
-    }
 
     private fun expectedBody(): String = runBlocking {
         Format.reminderBody(repo.entries(), repo.plan(), repo.settings().unit, LocalDate.now())
