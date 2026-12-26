@@ -122,7 +122,7 @@ class NavigationTest : E2eTestBase() {
         tapTab("Plan")
         tap("Set a goal")
         waitFor("76.0")
-        tapByDescription("Lower the target by 0.5")
+        tapByDescription("Lower by 0.5")
         waitFor("75.5")
         rebuildScreen()
         waitFor("75.5")

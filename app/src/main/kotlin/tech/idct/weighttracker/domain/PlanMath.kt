@@ -2,6 +2,7 @@ package tech.idct.weighttracker.domain
 
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -401,6 +402,18 @@ object PlanMath {
      */
     const val HOLD_BEFORE_NEW_GOAL_DAYS = 14
 
+    /** How far below the last weight a first plan opens, and the least a date is offered for. */
+    private const val FIRST_GOAL_KG = 5f
+
+    /**
+     * The paces a plan can be set to and dates are offered for, in kg a week. The fastest is
+     * still under [STEEP_KCAL], so nothing the app offers by itself is a hard plan.
+     */
+    val OFFERED_PACES = listOf(0.7f, 0.5f, 0.34f, GENTLE_KG_PER_WEEK)
+
+    /** Up to here a date is offered as so many weeks from today, and after it as the end of a month. */
+    private const val OFFERED_IN_WEEKS_DAYS = 56
+
     /** How far back the pace is measured: six weeks. See [trend]. */
     private const val TREND_WINDOW_DAYS = 42L
 
@@ -784,6 +797,59 @@ object PlanMath {
         )
     }
 
+    /** [stats] as they will be once [kg] is saved for [today]. */
+    fun statsWith(kg: Float, plan: Plan, entries: List<WeightEntry>, today: LocalDate): PlanStats {
+        val weighed = entries.filter { it.date != today } + WeightEntry(today, kg, EntrySource.MANUAL)
+        return stats(plan, weighed.sortedBy { it.date }, today)
+    }
+
+    // ---- what the editor offers ----------------------------------------------
+
+    /** The goal a first plan opens on. */
+    fun firstGoal(currentKg: Float, unit: WeightUnit): Float = Units.onHalf(currentKg - FIRST_GOAL_KG, unit)
+
+    /**
+     * The goal after a reached one: 2 kg or 5 lb further the same way, from the goal or from the
+     * weight that has already gone past it. The old goal itself is no plan any more, and from a
+     * weight a little past it one in the other direction.
+     */
+    fun nextGoal(stats: PlanStats, unit: WeightUnit): Float {
+        val losing = stats.direction > 0f
+        val from = if (losing) min(stats.targetKg, stats.currentKg) else max(stats.targetKg, stats.currentKg)
+        val further = if (unit == WeightUnit.KG) 2f else Units.fromDisplay(5f, unit)
+        return Units.onHalf(from - further * stats.direction, unit)
+    }
+
+    /**
+     * Four dates for a goal of [targetKg], one for each of [OFFERED_PACES] and never sooner than
+     * it needs, so none of them is refused. A pace is kept from [currentKg] today, and by the
+     * plan's own line, which begins at [startKg] on [startDate].
+     *
+     * Without a distance to go by they are the dates of a first plan.
+     */
+    fun dateOptions(
+        startDate: LocalDate,
+        startKg: Float,
+        currentKg: Float,
+        targetKg: Float,
+        today: LocalDate,
+    ): List<LocalDate> {
+        fun arrival(from: LocalDate, kg: Float, perWeek: Float) = from.plusDays(ceil(kg / perWeek * 7f).toLong())
+        val nowhere = validateTarget(startKg, targetKg) != null
+        val left = if (nowhere) FIRST_GOAL_KG else abs(currentKg - targetKg)
+        return OFFERED_PACES.fold(emptyList()) { dates, perWeek ->
+            val inTime = maxOf(arrival(today, left, perWeek), arrival(startDate, abs(startKg - targetKg), perWeek))
+            dates + roundDate(maxOf(inTime, (dates.lastOrNull() ?: today).plusDays(1)), today)
+        }
+    }
+
+    /** The first date from [day] on that is a whole number of weeks away, or the end of a month. */
+    private fun roundDate(day: LocalDate, today: LocalDate): LocalDate {
+        val days = dayIndex(today, day)
+        return if (days <= OFFERED_IN_WEEKS_DAYS) today.plusWeeks((days + 6) / 7L)
+        else day.with(TemporalAdjusters.lastDayOfMonth())
+    }
+
     /**
      * §3: startDate and startKg are "pinned when the plan is created", so a new plan
      * begins TODAY, at the weight the user is at today.
@@ -863,12 +929,10 @@ object PlanMath {
      */
     fun startedFrom(plan: Plan, kg: Float): Plan? {
         val moved = plan.copy(startKg = kg)
-        val before = stats(plan, emptyList(), plan.startDate)
-        val after = stats(moved, emptyList(), plan.startDate)
         return moved.takeIf {
             validateTarget(kg, plan.targetKg) == null &&
-                after.direction == before.direction &&
-                after.pace != PlanPace.OUT_OF_REACH
+                directionOf(moved) == directionOf(plan) &&
+                asked(moved).pace != PlanPace.OUT_OF_REACH
         }
     }
 
@@ -897,12 +961,12 @@ object PlanMath {
     }
 
     /**
-     * The grade a draft would have, before it is a plan.
-     *
-     * Built the way the plan really would be and read the way every other surface
-     * reads it — [newPlan], then [stats] on its own first day with nothing logged —
-     * so the editor cannot quote a figure the home screen will not repeat tomorrow.
+     * What [plan] asks for: read as every surface reads it, on its own first day with nothing
+     * logged, so what is said about it before it starts is what Home says that morning.
      */
+    fun asked(plan: Plan): PlanStats = stats(plan, emptyList(), plan.startDate)
+
+    /** The grade a draft would have, before it is a plan. */
     fun draftStats(
         today: LocalDate,
         startKg: Float,
@@ -910,11 +974,7 @@ object PlanMath {
         mode: PlanMode,
         targetDate: LocalDate?,
         ratePerWeek: Float?,
-    ): PlanStats = stats(
-        plan = newPlan(today, startKg, targetKg, mode, targetDate, ratePerWeek),
-        entries = emptyList(),
-        today = today,
-    )
+    ): PlanStats = asked(newPlan(today, startKg, targetKg, mode, targetDate, ratePerWeek))
 
     /**
      * The soonest target date at which this weight change stops being out of reach.

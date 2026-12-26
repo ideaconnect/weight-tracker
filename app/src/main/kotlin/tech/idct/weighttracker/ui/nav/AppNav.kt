@@ -117,6 +117,7 @@ import tech.idct.weighttracker.ui.screens.StartWeightDialog
 import tech.idct.weighttracker.ui.screens.SuccessScreen
 import tech.idct.weighttracker.ui.screens.WidgetInfoDialog
 import tech.idct.weighttracker.ui.screens.WidgetsScreen
+import tech.idct.weighttracker.ui.startFrom
 import tech.idct.weighttracker.ui.theme.WeightTrackerTheme
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
@@ -346,7 +347,7 @@ fun WeightTrackerApp(
             val todays = PlanMath.todaysEntry(state.entries, state.today)
             val need = PlanMath.startWeightNeed(state.entries, state.today)
             if (need == StartWeightNeed.READY && todays != null) {
-                if (viewModel.startPlan(draft, todays.kg) == null) leaveEditor()
+                if (viewModel.startPlan(draft, todays.kg)) leaveEditor()
             } else {
                 viewModel.openOverlay(Overlay.StartPlan(draft))
             }
@@ -449,10 +450,7 @@ fun WeightTrackerApp(
                                 state = state,
                                 restart = backStack.arguments?.getBoolean("restart") == true,
                                 onBack = { navController.leave(Routes.PLAN_EDIT_ARG) },
-                                onSave = { target, mode, date, rate ->
-                                    viewModel.savePlan(target, mode, date, rate)
-                                    leaveEditor()
-                                },
+                                onSave = { if (viewModel.savePlan(it)) leaveEditor() },
                                 onStart = startDraft,
                             )
                         }
@@ -705,17 +703,15 @@ fun WeightTrackerApp(
                         StartWeightDialog(
                             need = PlanMath.startWeightNeed(state.entries, state.today),
                             syncedKg = todays?.takeIf { it.source != EntrySource.MANUAL }?.kg,
-                            turnedTowardsKg = pending.draft.targetKg.takeIf { pending.turned },
                             lastKnownKg = state.currentKg,
                             unit = state.settings.unit,
                             today = state.today,
                             healthConnected = healthState.syncOnOpen(state.settings) == SyncState.ON,
                             syncing = viewModel.syncing,
+                            startFrom = { pending.draft.startFrom(it, state.plan, state.entries, state.today) },
                             onSyncNow = { viewModel.syncNow() },
                             onConfirm = { kg ->
-                                // Only on a plan that really started: a weight the target
-                                // rules out leaves the dialog up with the reason on screen.
-                                if (viewModel.startPlan(pending.draft, kg) == null) leaveEditor()
+                                if (viewModel.startPlan(pending.draft, kg)) leaveEditor()
                             },
                             onDismiss = viewModel::dismissOverlay,
                         )

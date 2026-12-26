@@ -205,6 +205,27 @@ object Format {
         "a plan to ${if (startKg > targetKg) "lose" else "gain"} " +
             Units.formatWithUnit(abs(startKg - targetKg), unit)
 
+    /** The same as a sentence, with the day it is [by] where that is news: "A plan to lose 7.4 kg." */
+    fun planSentence(plan: Plan, unit: WeightUnit, by: LocalDate? = null): String =
+        planAim(plan.startKg, plan.targetKg, unit).replaceFirstChar { it.uppercaseChar() } +
+            by?.let { " by ${it.format(isoDate)}" }.orEmpty() + "."
+
+    /** For a plan whose first weight turned out to be on the other side of its goal. */
+    fun turnedRound(plan: Plan, unit: WeightUnit): String =
+        "Your goal is ${Units.formatWithUnit(plan.targetKg, unit)}, so from " +
+            "${Units.formatWithUnit(plan.startKg, unit)} this is ${planAim(plan.startKg, plan.targetKg, unit)}."
+
+    /**
+     * Before today's weight is saved for a stopped plan that needs no successor any more. A
+     * weight past the goal is one that reached it.
+     */
+    fun planGoesOn(stats: PlanStats, unit: WeightUnit): String {
+        val weight = Units.formatWithUnit(stats.currentKg, unit)
+        return if (stats.reached) "At $weight you have reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)}."
+        else "At $weight you are back within ${Units.formatWithUnit(PlanMath.TOLERANCE_KG, unit)} " +
+            "of your plan's line, so that plan goes on."
+    }
+
     /**
      * The goal, named at the edge of a chart that does not reach it: "80.0 goal →". A
      * dated goal is further along; an undated one is further down, or up to gain.
@@ -534,9 +555,6 @@ object Format {
             }
         }
     }
-
-    /** [draftEnergy] said aloud, and null on exactly the same terms. */
-    fun spokenDraftEnergy(stats: PlanStats): String? = draftEnergy(stats)?.let(::aloud)
 
     /** The widget-sized version: "−370 kcal / day" for a deficit, "+" for a surplus. */
     fun kcalCompact(stats: PlanStats): String? {
@@ -902,7 +920,7 @@ object Format {
 
     /** Its pace, and where that pace came from. */
     fun suggestedPace(suggested: SuggestedPlan, unit: WeightUnit): String {
-        val draft = PlanMath.stats(suggested.plan, emptyList(), suggested.plan.startDate)
+        val draft = PlanMath.asked(suggested.plan)
         val why = when (suggested.basis) {
             PaceBasis.OWN -> "the pace you have kept so far"
             PaceBasis.GENTLER -> "gentler than before"

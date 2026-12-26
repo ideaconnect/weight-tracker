@@ -169,6 +169,16 @@ class WeightRepository(private val db: AppDatabase) {
 
     suspend fun savePlan(plan: Plan) = db.plans().put(plan.toRow())
 
+    /**
+     * Puts [plan] in place of the one there was and saves the weight it starts from as that
+     * day's. In one transaction: in between, that weight would be read against the old plan,
+     * and could meet its goal.
+     */
+    suspend fun startPlan(plan: Plan) = db.withTransaction {
+        savePlan(plan)
+        saveManualEntry(plan.startDate, plan.startKg)
+    }
+
     // ---- settings ----------------------------------------------------------
 
     /** What a phone without settings starts with, before and after "Delete all data" alike. */

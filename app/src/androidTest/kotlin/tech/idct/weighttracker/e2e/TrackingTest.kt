@@ -135,6 +135,7 @@ class TrackingTest : E2eTestBase() {
         waitFor("Set a goal")
         tap("Set a goal")
         waitFor("Target weight")
+        waitFor("Starts today. You will be asked what you weigh.")
         screenshot("goal-with-nothing-logged")
 
         tapInScroll("Start this plan")
@@ -159,10 +160,11 @@ class TrackingTest : E2eTestBase() {
 
     /**
      * Weighed on the other side of the goal, the plan runs the other way. The dialog names the
-     * plan it is now, and starts that: refused, somebody back over an old goal had no way on.
+     * plan it is now, as long as it is that one, and starts it: refused, somebody back over an
+     * old goal had no way on.
      */
     @Test
-    fun aPlanThatTurnsRoundAsksOnce() {
+    fun aPlanThatTurnsRoundSaysSo() {
         resetApp(seed = false)
         runBlocking {
             repo.saveManualEntry(LocalDate.now().minusDays(30), 80f)
@@ -174,17 +176,22 @@ class TrackingTest : E2eTestBase() {
         tapInScroll("Start this plan") // from 80.0, the goal opens at 75.0
         waitFor("What do you weigh today?")
         repeat(6) { tap("−1.0") }
-        tap("Start from 74.0 kg")
         waitFor("Your goal is 75.0 kg, so from 74.0 kg this is a plan to gain 1.0 kg.")
-        assertEquals("not started yet", null, runBlocking { repo.plan() })
         screenshot("a-plan-to-gain-now")
+        // At the goal there is no plan, and past it again it is the one that was drawn up.
+        tap("+1.0")
+        waitFor("Target is the same as your starting weight.")
+        tap("+1.0")
+        waitFor("Start from 76.0 kg")
+        assertNotVisible("Your goal is 75.0 kg")
+        repeat(2) { tap("−1.0") }
         tap("Start a plan to gain 1.0 kg")
         waitFor("Left to go")
         runBlocking {
             assertEquals(74.0f, repo.plan()!!.startKg, 0.001f)
             assertEquals(75.0f, repo.plan()!!.targetKg, 0.001f)
         }
-        screenshot("started-on-the-second-tap")
+        screenshot("the-plan-to-gain-runs")
     }
 
     /** Once at the goal exactly, back over it now, and the same goal again. */
@@ -204,11 +211,17 @@ class TrackingTest : E2eTestBase() {
         tapTab("Plan")
         tap("New plan")
         waitFor("A new plan")
+        // Reached, it offers the goal after it. The old one is a few taps away.
+        waitFor("73.0")
+        repeat(4) { tapByDescription("Raise by 0.5") }
+        waitFor("75.0")
+        assertNotVisible("0.00")
         screenshot("the-goal-is-the-last-weight")
         tapInScroll("Start this plan")
         waitFor("What do you weigh today?")
         repeat(2) { tap("+1.0") }
         tap("+0.5")
+        waitFor("A plan to lose 2.5 kg by ", substring = true)
         tap("Start from 77.5 kg")
         waitFor("Left to go")
         assertEquals(77.5f, runBlocking { repo.plan()!!.startKg }, 0.001f)
@@ -277,6 +290,7 @@ class TrackingTest : E2eTestBase() {
         // The original goal is carried over, and the start begins again from today, at a
         // pace worked out from what is left: weeks for 0.7 kg, not two months.
         waitFor(suggested.targetDate!!.format(Format.isoDate), substring = true)
+        waitFor("A plan to lose 0.7 kg. Starts today, from the 75.7 kg you logged.")
         screenshot("new-plan-for-the-same-goal")
         tapInScroll("Start this plan")
 
@@ -564,6 +578,8 @@ class TrackingTest : E2eTestBase() {
         compose.onNodeWithTag("success-new-goal").performClick()
         waitFor("A new plan")
         assertNotVisible("You did it")
+        // 5 lb further, on a half: 75.0 kg is 165.3 lb.
+        waitFor("160.5")
         screenshot("the-next-goal")
         assertEquals("shown once", runBlocking { repo.plan()!!.key }, runBlocking { repo.settings().celebratedPlanKey })
     }
