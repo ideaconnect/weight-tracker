@@ -138,7 +138,7 @@ fun DialogPanel(
 }
 
 @Composable
-private fun IconTile(icon: ImageVector, tint: Color) {
+internal fun IconTile(icon: ImageVector, tint: Color) {
     val colors = WtTheme.colors
     Box(
         modifier = Modifier
@@ -191,10 +191,8 @@ fun WidgetInfoDialog(
                 .clip(RoundedCornerShape(WtDimens.rowRadius))
                 .background(colors.outline)
                 .border(WtDimens.hairline, colors.outline, RoundedCornerShape(WtDimens.rowRadius)),
-            verticalArrangement = Arrangement.spacedBy(WtDimens.hairline),
         ) {
             InfoRow(WtIcons.TouchApp, "Long-press the home screen → Widgets → Weight Tracker")
-            InfoRow(WtIcons.AddToHomeScreen, "Or tap a widget here and add it from the app")
         }
     }
 }

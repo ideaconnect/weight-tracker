@@ -392,6 +392,20 @@ class LayoutTest : E2eTestBase() {
         waitUntilGone("Save")
     }
 
+    /** Text at the top of a tab, which must not jump on the way from one to the next. */
+    @Test
+    fun theTitlesOfTheTabsStandAtOneHeight() {
+        resetApp(seed = true)
+        launchApp()
+        val heights = listOf("History", "Plan", "Settings").associateWith { tab ->
+            tapTab(tab)
+            // The bar has the word as well, further down.
+            nodes(hasText(tab), merged = false).minOf { it.boundsInRoot.top }
+        }
+        // To the pixel that rounding can make.
+        assertTrue("$heights", heights.values.max() - heights.values.min() < 1.5f)
+    }
+
     private fun assertNarrow(where: String, limit: Dp = 600.dp) {
         compose.waitForIdle()
         val wide = nodes(hasClickAction() or SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))

@@ -287,7 +287,7 @@ SCENARIOS = [
      "Every sheet, dialog and screen on the smallest phone at one and a half times and twice the "
      "text size: each button is there and 44 dp high, and no text is cut or broken inside a word "
      "or a figure. The log sheet in half of a split screen, and a tablet on which nothing is "
-     "stretched across. Both endings stand above the system's buttons."),
+     "stretched across. Both endings stand above the system's buttons, and the titles of the tabs at one height."),
     ("widget-speech", "WidgetSpeechTest",
      "Every widget rendered as a launcher would inflate it, then read the way a screen reader "
      "reads it: nothing written as symbols is left to be read as symbols, the ring and both "
