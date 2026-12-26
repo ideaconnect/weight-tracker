@@ -194,6 +194,7 @@ class ScreensTest : E2eTestBase() {
 
     @Test
     fun theAccount() {
+        val address = "delivered+e2e.screens.a-long-address@resend.dev"
         standInAccount()
         resetApp(seed = true)
         launchApp()
@@ -203,18 +204,23 @@ class ScreensTest : E2eTestBase() {
         page("account-signed-out")
         tap("Create an account")
         page("account-create")
-        typeInto("EMAIL", "delivered+e2e.screens.a-long-address@resend.dev")
+        typeInto("EMAIL", address)
         typeInto("PASSWORD · AT LEAST 6 CHARACTERS", "screens-pass-1")
         tap("Create account")
         waitFor("Check your email")
         page("account-code")
-        typeInto("CODE", server.admin("generate_otp", mapOf(
-            "email" to "delivered+e2e.screens.a-long-address@resend.dev", "type" to "signup",
-        )).getString("email_otp"))
+        typeInto("CODE", waitForCode(address, "signup"))
         tap("Verify")
+        waitFor("Back up your weights to this account?")
+        screenshot("account-question")
+        answerBackupQuestion(yes = false)
         waitFor("Verified")
-        waitUntilGone("Verifying…")
         page("account-signed-in")
+        // A copy this phone does not know, and the question which of the two to keep.
+        server.holdsAnotherDevicesCopy(address)
+        compose.onNodeWithTag("backupSwitch").performScrollTo().performClick()
+        waitFor("The backup and this phone differ")
+        screenshot("account-two-copies")
     }
 
     @Test

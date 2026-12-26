@@ -5,14 +5,10 @@ import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
 
 /** The backup round trip: automatic upload, manual restore, manual clear. */
 class BackupTest : E2eTestBase() {
-
-    private fun openAccount() {
-        tapTab("Settings")
-        tap("Account & backup")
-    }
 
     @Test
     fun backup() {
@@ -90,7 +86,8 @@ class BackupTest : E2eTestBase() {
         waitFor("Delete the backed-up data?")
         screenshot("clear-confirm")
         tap("Delete the backup")
-        pollUntil { serverBackup(email) == null }
+        waitFor("Backed-up data deleted, backup is off")
+        assertEquals("the row is gone", null, serverBackup(email))
         waitFor("No backup yet")
         assertEquals(seeded, runBlocking { repo.entries().size })
         screenshot("after-clear")
@@ -123,7 +120,9 @@ class BackupTest : E2eTestBase() {
         waitFor("Last backup date:")
         compose.onNodeWithTag("backupSwitch").performClick()
 
-        waitFor("Another device backed up more recently")
+        waitFor("The backup and this phone differ")
+        waitFor("holds $seeded weights, the last from ${LocalDate.now()}", substring = true)
+        waitFor("This phone holds no weights.", substring = true)
         screenshot("conflict-offered")
         assertEquals(
             "the stored backup must be untouched while the question is open",
@@ -131,7 +130,7 @@ class BackupTest : E2eTestBase() {
             serverBackup(email)!!.getJSONObject("payload").getJSONArray("entries").length(),
         )
 
-        tap("Restore that backup instead")
+        tap("Keep the backup")
         pollUntil { runBlocking { repo.entries().size } == seeded }
         screenshot("restored-instead-of-clobbered")
         assertEquals(

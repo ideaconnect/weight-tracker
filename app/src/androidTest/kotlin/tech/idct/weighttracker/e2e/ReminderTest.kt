@@ -8,8 +8,6 @@ import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.core.app.RemoteInput
-import androidx.core.os.bundleOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,17 +50,6 @@ class ReminderTest : E2eTestBase() {
         }
     }
 
-    /**
-     * Whether an alarm under [action] is pending. Only a pending entry has its
-     * `tag=` line followed by the `type=… origWhen=` line; the removal history
-     * repeats the tag, so a plain contains() would never see a cancel.
-     */
-    private fun pendingAlarm(action: String): Boolean {
-        val dump = device.executeShellCommand("dumpsys alarm")
-        return Regex("""tag=\*walarm\*:${Regex.escape(action)}\s*\n\s*type=RTC_WAKEUP origWhen=""")
-            .containsMatchIn(dump)
-    }
-
     private fun waitForReminder(timeoutMs: Long = 15_000, condition: (StatusBarNotification) -> Boolean): StatusBarNotification {
         var found: StatusBarNotification? = null
         pollUntil(timeoutMs, 500) {
@@ -70,17 +57,6 @@ class ReminderTest : E2eTestBase() {
             found != null
         }
         return found!!
-    }
-
-    /** The receiver, exactly as SystemUI would send it an inline reply. */
-    private fun replyInline(text: String) {
-        val intent = Intent(app, ReminderReceiver::class.java).setAction(Reminder.ACTION_LOG)
-        RemoteInput.addResultsToIntent(
-            arrayOf(RemoteInput.Builder(Reminder.KEY_WEIGHT_INPUT).build()),
-            intent,
-            bundleOf(Reminder.KEY_WEIGHT_INPUT to text),
-        )
-        app.sendBroadcast(intent)
     }
 
     private fun expectedBody(): String = runBlocking {

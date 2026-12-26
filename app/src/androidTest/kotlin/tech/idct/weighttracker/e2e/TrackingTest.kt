@@ -2,17 +2,23 @@ package tech.idct.weighttracker.e2e
 
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.work.WorkManager
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.idct.weighttracker.data.repo.ThemePrefs
 import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.Plan
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.PlanMode
 import tech.idct.weighttracker.domain.PlanState
+import tech.idct.weighttracker.domain.ThemeChoice
 import tech.idct.weighttracker.domain.WeightEntry
 import tech.idct.weighttracker.ui.Format
+import tech.idct.weighttracker.work.HealthSyncWorker
+import tech.idct.weighttracker.work.Reminder
 import java.time.LocalDate
 
 /** Logging, the plan verdicts, and the finish line. */
@@ -46,12 +52,17 @@ class TrackingTest : E2eTestBase() {
     /** §13: the wipe keeps the purchase and does not restart onboarding. */
     @Test
     fun deleteAllData() {
-        resetApp(seed = true, unlock = true)
+        resetApp(seed = true, unlock = true, reminder = true)
+        runBlocking { repo.updateSettings { it.copy(theme = ThemeChoice.DARK) } }
+        ThemePrefs.write(app, ThemeChoice.DARK)
+        HealthSyncWorker.enable(app)
+        pollUntil { pendingAlarm(Reminder.ACTION_SHOW) && backgroundSyncWaits() }
         launchApp()
         waitFor("79.2", substring = true)
         tapTab("Settings")
         tap("Delete all data")
         waitFor("Delete every entry and your plan?")
+        waitFor("removed from this phone and cannot be recovered", substring = true)
         screenshot("confirm-wipe")
         tap("Delete everything")
 
@@ -64,6 +75,16 @@ class TrackingTest : E2eTestBase() {
         assertTrue(runBlocking { repo.settings().onboardingComplete })
         // §13 keeps the purchase.
         assertTrue(runBlocking { repo.isUnlocked() })
+        // Nothing goes on for somebody who has no data here: no reminder tomorrow, no sync,
+        // and no launch window in a colour that is not chosen any more.
+        pollUntil { !pendingAlarm(Reminder.ACTION_SHOW) }
+        pollUntil { !backgroundSyncWaits() }
+        assertEquals(ThemeChoice.SYSTEM, ThemePrefs.read(app))
+    }
+
+    private fun backgroundSyncWaits(): Boolean = runBlocking {
+        WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow("health-sync").first()
+            .any { !it.state.isFinished }
     }
 
     @Test

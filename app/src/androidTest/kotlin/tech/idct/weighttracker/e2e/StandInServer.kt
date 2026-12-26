@@ -6,6 +6,9 @@ import java.io.Closeable
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
@@ -25,8 +28,16 @@ class StandInServer : Closeable {
         var backup: JSONObject? = null
     }
 
+    /** One request, and what it cost in bytes both ways. */
+    data class Exchange(val request: String, val up: Int, val down: Int)
+
     private val users = mutableListOf<User>()
+    /** Who is signed in where, by the number in the two tokens a session has. */
+    private val sessions = mutableMapOf<String, User>()
     private var issued = 0
+
+    /** Everything asked so far, in order. */
+    val asked = CopyOnWriteArrayList<Exchange>()
 
     // ---- failures on request -------------------------------------------------
 
@@ -38,6 +49,9 @@ class StandInServer : Closeable {
     /** Writes the backup and closes the connection without a word. */
     @Volatile var losesAnswers = false
     @Volatile var lost = 0
+
+    /** Requests with this in them get this answer. Status 0 is a connection that breaks off. */
+    val refuses = ConcurrentHashMap<String, Pair<Int, String>>()
 
     /** Requests with this in them are answered only once the latch opens. */
     @Volatile var holds: Pair<String, CountDownLatch>? = null
@@ -59,15 +73,33 @@ class StandInServer : Closeable {
     /** The account [E2eTestBase.signedInWithAnExpiredToken] is signed in to. */
     @Synchronized
     fun knows(email: String, refreshToken: String) {
-        find(email) ?: User(refreshToken.removePrefix("refresh-"), email, "stand-in-pass", true).also { users += it }
+        val id = refreshToken.removePrefix("refresh-")
+        sessions[id] = find(email) ?: User(id, email, "stand-in-pass", true).also { users += it }
     }
 
+    /** A copy this phone did not write. */
     @Synchronized
-    fun holdsAnotherDevicesCopy(email: String) {
+    fun holds(email: String, payload: JSONObject) {
         checkNotNull(find(email)).backup = JSONObject()
-            .put("payload", JSONObject().put("entries", JSONArray().put(JSONObject())))
+            .put("payload", payload)
             .put("updated_at", "2026-08-20T07:00:00+00:00")
     }
+
+    fun holdsAnotherDevicesCopy(email: String) = holds(
+        email, JSONObject().put("entries", JSONArray().put(JSONObject().put("date", "2026-08-19"))),
+    )
+
+    /** The same account on another phone, as the number of its session. */
+    @Synchronized
+    fun signInElsewhere(email: String): String =
+        "${++issued}".also { sessions[it] = checkNotNull(find(email)) }
+
+    @Synchronized
+    fun isSignedIn(session: String): Boolean = session in sessions
+
+    /** The hour of the codes sent so far is over. */
+    @Synchronized
+    fun expireCodes() = users.forEach { it.codes.clear() }
 
     /** The same actions, and the same answers, as the `e2e-admin` function of the real project. */
     @Synchronized
@@ -80,7 +112,7 @@ class StandInServer : Closeable {
                 JSONObject()
             }
 
-            "delete_user" -> JSONObject().put("deleted", if (users.remove(user)) 1 else 0)
+            "delete_user" -> JSONObject().put("deleted", if (forget(user)) 1 else 0)
             "user_exists" -> JSONObject().put("exists", user != null)
             "get_backup" -> JSONObject().put("backup", user?.backup ?: JSONObject.NULL)
             "generate_otp" -> {
@@ -98,9 +130,14 @@ class StandInServer : Closeable {
 
     private fun newCode() = "%06d".format(100_000 + 7_919 * ++issued % 900_000)
 
-    private fun session(user: User) = 200 to JSONObject()
-        .put("access_token", "access-${user.id}")
-        .put("refresh_token", "refresh-${user.id}")
+    private fun forget(user: User?): Boolean {
+        sessions.values.removeAll { it === user }
+        return users.remove(user)
+    }
+
+    private fun session(user: User, id: String = "${++issued}".also { sessions[it] = user }) = 200 to JSONObject()
+        .put("access_token", "access-$id")
+        .put("refresh_token", "refresh-$id")
         .put("expires_in", 3600)
         .put("user", JSONObject().put("id", user.id).put("email", user.email))
 
@@ -111,7 +148,10 @@ class StandInServer : Closeable {
     private fun answer(request: String, token: String?, body: String): Pair<Int, Any>? {
         val fields = body.takeIf { it.startsWith("{") }?.let(::JSONObject) ?: JSONObject()
         val named = find(fields.optString("email"))
-        val caller = users.firstOrNull { "access-${it.id}" == token }
+        val session = token.orEmpty().removePrefix("access-")
+        val caller = sessions[session]
+        val path = URLDecoder.decode(request, "UTF-8")
+        refuses.entries.firstOrNull { it.key in request }?.let { (_, answer) -> return answer.takeIf { it.first > 0 } }
         return when {
             "/auth/v1/signup" in request -> {
                 // It never says that an address is taken: that answer has no identities in it.
@@ -153,8 +193,8 @@ class StandInServer : Closeable {
 
             "grant_type=refresh_token" in request -> {
                 refreshes++
-                val user = users.firstOrNull { "refresh-${it.id}" == fields.getString("refresh_token") }
-                refresh ?: user?.let(::session) ?: refused(400, "refresh_token_not_found")
+                val renewed = fields.getString("refresh_token").removePrefix("refresh-")
+                refresh ?: sessions[renewed]?.let { session(it, renewed) } ?: refused(400, "refresh_token_not_found")
             }
 
             // Everything below is for somebody signed in.
@@ -177,14 +217,23 @@ class StandInServer : Closeable {
                 }
             }
 
-            "/auth/v1/logout" in request -> 204 to ""
+            "/auth/v1/logout" in request -> {
+                // No scope means every session of this user, on every phone.
+                when {
+                    "scope=local" in request -> sessions.remove(session)
+                    "scope=others" in request -> sessions.entries.removeAll { it.value === caller && it.key != session }
+                    else -> sessions.values.removeAll { it === caller }
+                }
+                204 to ""
+            }
+
             "/rpc/delete_user" in request -> {
-                users.remove(caller)
+                forget(caller)
                 204 to ""
             }
 
             request.startsWith("GET /rest/v1/backups") ->
-                200 to JSONArray().apply { caller.backup?.let { put(it) } }
+                200 to JSONArray().apply { caller.backup?.let { put(columns(it, path)) } }
 
             request.startsWith("DELETE /rest/v1/backups") -> {
                 caller.backup = null
@@ -198,10 +247,21 @@ class StandInServer : Closeable {
                 if (row.getString("user_id") != caller.id) return refused(403, "42501")
                 caller.backup = row.put("updated_at", "2026-08-27T07:%02d:%02d+00:00".format((lost + uploads) / 60, (lost + uploads) % 60))
                 if (losesAnswers) return null
-                200 to JSONArray().put(row)
+                200 to JSONArray().put(columns(row, path))
             }
 
             else -> 404 to JSONObject()
+        }
+    }
+
+    /** The columns the request selects, `payload->>uploadId` under the name PostgREST gives it. */
+    private fun columns(row: JSONObject, path: String): JSONObject {
+        val wanted = path.substringAfter("select=", "").takeWhile { it !in "& " }
+        if (wanted.isEmpty()) return row
+        return wanted.split(",").fold(JSONObject()) { out, column ->
+            val inPayload = column.substringAfter("->>", "")
+            if (inPayload.isEmpty()) out.put(column, row.get(column))
+            else out.put(inPayload, row.getJSONObject("payload").opt(inPayload) ?: JSONObject.NULL)
         }
     }
 
@@ -232,8 +292,10 @@ class StandInServer : Closeable {
             holding = true
             latch.await()
         }
-        val (status, text) = answer(request, token, String(body)) ?: return
-        val bytes = text.toString().toByteArray()
+        val answered = answer(request, token, String(body))
+        val bytes = answered?.second?.toString().orEmpty().toByteArray()
+        asked += Exchange(request, up = length, down = bytes.size)
+        val status = answered?.first ?: return
         connection.getOutputStream().apply {
             write(
                 ("HTTP/1.1 $status Answer\r\nContent-Type: application/json\r\n" +

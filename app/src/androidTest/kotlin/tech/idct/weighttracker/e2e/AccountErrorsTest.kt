@@ -1,6 +1,7 @@
 package tech.idct.weighttracker.e2e
 
-import android.os.SystemClock
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,11 +12,6 @@ import org.junit.Test
  */
 class AccountErrorsTest : E2eTestBase() {
 
-    private fun openAccount() {
-        tapTab("Settings")
-        tap("Account & backup")
-    }
-
     @Test
     fun wrongPassword() {
         val email = testEmail("wrongpass")
@@ -24,9 +20,7 @@ class AccountErrorsTest : E2eTestBase() {
         launchApp()
         openAccount()
 
-        typeInto("EMAIL", email)
-        typeInto("PASSWORD", "not-the-right-one")
-        tap("Sign in")
+        signIn(email, "not-the-right-one")
 
         waitFor("Wrong email or password")
         screenshot("wrong-password")
@@ -41,11 +35,7 @@ class AccountErrorsTest : E2eTestBase() {
         launchApp()
         openAccount()
 
-        tap("Create an account")
-        typeInto("EMAIL", email)
-        typeInto("PASSWORD · AT LEAST 6 CHARACTERS", "wrong-code-pass-1")
-        tap("Create account")
-        waitFor("Check your email")
+        signUp(email, "wrong-code-pass-1")
 
         typeInto("CODE", "000000")
         tap("Verify")
@@ -55,7 +45,10 @@ class AccountErrorsTest : E2eTestBase() {
         val code = waitForCode(email, "signup")
         typeInto("CODE", code)
         tap("Verify")
+        answerBackupQuestion(yes = false)
         waitFor("Verified")
+        waitFor("No backup yet")
+        assertFalse("no is no", runBlocking { repo.settings().backupEnabled })
         screenshot("recovered-with-the-right-code")
     }
 
@@ -66,14 +59,8 @@ class AccountErrorsTest : E2eTestBase() {
         launchApp()
         openAccount()
 
-        tap("Create an account")
-        typeInto("EMAIL", email)
-        typeInto("PASSWORD · AT LEAST 6 CHARACTERS", "resend-pass-1")
-        tap("Create account")
-        waitFor("Check your email")
-        // GoTrue refuses a resend within max_frequency of the last send, and no
-        // real user taps "resend" a second after signing up.
-        SystemClock.sleep(2_500)
+        signUp(email, "resend-pass-1")
+        waitForTheNextMail()
         tap("Send a new code")
         // The proof that the resend was accepted rather than rate-limited: the app
         // says so, and the code that is live afterwards still verifies.
@@ -84,6 +71,7 @@ class AccountErrorsTest : E2eTestBase() {
 
         typeInto("CODE", second)
         tap("Verify")
+        answerBackupQuestion(yes = false)
         waitFor("Verified")
         screenshot("verified-with-the-second-code")
     }
@@ -109,11 +97,7 @@ class AccountErrorsTest : E2eTestBase() {
         waitFor("already an account", substring = true)
         screenshot("already-registered")
         // Sent back to the panel that can actually help, not left on a code screen.
-        waitFor("Create an account")
-
-        typeInto("EMAIL", email)
-        typeInto("PASSWORD", "already-taken-pass-1")
-        tap("Sign in")
+        signIn(email, "already-taken-pass-1")
         waitFor("Verified")
         screenshot("signed-in-instead")
     }
