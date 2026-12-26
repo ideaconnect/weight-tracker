@@ -105,20 +105,25 @@ fun WidgetsScreen(
                 // §12's 44 dp to hit, around the 34 dp the design draws.
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(WtDimens.touchTarget / 2))
                         .clickable(role = Role.Button, onClick = onUnlock)
-                        .padding(vertical = 5.dp)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(17.dp))
-                        .background(colors.onTrack)
-                        .padding(horizontal = 15.dp),
+                        .height(WtDimens.touchTarget),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "Unlock",
-                        style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
-                        color = colors.onAccent,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(colors.onTrack)
+                            .padding(horizontal = 15.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Unlock",
+                            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                            color = colors.onAccent,
+                        )
+                    }
                 }
             }
         }
