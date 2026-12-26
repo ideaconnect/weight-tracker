@@ -1,6 +1,11 @@
 package tech.idct.weighttracker.e2e
 
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResult.AccessibilityCheckResultType
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResultUtils
 import com.google.android.apps.common.testing.accessibility.framework.checks.TouchTargetSizeCheck
@@ -22,7 +27,9 @@ import tech.idct.weighttracker.data.ads.AdConsent
  * than what the tokens promise.
  *
  * Checks are attached to the Compose rule, so they run on every tap the walk
- * makes, from the root of the tree each time. Results are collected rather than
+ * makes, from the root of the tree each time. They run before the tap, and the back
+ * key is not one, so [judge] looks once at every screen that was opened. Results are
+ * collected rather than
  * thrown at the first one: a screen at a time is a slow way to learn what a whole
  * app has to say.
  */
@@ -67,6 +74,12 @@ class AccessibilityChecksTest : E2eTestBase() {
         compose.enableAccessibilityChecks(validator)
     }
 
+    /** What is on screen now, whether or not anything on it is tapped next. */
+    private fun judge() {
+        compose.waitForIdle()
+        compose.onRoot().tryPerformAccessibilityChecks()
+    }
+
     /**
      * The same walk `ScreenSpeechTest` makes, for the same reason: these are the
      * screens somebody actually opens.
@@ -78,16 +91,17 @@ class AccessibilityChecksTest : E2eTestBase() {
         resetApp(seed = true, unlock = true)
         launchApp()
         waitFor("Today's target")
+        judge()
 
         listOf("History", "Plan", "Settings").forEach { tab ->
             tapTab(tab)
-            compose.waitForIdle()
+            judge()
         }
 
         listOf("Daily reminder", "Account & backup", "Widgets unlocked").forEach { row ->
             tapTab("Settings")
             tapInScroll(row)
-            compose.waitForIdle()
+            judge()
             device.pressBack()
             compose.waitForIdle()
         }
@@ -95,15 +109,17 @@ class AccessibilityChecksTest : E2eTestBase() {
         tapTab("Plan")
         tap("Edit")
         waitFor("Target weight")
+        judge()
+        tapInScroll("At a pace")
+        judge()
         device.pressBack()
         compose.waitForIdle()
 
         tapTab("Home")
         tapByDescription("Log weight")
-        waitFor("Log weight")
-        // A tap inside the sheet, so the checks see it with the keypad up.
+        waitFor("Save")
         tap("1")
-        compose.waitForIdle()
+        judge()
         device.pressBack()
         compose.waitForIdle()
 
@@ -112,13 +128,33 @@ class AccessibilityChecksTest : E2eTestBase() {
         resetApp(seed = true, stopped = true)
         launchApp()
         waitFor("Suggested plan")
+        judge()
         tapTab("Plan")
         waitFor("Suggested plan")
+        judge()
+
+        // Before the unlock: the gallery with its button, a dialog and the paywall.
+        tapTab("Settings")
+        tapInScroll("Widgets & no ads")
+        waitFor("Preview · unlock to place them")
+        judge()
+        compose.onNodeWithTag("widget-CHART").performScrollTo().performClick()
+        waitFor("Not now")
+        judge()
+        tap("Unlock widgets")
+        waitFor("Keep using the free version")
+        judge()
+        tap("Keep using the free version")
 
         // And the row that only somebody who sees the banner in Europe has.
         tapTab("Settings")
         tapInScroll("Ad privacy choices")
         instrumentation.runOnMainSync { google.reply() }
+
+        resetApp(seed = true, missed = true)
+        launchApp()
+        waitFor("Time is up")
+        judge()
 
         // The welcome, which a first-time user cannot avoid, and its pages about Health Connect
         // where the phone has it. Allowed already, so nothing of Android's stands in the way.
@@ -126,14 +162,17 @@ class AccessibilityChecksTest : E2eTestBase() {
         resetApp(seed = false)
         runBlocking { repo.updateSettings { it.copy(onboardingComplete = false) } }
         launchApp()
+        judge()
         tapInScroll("Continue offline")
         compose.waitUntil(25_000) { shows("Log first weight") || shows("Connect Health Connect") }
         if (shows("Connect Health Connect")) {
             tapInScroll("Connect Health Connect")
+            judge()
             tapInScroll("Only sync when I open the app")
             tapTab("Settings")
             tapInScroll("Health Connect")
             waitFor("Review permissions")
+            judge()
             tapByDescription("Back")
         }
 

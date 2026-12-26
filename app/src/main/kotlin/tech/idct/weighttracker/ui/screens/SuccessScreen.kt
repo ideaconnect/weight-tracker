@@ -186,14 +186,15 @@ private val figureLabel = TextStyle(fontSize = 10.5.sp, letterSpacing = 0.4.sp)
 private val figureValue = TextStyle(fontFamily = RobotoMono, fontSize = 20.sp)
 private val figureUnit = TextStyle(fontSize = 11.sp)
 private val figureGap = 3.dp
+private val betweenFigures = 8.dp
 
 /** Three columns, or three lines where a third of the card is too narrow for a figure and its unit. */
 @Composable
 private fun PlanFigures(figures: List<PlanFigure>) {
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val third = constraints.maxWidth / figures.size
-        val gap = with(LocalDensity.current) { figureGap.roundToPx() }
+        val (gap, between) = with(LocalDensity.current) { figureGap.roundToPx() to betweenFigures.roundToPx() }
+        val third = constraints.maxWidth / figures.size - between
         val fit = figures.all {
             measurer.lineWidth(it.label, figureLabel) <= third &&
                 measurer.lineWidth(it.value, figureValue) + gap + measurer.lineWidth(it.unit, figureUnit) <= third
