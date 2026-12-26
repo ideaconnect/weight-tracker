@@ -7,7 +7,7 @@ import org.junit.Test
 /** What the notification's inline field accepts, and what it refuses. */
 class UnitsParseTest {
 
-    private fun parsed(raw: String) = Units.parseDisplayWeight(raw)
+    private fun parsed(raw: String) = Units.parseDisplayWeight(raw)?.value
 
     @Test
     fun `plain decimals`() {
@@ -33,6 +33,19 @@ class UnitsParseTest {
         assertEquals(79.2f, parsed("79.2 kg"))
         assertEquals(174.6f, parsed("174.6lb"))
         assertEquals(174.6f, parsed("174.6 LBS"))
+    }
+
+    /** Dropped without a look, it turned "175 lb" into 175 kg on a phone set to kilograms. */
+    @Test
+    fun `the unit that was typed comes back with the number`() {
+        assertEquals(TypedWeight(175f, WeightUnit.LB), Units.parseDisplayWeight("175 lb"))
+        assertEquals(TypedWeight(175f, WeightUnit.LB), Units.parseDisplayWeight("175Lbs"))
+        assertEquals(TypedWeight(80f, WeightUnit.KG), Units.parseDisplayWeight("80 kg"))
+        assertEquals(TypedWeight(80f, WeightUnit.KG), Units.parseDisplayWeight("80 kgs"))
+        assertEquals(TypedWeight(80f, null), Units.parseDisplayWeight("80"))
+        // What the reader of the other unit gets to see.
+        assertEquals("79.4 kg", Units.formatWithUnit(Units.fromDisplay(175f, WeightUnit.LB), WeightUnit.KG))
+        assertEquals("176.4 lb", Units.formatWithUnit(80f, WeightUnit.LB))
     }
 
     @Test
