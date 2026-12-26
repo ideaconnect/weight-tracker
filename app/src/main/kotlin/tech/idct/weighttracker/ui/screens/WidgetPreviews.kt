@@ -46,6 +46,7 @@ import tech.idct.weighttracker.ui.theme.DarkWtColors
 import tech.idct.weighttracker.ui.theme.RobotoMono
 import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
+import tech.idct.weighttracker.ui.theme.of
 import tech.idct.weighttracker.widget.WidgetPainter
 import tech.idct.weighttracker.widget.WidgetPalette
 import kotlin.math.roundToInt
@@ -260,9 +261,9 @@ fun ChartWidgetPreview(
                 Spacer(Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        "${Format.weekChange(stats, unit)} / 7d",
+                        Format.weekLine(stats, unit),
                         style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                        color = WtTheme.accent,
+                        color = colors.of(Format.weekTone(stats, unit)),
                     )
                     Text(
                         Format.goalLabel(stats.targetKg, unit),
@@ -346,11 +347,8 @@ fun BigWidgetPreview(
             ) {
                 val (left, leftValue) = Format.remainingTile(stats, unit)
                 StatCell(left, leftValue, Modifier.weight(1f))
-                StatCell(
-                    "Per day",
-                    if (stats.hasRate) Units.format(stats.neededPerDay, unit, 2) else "—",
-                    Modifier.weight(1f),
-                )
+                val (per, rate) = Format.rateTile(stats, unit)
+                StatCell(per, rate, Modifier.weight(1f))
                 StatCell(
                     Format.ON_PACE,
                     stats.projectedFinish?.format(Format.monthDay) ?: "—",

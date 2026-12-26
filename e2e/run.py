@@ -192,6 +192,18 @@ SCENARIOS = [
      "The same plan losing too slowly: the status colour turns amber and says behind."),
     ("finish-plan", "TrackingTest#finishPlan",
      "Logging the target weight earns the trophy screen, once."),
+    ("finish-figures", "TrackingTest#theTrophyCountsToTheDayTheGoalWasMet",
+     "A goal met by a synced reading and first seen ten days later: the trophy counts the days to "
+     "the reading, here in pounds, and its button leads to the next goal."),
+    ("finish-taken-back", "TrackingTest#aFinishThatWasTakenBackIsCelebratedWhenItComes",
+     "Somebody else on the scale earns the trophy and the day is corrected: the plan runs on, and "
+     "its real finish is celebrated when it comes."),
+    ("no-deadline", "TrackingTest#aPlanWithoutADeadlineSaysWhatIsLeft",
+     "A goal without a date says what is left to it and asks nothing of today, and once it is "
+     "reached the Plan screen says when."),
+    ("gain-plan", "TrackingTest#aPlanToGainReadsTheOtherWayRound",
+     "A plan to gain: over the line is \"+\" and green, under the goal is \"−\" and amber, on Home, on "
+     "the chart's own card, on the Plan screen and on both endings."),
     ("reminder-screen", "ReminderTest#reminderScreen",
      "Switch the daily reminder on, pick 21:00 and preview it; the alarm is really armed."),
     ("reminder-synced-weight", "ReminderTest#aSyncedWeightIsNotTheUsersOwnWeighIn",
@@ -211,7 +223,7 @@ SCENARIOS = [
      "seventh morning crosses the target and earns the trophy."),
     ("seven-days-missed", "TemporalTest#sevenDaysThatRunOutOfTime",
      "The same week with the weights stalling: on plan on the first morning, amber from the second, "
-     "the energy figure out of reach from the fifth, and the morning after the target date the app "
+     "the energy figure out of reach on the fifth, and the morning after the target date the app "
      "says time is up, 0.6 kg short, and offers the goal again."),
     ("fifteen-days-reached", "TemporalTest#fifteenDaysThatReachTheGoal",
      "Fifteen mornings of real use on a plan that works out: the clock moves on a day at a time, "
@@ -235,14 +247,16 @@ SCENARIOS = [
      "Three days, one plan: the frame does not move and the marker on today does, read out of the "
      "chart's own accessibility description."),
     ("temporal-reached", "TemporalTest#aReachedGoalIsNeverAMissedPlan",
-     "A goal reached before the deadline stays reached however far past the deadline the clock runs."),
+     "A goal reached before the deadline stays reached however far past the deadline the clock runs, "
+     "and is called held only while the weight is within 0.6 kg of it."),
     ("temporal-already-logged", "TemporalTest#theReminderStopsSayingAlreadyLoggedWhenTodayEnds",
      "The card that says today is answered stops saying it at midnight, with the app closed and "
      "nothing posted by hand."),
     ("temporal-plan", "TemporalTest#planFollowsTheCalendar",
      "The clock moves from day 57 to day 92 of the plan and nothing else does: the same 79.2 kg reads "
      "0.4 ahead, 0.1 ahead, 0.3 behind, 0.7 behind, the daily rate climbs from 0.04 to 0.06 kg, and on "
-     "day 86, after seven days outside the band, the plan stops. One weigh-in on day 92 picks it up."),
+     "day 86, after seven days outside the band, the plan stops. Home says how old the weight is and "
+     "asks for a new one first, and that weigh-in on day 92 picks the plan up."),
     ("temporal-widgets", "TemporalTest#widgetsFollowTheCalendar",
      "The ring and the bar are placed on day 57 and then only the clock moves: with the app closed, both "
      "widgets redraw themselves amber for day 71 — read back from the launcher's own pixels."),

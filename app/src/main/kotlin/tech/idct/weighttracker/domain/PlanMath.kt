@@ -31,7 +31,12 @@ data class PlanStats(
     val currentKg: Float,
     val lastEntryDate: LocalDate?,
     val planKgToday: Float,
-    /** Positive means on the good side of the plan line. */
+    /**
+     * Positive means on the good side of the plan line. Until today has a weight,
+     * yesterday's is held against the line of its own day: the line went down overnight
+     * and the reader has not been near the scale, so somebody exactly on plan was behind
+     * every morning. An older weight is held against today's line.
+     */
     val aheadKg: Float,
     val behind: Boolean,
     val lostKg: Float,
@@ -39,8 +44,11 @@ data class PlanStats(
     val planRatePerDay: Float,
     val neededPerDay: Float,
     val neededPerWeek: Float,
-    val trendPerDay: Float,
+    /** The line through the recent readings, or null while there are too few. */
+    val trend: Trend?,
+    /** The day that line meets the goal. [outlook] says why, when there is none. */
     val projectedFinish: LocalDate?,
+    val outlook: Outlook,
     val progress: Float,
     /** What the last week did, in the plan's own sign. See [PlanMath.weekChange]. */
     val weekChangeKg: Float?,
@@ -86,6 +94,13 @@ data class PlanStats(
     val targetKg: Float get() = plan.targetKg
     val startKg: Float get() = plan.startKg
 
+    /** The reader's own pace in the plan's sign, or 0 while there is no [trend]. */
+    val trendPerDay: Float get() = trend?.perDay ?: 0f
+
+    /** Whether the last weight is from today or yesterday, so "you are at" is still true. */
+    val weighedLately: Boolean
+        get() = lastEntryDate != null && lastEntryDate >= todayDate.minusDays(1)
+
     /** The logged weight has crossed the target, in the plan's own direction. */
     val reached: Boolean get() = state == PlanState.REACHED
     val missed: Boolean get() = state == PlanState.MISSED
@@ -126,8 +141,15 @@ data class PlanStats(
     /**
      * Whether to print the energy figure at all: there must be a rate, and the
      * rounded figure must not be zero. One rule, stated once, for every surface.
+     *
+     * Nor is there a line in the last days of a plan that is all but there: 0.3 kg with
+     * one day to go is past [PlanMath.MAX_ACTIONABLE_KCAL], and it is also less than a
+     * body moves overnight. Neither the figure nor "impossible" is true of it.
      */
-    val hasKcal: Boolean get() = hasRate && neededKcalRounded > 0
+    val hasKcal: Boolean
+        get() = hasRate && neededKcalRounded > 0 && (!pastActionable || PlanMath.outsideBand(leftKg))
+
+    private val pastActionable: Boolean get() = neededKcalRounded > PlanMath.MAX_ACTIONABLE_KCAL
 
     /**
      * Whether that figure has stopped being advice.
@@ -140,7 +162,7 @@ data class PlanStats(
      * [PlanMath.MAX_ACTIONABLE_KCAL] the app says so in words instead of printing a
      * number that only reads as a demand.
      */
-    val kcalOutOfReach: Boolean get() = hasKcal && neededKcalRounded > PlanMath.MAX_ACTIONABLE_KCAL
+    val kcalOutOfReach: Boolean get() = hasKcal && pastActionable
 
     /**
      * The *plan's own* pace as energy, which is not [neededKcalPerDay].
@@ -173,15 +195,6 @@ data class PlanStats(
     // so a week later it was still reporting a race that was over.
 
     /**
-     * The level to show as today's, which is the goal itself once it is reached.
-     *
-     * [planKgToday] is a point on a line drawn to somewhere the reader has already
-     * arrived: reach 75.0 on day 57 of a 152-day plan and the line still says 79.6
-     * that morning, which is not a number anybody is being asked to hit.
-     */
-    val todaysLevelKg: Float get() = if (reached) targetKg else planKgToday
-
-    /**
      * Within the same threshold of the goal that [onPlan] allows around the plan
      * line, on either side. Neither over nor under is a verdict at 0.0 kg.
      */
@@ -190,8 +203,17 @@ data class PlanStats(
     /** Back over the goal by enough to say so. The amber case; see [behind]. */
     val overGoal: Boolean get() = reached && overGoalKg > PlanMath.BEHIND_THRESHOLD_KG
 
-    /** Under the goal by enough to say so. Further progress, and green. */
-    val underGoal: Boolean get() = reached && overGoalKg < -PlanMath.BEHIND_THRESHOLD_KG
+    /**
+     * Whether a goal once reached can still be called held: the weight is no further over it
+     * than the band, and it was measured within the last week.
+     */
+    val held: Boolean
+        get() = reached && !PlanMath.outsideBand(overGoalKg) &&
+            lastEntryDate != null && lastEntryDate > todayDate.minusDays(7)
+
+    /** How many days the plan took to reach its goal, or null while it has not. */
+    val daysToReach: Int?
+        get() = reachedOn?.let { PlanMath.dayIndex(startDate, it).coerceAtLeast(1) }
 
     /**
      * How long the goal has been held, in days since it was first met.
@@ -248,6 +270,30 @@ enum class PlanState {
     MISSED,
 }
 
+/** Whether the readings point at a finish, and if not, why. See [PlanStats.projectedFinish]. */
+enum class Outlook {
+    /** They do, and [PlanStats.projectedFinish] is the day. */
+    LANDS,
+
+    /** The day they pointed at has passed without a new weight to go on. */
+    GONE_BY,
+
+    /** More than ten years off, which is not a date anybody can use. */
+    TOO_FAR,
+
+    /** The weight is not moving. */
+    STANDING_STILL,
+
+    /** It is moving away from the goal. */
+    MOVING_AWAY,
+
+    /** Fewer days of readings than [PlanMath.trendMinDays]. */
+    TOO_FEW_READINGS,
+
+    /** The plan is over, and nothing is projected from it. */
+    OVER,
+}
+
 /** The plan offered in place of a stopped one: the same goal, from today's weight. */
 data class SuggestedPlan(val plan: Plan, val basis: PaceBasis)
 
@@ -285,6 +331,12 @@ object PlanMath {
 
     /** §5: the tolerance band is the plan line ±0.6 kg. */
     const val TOLERANCE_KG = 0.6f
+
+    /**
+     * Whether a distance on the wrong side of the line or the goal is more than the band.
+     * The gram on top is for float sums: 0.6 kg typed is not outside a band of 0.6 kg.
+     */
+    fun outsideBand(kg: Float): Boolean = kg > TOLERANCE_KG + 1e-3f
 
     /**
      * The energy shorthand behind the kcal figures: one kilogram of body weight
@@ -354,6 +406,12 @@ object PlanMath {
 
     /** The least that window may span before the whole plan is used instead. */
     private const val TREND_MIN_SPAN_DAYS = 14
+
+    /** The slowest pace, in kg a day, that a finish is projected from. */
+    private const val STILL_KG_PER_DAY = 0.001f
+
+    /** A projection more than ten years out is not information, it is noise. */
+    private const val FURTHEST_FINISH_DAYS = 3650L
 
     fun dayIndex(startDate: LocalDate, date: LocalDate): Int =
         ChronoUnit.DAYS.between(startDate, date).toInt()
@@ -445,14 +503,18 @@ object PlanMath {
 
     /**
      * What a week does to the weight, in the plan's own sign: the average of the last
-     * seven days against the average of the seven before them.
+     * seven days against the average of the seven before them. It is printed as
+     * "vs last week", because that is what it is: after a turn it lags behind the last
+     * seven mornings by about half a week.
      *
      * Two single mornings used to be compared, and half a kilo of ordinary noise on
      * each of them pointed the wrong way on 29 mornings in a hundred for somebody
      * losing steadily at the §5 pace. The averages do on 7. Days without a reading
-     * leave the two averages more or less than a week apart, so the difference is
-     * scaled to seven days; nothing at all comes back when either week is empty, or
-     * when the last reading is too old to be called this week's.
+     * can leave the two averages more than a week apart, and the difference is then
+     * scaled down to seven days. It is never scaled up: in the second week of a plan the
+     * averages are four days apart, and stretched to seven they gave one heavy first
+     * morning 1.8 kg for 1.0 kg lost. Nothing at all comes back when either week is
+     * empty, or when the last reading is too old to be called this week's.
      */
     fun weekChange(entries: List<WeightEntry>, direction: Float, today: LocalDate): Float? {
         val last = entries.lastOrNull()?.takeIf { it.date >= today.minusDays(3) } ?: return null
@@ -463,7 +525,7 @@ object PlanMath {
         fun List<WeightEntry>.day() = map { dayIndex(today, it.date) }.average()
         fun List<WeightEntry>.kg() = map { it.kg.toDouble() }.average()
         val apart = thisWeek.day() - before.day()
-        return ((before.kg() - thisWeek.kg()) * 7 / apart * direction).toFloat()
+        return ((before.kg() - thisWeek.kg()) * min(1.0, 7 / apart) * direction).toFloat()
     }
 
     /**
@@ -498,7 +560,8 @@ object PlanMath {
         // entry currentKg falls back to the start weight, which would read as
         // behind by one day's worth for every day the plan has existed.
         val scheduleStarted = dated && daysSince > 0 && counted.isNotEmpty()
-        val aheadKg = if (scheduleStarted) (planToday - currentKg) * direction else 0f
+        val judgedOn = if (last?.date == today.minusDays(1)) daysSince - 1 else daysSince
+        val aheadKg = if (scheduleStarted) (planKgAt(plan, judgedOn) - currentKg) * direction else 0f
 
         // Reaching a goal is something that HAPPENED, not a state a heavy morning
         // can undo. It used to be read off the current weight alone, so logging
@@ -566,15 +629,17 @@ object PlanMath {
         // Nor on one that is over. A stopped plan has a suggestion carrying the date worth
         // reading, and a missed one said "On pace: tomorrow" for as long as its fitted
         // line had crossed a goal the readings had not.
-        val projected = trend?.takeIf { it.perDay > 0.001f && running }?.let {
-            // From where the fitted line stands rather than from this morning's
-            // reading, so one heavy breakfast does not move the finish by a week. A
-            // line that has crossed ahead of the readings lands tomorrow, not today:
-            // the goal has not been met yet.
-            val left = (it.endKg - plan.targetKg) * direction
-            val daysToGo = max(1L, (left / it.perDay).roundToLong())
-            // A projection more than ten years out is not information, it is noise.
-            if (daysToGo <= 3650) today.plusDays(daysToGo) else null
+        val daysToGo = trend?.takeIf { running && it.perDay > STILL_KG_PER_DAY }?.daysTo(plan)
+        // Counted from the reading the line ends at. Counted from today it moved a day
+        // later for every day nobody logged, at a pace that had not changed.
+        val landing = daysToGo?.takeIf { it <= FURTHEST_FINISH_DAYS }?.let { last?.date?.plusDays(it) }
+        val outlook = when {
+            !running -> Outlook.OVER
+            trend == null -> Outlook.TOO_FEW_READINGS
+            landing != null -> if (landing >= today) Outlook.LANDS else Outlook.GONE_BY
+            daysToGo != null -> Outlook.TOO_FAR
+            trend.perDay * 7f < -BEHIND_THRESHOLD_KG -> Outlook.MOVING_AWAY
+            else -> Outlook.STANDING_STILL
         }
 
         val denom = (plan.startKg - plan.targetKg) * direction
@@ -611,14 +676,24 @@ object PlanMath {
             planRatePerDay = planRatePerDay,
             neededPerDay = neededPerDay,
             neededPerWeek = neededPerDay * 7f,
-            trendPerDay = trend?.perDay ?: 0f,
-            projectedFinish = projected,
+            trend = trend,
+            projectedFinish = landing.takeIf { outlook == Outlook.LANDS },
+            outlook = outlook,
             progress = progress,
             weekChangeKg = weekChange(counted, direction, today),
             targetDatePassed = targetDatePassed,
             scheduleStarted = scheduleStarted,
         )
     }
+
+    /**
+     * Days from the last reading until this line meets the goal. From where the fitted line
+     * stands rather than from this morning's reading, so one heavy breakfast does not move
+     * the finish by a week. A line that has crossed ahead of the readings lands the day
+     * after them, not on the same day: the goal has not been met yet.
+     */
+    private fun Trend.daysTo(plan: Plan): Long =
+        max(1L, ((endKg - plan.targetKg) * directionOf(plan) / perDay).roundToLong())
 
     /** 1 for a plan to lose, -1 for one to gain. */
     private fun directionOf(plan: Plan): Float = if (plan.targetKg <= plan.startKg) 1f else -1f
@@ -673,7 +748,7 @@ object PlanMath {
         return (0L until STOP_AFTER_DAYS).all { back ->
             val day = end.minusDays(back)
             val kg = own.lastOrNull { !it.date.isAfter(day) }?.kg ?: plan.startKg
-            (kg - planKgAt(plan, dayIndex(plan.startDate, day))) * direction > TOLERANCE_KG + 1e-3f
+            outsideBand((kg - planKgAt(plan, dayIndex(plan.startDate, day))) * direction)
         }
     }
 

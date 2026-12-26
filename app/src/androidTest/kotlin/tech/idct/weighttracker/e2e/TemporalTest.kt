@@ -6,6 +6,9 @@ import android.os.Build
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -34,9 +37,9 @@ import java.time.LocalTime
  * arithmetic is right once. But almost nothing here is a function of the data
  * alone: the plan line falls a little every day, so the same last weigh-in is
  * "0.4 kg ahead" one morning and "0.3 kg behind" a fortnight later, the daily
- * rate the plan asks for climbs as the days run out, and the projected finish
- * slides one day further off for every day nobody logs. The reminder and the
- * widgets have to follow all of it while the app is not even running.
+ * rate the plan asks for climbs as the days run out, and a weight from last month
+ * stops being what the reader weighs. The reminder and the widgets have to follow
+ * all of it while the app is not even running.
  *
  * So these three scenarios seed once and then only move the clock — no extra
  * seeding, no DAY_CHANGED broadcast, no manual reminder post. Whatever changes
@@ -105,6 +108,7 @@ class TemporalTest : E2eTestBase() {
         startAppByIntent()
         assertHome(target = "79.6", verdict = "0.4 kg ahead", chip = "−0.4 vs plan")
         assertNotVisible("behind")
+        assertNotVisible("last logged")
         screenshot("day-57-2026-08-27-home-0.4-kg-ahead")
 
         tapTab("Plan")
@@ -116,6 +120,8 @@ class TemporalTest : E2eTestBase() {
         travelAndResume(day(64))
         assertHome(target = "79.3", verdict = "0.1 kg ahead", chip = "−0.1 vs plan")
         assertNotVisible("behind")
+        // The weight in the header is a week old, and the header says so.
+        waitFor(", last logged 2026-08-27", substring = true)
         screenshot("day-64-2026-09-03-home-0.1-kg-ahead")
 
         // A week after that the plan line has crossed them, and §6's status colour
@@ -129,16 +135,15 @@ class TemporalTest : E2eTestBase() {
         screenshot("day-71-2026-09-10-home-0.3-kg-behind")
 
         // Three weeks on, outside the band for the third day. The weight has not
-        // moved, so "lost so far" and "left to go" are frozen, but the plan now asks
-        // for 0.06 kg a day instead of 0.04 and the projected finish has slid from
-        // three weeks before the deadline to the day after it. Not the deadline
-        // itself: that date is on this screen anyway, whatever the projection says.
+        // moved, so "lost so far" and "left to go" are frozen, and so is the finish the
+        // weights project: nothing has been weighed that could move it. Only the plan
+        // asks for more, 0.06 kg a day instead of 0.04.
         travelAndResume(day(81))
         assertHome(target = "78.5", verdict = "0.7 kg behind", chip = "+0.7 vs plan")
         screenshot("day-81-2026-09-20-home-0.7-kg-behind")
 
         tapTab("Plan")
-        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.06 kg", pace = "2026-12-01")
+        assertPlan(lost = "3.2 kg", left = "4.2 kg", perDay = "0.06 kg", pace = "2026-11-07")
         screenshot("day-81-2026-09-20-plan-0.06-kg-a-day")
         tapTab("Home")
 
@@ -150,6 +155,11 @@ class TemporalTest : E2eTestBase() {
         travelAndResume(day(86))
         waitFor("Suggested plan")
         waitFor("75.0 kg by 2026-12-21")
+        // Nobody has weighed in for a month, so nothing is said about where they are, and
+        // the first thing offered is to find out.
+        waitFor("Your last weight was 79.2 kg on 2026-08-27.", substring = true)
+        assertNotVisible("you are at")
+        assertTrue("log first", top("Log today's weight") < top("Start this plan"))
         compose.onNodeWithTag("chart").assertDoesNotExist()
         screenshot("day-86-2026-09-25-home-stopped")
 
@@ -159,7 +169,7 @@ class TemporalTest : E2eTestBase() {
 
         // And it is not a ratchet: one weigh-in on the day the clock says it is,
         // and the same plan reads green again.
-        tapByDescription("Log weight")
+        tap("Log today's weight")
         logWeightViaKeypad("77.0")
         assertHome(target = "77.9", verdict = "0.9 kg ahead", chip = "−0.9 vs plan")
         assertNotVisible("behind")
@@ -174,6 +184,9 @@ class TemporalTest : E2eTestBase() {
             )
         }
     }
+
+    private fun top(button: String): Float =
+        compose.onAllNodes(hasText(button) and hasClickAction()).onFirst().fetchSemanticsNode().positionInRoot.y
 
     // ------------------------------------------------------------ the reminder
 
@@ -574,9 +587,12 @@ class TemporalTest : E2eTestBase() {
             assertTrue("the goal was reached", stats.reached)
             assertTrue("so the plan was never missed", !stats.missed)
         }
-        // PLAN/04: held this long, the app offers a successor rather than keeping a
-        // finished plan on screen with nothing to do about it.
-        waitFor("Held for", substring = true)
+        // PLAN/04: this long after it, the app offers a successor rather than keeping a
+        // finished plan on screen with nothing to do about it. Nobody has weighed in
+        // since, so it is not called held.
+        waitFor("Reached over 14 weeks ago")
+        waitFor("Your last weight was 75.0 kg on 2026-08-27.", substring = true)
+        assertNotVisible("Held")
         waitFor("Set a new goal")
         screenshot("day-160-2026-12-08-reached-stays-reached")
 
@@ -593,7 +609,21 @@ class TemporalTest : E2eTestBase() {
             assertFalse("and still never missed", stats.missed)
             assertTrue("but amber, because it is over the goal", stats.behind)
         }
+        // 0.6 kg is still inside the band, so the goal is still being held.
+        waitFor("Held for over 14 weeks")
+        waitFor("Holding")
         screenshot("day-160-2026-12-08-over-the-goal-is-not-a-missed-plan")
+
+        // Six kilograms over it is not. The plan stays reached, and nothing says "held".
+        tapByDescription("Log weight")
+        logWeightViaKeypad("81.0")
+        waitUntilGone("Log weight")
+        waitFor("Reached over 14 weeks ago")
+        waitFor("Reached on 2026-08-27")
+        waitFor("6.0 kg over")
+        assertNotVisible("Hold")
+        assertNotVisible("Held")
+        screenshot("day-160-2026-12-08-put-back-on")
     }
 
     /**
@@ -790,7 +820,7 @@ class TemporalTest : E2eTestBase() {
         runBlocking {
             val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
             assertTrue("holding is still reached", stats.reached)
-            assertTrue("and under the goal on the last of them", stats.underGoal)
+            assertTrue("and under the goal on the last of them", stats.overGoalKg < 0)
             assertFalse("so it is not amber", stats.behind)
             assertNull("and there is nothing left to project to", stats.projectedFinish)
         }
@@ -805,7 +835,7 @@ class TemporalTest : E2eTestBase() {
 
     /**
      * The same week with the weights stalling: on plan on the first morning,
-     * amber from the second, the energy figure out of reach from the fifth, and
+     * amber from the second, the energy figure out of reach on the fifth, and
      * the morning after the target date the app says time is up, 0.6 kg short.
      */
     @Test
@@ -813,8 +843,11 @@ class TemporalTest : E2eTestBase() {
         val weights = listOf(82.0f, 81.9f, 81.8f, 81.8f, 81.7f, 81.7f, 81.6f, 81.6f)
         liveThrough(weights, targetDay = 7, targetKg = 81.0f, every = 3)
 
-        // The deadline morning: logged, behind, and past the point of a number.
-        waitFor("Most likely impossible")
+        // The deadline morning: logged and behind. 0.6 kg in no days is a rate nobody can
+        // act on, and it is also what a body moves overnight, so there is no energy line.
+        waitFor("0.6 kg behind")
+        assertNotVisible("Most likely impossible")
+        assertNotVisible("kcal")
         screenshot("day-07-2026-07-08-app-chart-deadline")
         shootWidget("day-07-2026-07-08-widget-chart-deadline")
         shootPlan("day-07-2026-07-08-plan-deadline")

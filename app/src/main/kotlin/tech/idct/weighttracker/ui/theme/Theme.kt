@@ -10,6 +10,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import tech.idct.weighttracker.domain.ThemeChoice
+import tech.idct.weighttracker.ui.Tone
 
 private val LocalWtColors: ProvidableCompositionLocal<WtColors> =
     staticCompositionLocalOf { DarkWtColors }
@@ -34,6 +35,13 @@ object WtTheme {
 
     val behind: Boolean
         @Composable @ReadOnlyComposable get() = LocalAccent.current.behind
+}
+
+/** The colour of a figure that is not about the plan: see [WtTheme.accent] for those that are. */
+fun WtColors.of(tone: Tone): androidx.compose.ui.graphics.Color = when (tone) {
+    Tone.NEUTRAL -> muted
+    Tone.GOOD -> onTrack
+    Tone.BAD -> behind
 }
 
 @Composable

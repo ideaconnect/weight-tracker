@@ -622,8 +622,6 @@ private fun spokenChart(stats: PlanStats, data: WidgetData): String {
     )
 }
 
-private fun pctLabel(stats: PlanStats) = "${(stats.progress * 100).roundToInt()}%"
-
 // ---- 2x2 progress ring -----------------------------------------------------
 
 class RingWidget : BaseWeightWidget() {
@@ -666,7 +664,7 @@ class RingWidget : BaseWeightWidget() {
                             sizePx = minOf(render.width, render.height),
                             progress = stats.progress,
                             palette = palette,
-                            label = pctLabel(stats),
+                            label = Format.percent(stats),
                             caption = "of plan",
                             density = render.scale,
                         )
@@ -749,7 +747,7 @@ class BarWidget : BaseWeightWidget() {
             ) +
                 WidgetPainter.textWidthDp(context, data.unit.label, unitSp * k) +
                 WidgetPainter.textWidthDp(context, label, footerSp * k) +
-                WidgetPainter.textWidthDp(context, pctLabel(stats), pctSp * k, medium = true)
+                WidgetPainter.textWidthDp(context, Format.percent(stats), pctSp * k, medium = true)
             // 6 dp is the fixed spacer after the weight; the other two gaps have to be
             // wide enough to read as gaps, which is what the eye is judging. They are
             // asked for at c.space(6f) rather than at the width of the gaps a roomy
@@ -794,7 +792,7 @@ class BarWidget : BaseWeightWidget() {
                     Spacer(GlanceModifier.defaultWeight())
                 }
                 Text(
-                    pctLabel(stats),
+                    Format.percent(stats),
                     style = TextStyle(
                         color = ColorProvider(Color(palette.accent)),
                         fontSize = (pctSp * k).sp,
@@ -886,12 +884,17 @@ class ChartWidget : BaseWeightWidget() {
 
         // Measured, not guessed: a dp budget cannot see the reader's text setting, so this
         // asks the face Glance will really lay out (see WidgetPainter.textWidthDp).
-        fun small(text: String) = WidgetPainter.textWidthDp(context, text, smallSp)
+        fun small(text: String, medium: Boolean = false) =
+            WidgetPainter.textWidthDp(context, text, smallSp, medium)
         val room = c.width - GLANCE_TEXT_SLACK - 6f - c.space(6f) - small(data.unit.label) -
             WidgetPainter.textWidthDp(context, Units.format(stats.currentKg, data.unit), bigSp, medium = true)
-        val week = Format.weekChange(stats, data.unit) + " / 7d"
+        val week = Format.weekLine(stats, data.unit)
+        val weekW = small(week, medium = true)
+        // At the largest text the week alone can be wider than what the weight leaves. It
+        // gives up size and not words: cut short it would not say what it is measured against.
+        val weekSp = smallSp * (room / weekW).coerceIn(0.6f, 1f)
         val goal = Format.goalLabel(stats.targetKg, data.unit)
-            .takeIf { !strip || small(it) + small(week) + 10f <= room }
+            .takeIf { !strip || small(it) + weekW + 10f <= room }
 
         // The energy figure sits beside the goal where there is room for both, and on a
         // line of its own where the chart can spare one. It is the first thing to go.
@@ -934,8 +937,8 @@ class ChartWidget : BaseWeightWidget() {
                     Text(
                         week,
                         style = TextStyle(
-                            color = ColorProvider(Color(palette.accent)),
-                            fontSize = smallSp.sp,
+                            color = ColorProvider(Color(palette.of(Format.weekTone(stats, data.unit)))),
+                            fontSize = weekSp.sp,
                             fontWeight = FontWeight.Medium,
                         ),
                         maxLines = 1,
@@ -1180,17 +1183,13 @@ class BigWidget : BaseWeightWidget() {
                 }
                 Spacer(GlanceModifier.width(1.dp))
                 Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
+                    val (label, value) = Format.rateTile(stats, data.unit)
                     StatTile(
-                        "Per day",
-                        if (stats.hasRate) Units.format(stats.neededPerDay, data.unit, 2) else "—",
-                        palette, tileLabelSp, tileValueSp, tilePadV,
+                        label, value, palette,
+                        tileLabelSp, tileValueSp, tilePadV,
                         // The tile drops the unit for room, and a reader has no
                         // column heading to borrow it back from.
-                        valueDescription = if (stats.hasRate) {
-                            Units.formatWithUnit(stats.neededPerDay, data.unit, 2) + " a day"
-                        } else {
-                            "no daily rate"
-                        },
+                        valueDescription = Format.spokenRateTile(stats, data.unit),
                     )
                 }
                 Spacer(GlanceModifier.width(1.dp))
@@ -1253,7 +1252,7 @@ class GlanceWidget : BaseWeightWidget() {
         val kcal = Format.kcalCompact(stats)?.takeIf { label ->
             val line = "${Format.remaining(stats, data.unit)} · $label"
             val ink = WidgetPainter.textWidthDp(context, line, subSp * k) +
-                WidgetPainter.textWidthDp(context, pctLabel(stats), weightSp * k, medium = true)
+                WidgetPainter.textWidthDp(context, Format.percent(stats), weightSp * k, medium = true)
             c.width - diameter - 12f - GLANCE_TEXT_SLACK - ink >= c.space(10f)
         }
 
@@ -1322,7 +1321,7 @@ class GlanceWidget : BaseWeightWidget() {
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 Text(
-                    pctLabel(stats),
+                    Format.percent(stats),
                     style = TextStyle(
                         color = ColorProvider(Color(palette.accent)),
                         fontSize = (weightSp * k).sp,
@@ -1364,7 +1363,7 @@ class GlanceCompactWidget : BaseWeightWidget() {
         val subSp = c.text(11.5f)
         val diameter = minOf(c.height, c.space(44f)).coerceAtLeast(12f)
         val weightText = Units.formatWithUnit(stats.currentKg, data.unit)
-        val caption = pctLabel(stats) + " of plan"
+        val caption = Format.percent(stats) + " of plan"
 
         // A 2x1 is the one widget whose type is decided by the width and not the
         // height. The column beside the ring is whatever the ring leaves, and a

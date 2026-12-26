@@ -133,7 +133,9 @@ fun SuccessScreen(
                     )
                     PlanFigure(
                         label = "DAYS",
-                        value = stats.daysSinceStart.coerceAtLeast(1).toString(),
+                        // Not the days until this screen was opened: a goal reached by a
+                        // background sync is often seen later.
+                        value = (stats.daysToReach ?: 1).toString(),
                         suffix = "",
                         modifier = Modifier.weight(1f),
                     )
