@@ -72,23 +72,19 @@ import tech.idct.weighttracker.ui.theme.WtTheme
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** A flat sheet at the bottom of the window, as the design draws it. What it holds is a [SheetPanel]. */
+/** A flat sheet at the bottom of the window, as the design draws it. What it holds is a [SheetPanel]; see [OverScreen]. */
 @Composable
-fun BottomSheetScaffold(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    OverScreen(visible, onDismiss) {
+fun <T : Any> BottomSheetScaffold(open: T?, onDismiss: () -> Unit, content: @Composable (T) -> Unit) {
+    OverScreen(open, onDismiss) { drawn ->
         AnimatedVisibility(
-            visible = visible,
+            visible = open != null,
             enter = slideInVertically { it },
             exit = slideOutVertically { it },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .widthIn(max = WtDimens.contentWidth),
-        ) { content() }
+        ) { content(drawn) }
     }
 }
 
@@ -226,14 +222,17 @@ private const val LOG_WEIGHT = "Log weight"
 @Composable
 fun EditEntrySheet(
     entry: WeightEntry,
+    /** The figure it opens on: the entry's own, or what it was set to before the bin was tapped. */
+    openingKg: Float,
     unit: WeightUnit,
     /** Whether this phone has Health Connect. One that has not does not hear of it. */
     healthAvailable: Boolean,
     onSave: (Float) -> Unit,
-    onDelete: () -> Unit,
+    /** With the figure as it stands, for the reader who decides to keep the entry. */
+    onDelete: (Float) -> Unit,
 ) {
     val colors = WtTheme.colors
-    val weight = rememberWeightInput(entry.date, kg = entry.kg, unit = unit)
+    val weight = rememberWeightInput(entry.date, kg = openingKg, unit = unit)
 
     SheetPanel(
         title = "Edit entry",
@@ -248,7 +247,7 @@ fun EditEntrySheet(
                         .size(52.dp, 50.dp)
                         .clip(RoundedCornerShape(25.dp))
                         .border(WtDimens.hairline, colors.outline, RoundedCornerShape(25.dp))
-                        .clickable(role = Role.Button, onClick = onDelete),
+                        .clickable(role = Role.Button) { onDelete(weight.settled) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(WtIcons.Delete, contentDescription = "Delete entry", Modifier.size(21.dp), tint = colors.behind)

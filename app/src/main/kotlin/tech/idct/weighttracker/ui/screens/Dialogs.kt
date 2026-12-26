@@ -76,23 +76,24 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
 
-/** A question in the middle of the window. What it holds is a [DialogPanel]. */
+/** A question in the middle of the window. What it holds is a [DialogPanel]; see [OverScreen]. */
 @Composable
-fun DialogScaffold(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    OverScreen(visible, onDismiss) {
+fun <T : Any> DialogScaffold(open: T?, onDismiss: () -> Unit, content: @Composable (T) -> Unit) {
+    OverScreen(open, onDismiss) { drawn ->
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 26.dp, vertical = 16.dp)
                 .widthIn(max = WtDimens.contentWidth),
-        ) { content() }
+        ) { content(drawn) }
     }
 }
+
+/** The same for a question that is always the same. */
+@Composable
+fun DialogScaffold(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) =
+    DialogScaffold(Unit.takeIf { visible }, onDismiss) { content() }
 
 /**
  * One dialog: an icon, [title], the text under it, whatever else [content] adds, and [buttons],

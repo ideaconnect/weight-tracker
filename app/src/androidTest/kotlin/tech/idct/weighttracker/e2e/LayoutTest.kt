@@ -275,7 +275,7 @@ class LayoutTest : E2eTestBase() {
         assertPanel("a plan turned round $at", "Start " + Format.planAim(142.4f, 150f, WeightUnit.LB), "Cancel")
 
         drawn {
-            BottomSheetScaffold(visible = true, onDismiss = {}) {
+            BottomSheetScaffold(open = Unit, onDismiss = {}) {
                 PaywallSheet(
                     price = "PLN 1,249.99", unreachable = false, takenBack = true,
                     message = "The purchase did not go through. Nothing was charged.", onBuy = {}, onDismiss = {},

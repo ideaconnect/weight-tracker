@@ -186,6 +186,13 @@ SCENARIOS = [
      "there."),
     ("back-twice", "NavigationTest#aBackArrowTappedTwiceLeavesOneScreen",
      "A back arrow tapped twice leaves one screen, not the one underneath as well."),
+    ("overlay-way-back", "OverlayTest#theDarkAreaIsAWayBack",
+     "A tap beside a sheet closes it and beside the delete question means \"keep it\", with the figure as it was "
+     "stepped; the message at the bottom goes when a sheet opens."),
+    ("overlay-ends", "OverlayTest#aSheetEndsWithWhatItWasOpenedOn",
+     "A tap on a widget closes an open sheet, and after the process was killed the next edit sheet shows its own day's weight."),
+    ("overlay-closing", "OverlayTest#aClosingPanelIsOnlyAPicture",
+     "A sheet and a dialog keep their size and their words until they are gone, and a tap on them no longer counts."),
     ("history-edit", "HistoryTest#editingAnEntryFromTheListMovesEverythingDerivedFromIt",
      "Correct a weight from the History list: the row, the sheet's source sentence, Home's "
      "margin and the snapshot the widgets draw from all follow it."),

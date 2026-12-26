@@ -78,7 +78,10 @@ fun SuggestedPlan.toDraft(): PlanDraft =
 sealed interface Overlay {
     data object None : Overlay
     data object LogSheet : Overlay
-    data class EditEntry(val entry: WeightEntry) : Overlay
+
+    /** [figureKg] is the figure the sheet opens on. */
+    data class EditEntry(val entry: WeightEntry, val figureKg: Float = entry.kg) : Overlay
+
     data object Paywall : Overlay
     data class WidgetInfo(val kind: WidgetKind) : Overlay
     data object NotificationPreview : Overlay
@@ -89,8 +92,10 @@ sealed interface Overlay {
      * irreversible — and, §4, it leaves a tombstone, so the day stays empty
      * against Health Connect until it is logged by hand again. Neither of those
      * was said anywhere.
+     *
+     * [figureKg] is what the edit sheet stood at, for whoever keeps the entry.
      */
-    data class ConfirmDeleteEntry(val entry: WeightEntry) : Overlay
+    data class ConfirmDeleteEntry(val entry: WeightEntry, val figureKg: Float) : Overlay
 
     /** §3: a plan cannot start until today has a weight. [draft] is what is waiting. */
     /** [turned] once today's weight has turned the plan round, and the dialog says so. */
@@ -367,6 +372,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- overlays ----------------------------------------------------------
 
     fun openOverlay(next: Overlay) {
+        hideMessage()
         overlay = next
         if (next is Overlay.Paywall) billing.onPaywallOpened()
     }
@@ -387,6 +393,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             delay(2400)
             toast = null
         }
+    }
+
+    /** The message lies where a sheet has its buttons, so it goes when one opens. */
+    fun hideMessage() {
+        toastJob?.cancel()
+        toast = null
+    }
+
+    /** What was just done, unless a sheet or a question was opened before it could be said. */
+    private fun confirm(done: String) {
+        if (overlay is Overlay.None) showToast(done)
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -468,21 +485,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The bin on the edit sheet, which now asks before it acts. */
-    fun askToDeleteEntry(entry: WeightEntry) {
-        openOverlay(Overlay.ConfirmDeleteEntry(entry))
+    /** The bin on the edit sheet, which asks before it acts. */
+    fun askToDeleteEntry(entry: WeightEntry, figureKg: Float) {
+        openOverlay(Overlay.ConfirmDeleteEntry(entry, figureKg))
     }
 
     /**
-     * Answering "no" puts the sheet back rather than closing everything.
-     *
-     * There is one overlay slot, so the confirmation *replaces* the edit sheet it was
-     * opened from — and dismissing it therefore threw the sheet away too. Somebody
-     * who tapped the bin, read what it would cost and decided against it lost the
-     * screen they were on, which is a strange answer to "keep it".
+     * "Keep it" puts back the sheet the question was asked from, with the figure as it stood
+     * there. There is one overlay slot, so the question has replaced it.
      */
-    fun keepEntry(entry: WeightEntry) {
-        openOverlay(Overlay.EditEntry(entry))
+    fun keepEntry(question: Overlay.ConfirmDeleteEntry) {
+        openOverlay(Overlay.EditEntry(question.entry, question.figureKg))
     }
 
     fun deleteEntry(date: LocalDate) {
@@ -495,7 +508,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (date == LocalDate.now()) Reminder.refreshIfShowing(getApplication())
             // The tombstone is the part worth saying: the row is gone AND the day
             // is now held empty against the next sync.
-            showToast("Entry removed · the day stays empty until you log it")
+            confirm("Entry removed · the day stays empty until you log it")
         }
     }
 
@@ -605,7 +618,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             syncService.writeBack(today, kg)
             WidgetUpdater.updateAll(getApplication())
             Reminder.answered(getApplication())
-            showToast("Plan started from ${Units.formatWithUnit(kg, repo.settings().unit)} today")
+            confirm("Plan started from ${Units.formatWithUnit(kg, repo.settings().unit)} today")
         }
         return null
     }
@@ -964,14 +977,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backup.forgetCopy()
             forgetAccountTalk()
             repo.deleteAllData()
+            // As in saveWeight: the question closes on the deed, not on the widgets.
+            dismissOverlay()
             // The theme went back to SYSTEM with the settings; the launch-window
             // mirror has to follow, or the next cold start paints the old colour.
             ThemePrefs.write(getApplication(), ThemeChoice.SYSTEM)
             HealthSyncWorker.cancel(getApplication())
             Reminder.reschedule(getApplication())
             WidgetUpdater.updateAll(getApplication())
-            dismissOverlay()
-            showToast("All data deleted")
+            confirm("All data deleted")
         }
     }
 

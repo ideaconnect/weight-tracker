@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -35,14 +36,20 @@ import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 
 /**
- * The dark area over a screen, and in front of it whatever [panel] draws. A tap on the dark area
- * closes both. It stands beside the panel and not around it: a control speaks for everything
- * inside it, and a whole sheet would be read as one button that closes.
+ * The dark area over a screen, and in front of it whatever [panel] draws of what is [open]. A tap
+ * on the dark area closes both. It stands beside the panel and not around it: a control speaks for
+ * everything inside it, and a whole sheet would be read as one button that closes.
+ *
+ * With [open] null both go, and until they are gone the panel is drawn from what was open last.
+ * From then on it is a picture: no tap reaches it, and it is not read out.
  */
 @Composable
-fun OverScreen(visible: Boolean, onDismiss: () -> Unit, panel: @Composable BoxScope.() -> Unit) {
-    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
-        Box(Modifier.fillMaxSize()) {
+fun <T : Any> OverScreen(open: T?, onDismiss: () -> Unit, panel: @Composable BoxScope.(T) -> Unit) {
+    val last = remember { Last<T>() }
+    if (open != null) last.value = open
+    val drawn = last.value
+    AnimatedVisibility(visible = open != null, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().silentWhile(open == null).untouchableWhile(open == null)) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -59,10 +66,22 @@ fun OverScreen(visible: Boolean, onDismiss: () -> Unit, panel: @Composable BoxSc
                         traversalIndex = 1f
                     }
             )
-            panel()
+            if (drawn != null) panel(drawn)
         }
     }
 }
+
+private class Last<T> {
+    var value: T? = null
+}
+
+/** Every tap ends here, before anything inside hears of it. */
+private fun Modifier.untouchableWhile(leaving: Boolean): Modifier =
+    if (!leaving) this else pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }
 
 /**
  * What a panel, or an ending, has in common with a window of its own: it is announced by its

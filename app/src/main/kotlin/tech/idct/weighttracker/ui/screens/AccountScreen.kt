@@ -171,6 +171,7 @@ fun AccountScreen(
     val conflict = viewModel.backupConflict.takeUnless { viewModel.backupConflictPutOff }
     val askToBackUp = viewModel.backupQuestionOpen && panel == Panel.SIGNED_IN
     val asking = confirm != null || conflict != null || askToBackUp
+    LaunchedEffect(asking) { if (asking) viewModel.hideMessage() }
 
     Column(
         modifier = modifier
@@ -627,8 +628,8 @@ fun AccountScreen(
         }
     }
 
-    DialogScaffold(visible = confirm != null, onDismiss = { confirm = null }) {
-        when (confirm) {
+    DialogScaffold(open = confirm, onDismiss = { confirm = null }) { question ->
+        when (question) {
             Confirm.RESTORE -> ConfirmPanel(
                 icon = WtIcons.Restore,
                 title = "Restore from the backup?",
@@ -672,13 +673,11 @@ fun AccountScreen(
                 },
                 onDismiss = { confirm = null },
             )
-
-            null -> Unit
         }
     }
 
-    DialogScaffold(visible = conflict != null, onDismiss = viewModel::putOffBackupConflict) {
-        conflict?.let { BackupConflictPanel(it, state.entries, viewModel) }
+    DialogScaffold(open = conflict, onDismiss = viewModel::putOffBackupConflict) {
+        BackupConflictPanel(it, state.entries, viewModel)
     }
 
     DialogScaffold(visible = askToBackUp, onDismiss = { viewModel.answerBackupQuestion(yes = false) }) {
