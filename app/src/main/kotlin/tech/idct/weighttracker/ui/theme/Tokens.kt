@@ -73,6 +73,12 @@ val LightWtColors = WtColors(
 /** §12 Layout: 16 px screen padding, 14 px between cards, 44 px touch targets. */
 object WtDimens {
     val screenPadding = 16.dp
+
+    /** The most a screen, a sheet or a dialog takes of a wide window. */
+    val contentWidth = 600.dp
+
+    /** The same for a page that is mostly sentences: 60 to 75 letters a line. */
+    val readingWidth = 480.dp
     val cardGap = 14.dp
     val touchTarget = 44.dp
     val cardRadius = 16.dp
