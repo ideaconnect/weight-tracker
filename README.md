@@ -10,11 +10,11 @@ document.
 
 ## What it does
 
-- **A chart worth opening the app for.** Five layers in order — gridlines,
-  tolerance band, dashed plan line, dotted trend projection, and your actual
-  weights — on round-number axes with calendar-aligned dates, opening on as much of
-  the plan as can still be read, with today marked in green or amber, drag-to-scrub,
-  pinch-to-zoom about the fingers, and a two-finger pan.
+- **A chart worth opening the app for.** Five layers in order — gridlines, tolerance
+  band, dashed plan line, dotted trend projection, and your actual weights — on
+  round-number axes with calendar-aligned dates, opening on as much of the plan as can
+  still be read, with today marked in green or amber, drag-to-scrub, pinch-to-zoom about
+  the fingers, and a two-finger pan. Weights without a goal are drawn too.
 - **One plan at a time**, fixed by a date, by a weekly pace, or open-ended.
 - **Health Connect sync** that fills gaps only: your manual entries always win,
   and a deleted day is never re-imported.
@@ -241,7 +241,7 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-A hundred and sixty-six scenarios drive the real UI on an emulator — accounts (sign-up
+A hundred and seventy-two scenarios drive the real UI on an emulator — accounts (sign-up
 with the emailed code, login, password reset and change, email change, deletion), the
 backup round trip, Health Connect in both directions, logging today and a day that was
 missed, widget placement (in both status colours), deleting all data, the daily reminder
@@ -288,18 +288,18 @@ python3 e2e/run.py backup restore    # a subset
 python3 e2e/screens.py               # every screen, on three sizes of screen, to 2.0x text
 python3 e2e/widget_sizing.py         # every widget at every cell and density
 python3 e2e/widget_previews.py       # paint the pictures of the launcher's widget list again
-python3 e2e/chart_matrix.py          # 28 plans, near and far, on one sheet
+python3 e2e/chart_matrix.py          # 43 histories, near and far, on one sheet
 python3 e2e/contrast_search.py       # the nearest readable colour to a failing one
 python3 e2e/coverage.py              # what the unit tests and the scenarios reach together
 python3 e2e/outside.py               # the app ended by Android, a restart, the release build
 ```
 
-`screens.py` and `widget_sizing.py` answer the two questions a single run
-cannot: what the reader's screen and text setting do to a layout, and what a launcher's
-grid does to a widget. Both put the device back the way they found it, and both
-write their sheets beside the report. `chart_matrix.py` answers a third: whether
-the chart can be read for every plan somebody might have, a week or two years long,
-2 kg or 60 kg from the goal. It draws them without touching the app's data.
+`screens.py` and `widget_sizing.py` answer the two questions a single run cannot: what
+the reader's screen and text setting do to a layout, and what a launcher's grid does to
+a widget. Both put the device back the way they found it, and both write their sheets
+beside the report. `chart_matrix.py` answers a third: whether the chart can be read for
+every history somebody might have, one weight or three years of them, 2 kg or 60 kg from
+the goal or without one. It draws them without touching the app's data.
 
 `outside.py` covers what a scenario cannot, because a scenario lives in the app's process
 and ends with it. Its tests are in the module `outside/` and see the app as a reader does.
