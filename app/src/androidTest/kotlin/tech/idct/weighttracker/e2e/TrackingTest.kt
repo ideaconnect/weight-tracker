@@ -489,12 +489,12 @@ class TrackingTest : E2eTestBase() {
         // Down to a pace more than most guidance suggests, one 0.5 kg step at a time.
         repeat(26) { tap("−") }
         waitFor("more than most guidance suggests", substring = true)
-        assertNotVisible("Most likely impossible")
+        assertNotVisible("Out of reach")
         screenshot("plan-draft-steep")
 
         // And past what the app will put a number on at all.
         repeat(36) { tap("−") }
-        waitFor("Most likely impossible", substring = true)
+        waitFor("Out of reach", substring = true)
         waitFor("The soonest date that would work is", substring = true)
         screenshot("plan-draft-out-of-reach")
 
@@ -502,14 +502,14 @@ class TrackingTest : E2eTestBase() {
         // is what the button says. Refused: the button is there and does nothing, and the plan is untouched.
         val before = runBlocking { repo.plan()!! }
         tapInScroll("Start this plan")
-        waitFor("Most likely impossible", substring = true)
+        waitFor("Out of reach", substring = true)
         runBlocking {
             assertEquals("the plan was not changed", before.targetKg, repo.plan()!!.targetKg, 0.001f)
         }
 
         // Back inside the threshold, and it saves.
         repeat(36) { tap("+") }
-        assertNotVisible("Most likely impossible")
+        assertNotVisible("Out of reach")
         tapInScroll("Start this plan")
         waitFor("Lost so far")
         runBlocking {

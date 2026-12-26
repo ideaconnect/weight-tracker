@@ -393,7 +393,7 @@ fun PaywallSheet(
             .border(WtDimens.hairline, colors.outline, RoundedCornerShape(WtDimens.cardRadius)),
         verticalArrangement = Arrangement.spacedBy(WtDimens.hairline),
     ) {
-        listOf("Every widget size", "No ad banner", "Lock screen glance").forEach { line ->
+        listOf("Every widget size", "No ad banner", Format.LOCK_SCREEN_OFFER).forEach { line ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

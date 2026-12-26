@@ -29,6 +29,18 @@ import kotlin.math.roundToInt
 enum class Tone { NEUTRAL, GOOD, BAD }
 
 /**
+ * One of the 4x4's three figures: a label over a value, and the value said aloud. [short] is
+ * the value for a tile too narrow for all of it. Without a [tone] it is printed plainly.
+ */
+data class Tile(
+    val label: String,
+    val value: String,
+    val spoken: String,
+    val short: String = value,
+    val tone: Tone? = null,
+)
+
+/**
  * Section 12 Copy: warm but factual. Numbers do the encouraging; the app never
  * congratulates or scolds. Dates are ISO, the clock is 24-hour.
  */
@@ -399,12 +411,77 @@ object Format {
         stats.projectedFinish?.let { "$ON_PACE: ${it.format(isoDate)}" } ?: ""
 
     /**
+     * The same date where only seven characters fit: "11-10", and "2029-02" for one a year or
+     * more away. Without its year that one read as a date a few weeks off.
+     */
+    fun shortDate(date: LocalDate, today: LocalDate): String =
+        date.format(if (date < today.plusYears(1)) monthDay else yearMonth)
+
+    private val yearMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
+
+    /**
+     * The 4x4's three figures. A plan still running has what is left, what a day asks for and
+     * when it ends. Without a date there is no day's share, and on a reached plan there is
+     * nothing left either: those say how the last week went, and for how long the goal has
+     * been held.
+     */
+    fun tiles(stats: PlanStats, unit: WeightUnit): List<Tile> = when {
+        stats.reached -> listOf(goalTile(stats, unit), weekTile(stats, unit), heldTile(stats))
+        stats.dated -> listOf(goalTile(stats, unit), perDayTile(stats, unit), paceTile(stats))
+        else -> listOf(goalTile(stats, unit), weekTile(stats, unit), paceTile(stats))
+    }
+
+    private fun goalTile(stats: PlanStats, unit: WeightUnit): Tile {
+        val (label, value) = remainingTile(stats, unit)
+        val kg = if (stats.reached) stats.targetKg else stats.leftKg
+        return Tile(label, value, spoken = value, short = Units.format(kg, unit))
+    }
+
+    private fun perDayTile(stats: PlanStats, unit: WeightUnit): Tile {
+        val (label, value) = rateTile(stats, unit)
+        return Tile(label, value, spoken = spokenRateTile(stats, unit))
+    }
+
+    private fun weekTile(stats: PlanStats, unit: WeightUnit) = Tile(
+        VS_LAST_WEEK, weekChange(stats, unit),
+        spoken = spokenWeekChange(stats, unit), tone = weekTone(stats, unit),
+    )
+
+    private fun paceTile(stats: PlanStats) = Tile(
+        ON_PACE,
+        stats.projectedFinish?.let { shortDate(it, stats.todayDate) } ?: "—",
+        spoken = stats.projectedFinish?.format(isoDate) ?: "no finish date yet",
+        tone = if (stats.behind) Tone.BAD else Tone.GOOD,
+    )
+
+    /** How long ago the goal was met. It is only said to be held while it is, see [heldHeadline]. */
+    private fun heldTile(stats: PlanStats): Tile {
+        val days = stats.heldDays
+        val value = when (days) {
+            0 -> "today"
+            1 -> "1 day"
+            else -> "$days days"
+        }
+        val label = if (days == 0) "Reached" else if (stats.regained) "Since goal" else "Held for"
+        return Tile(label, value, spoken = value)
+    }
+
+    /**
      * What the app says instead of an energy figure that has run away from what a
      * person could do. Every surface prints the same words, in amber, so the one
      * state where the number would be a demand rather than a fact reads the same
-     * on the home screen and on the launcher. See [PlanStats.kcalOutOfReach].
+     * on the home screen and on the launcher. They are no longer than the figure they
+     * replace, because a widget has no more room for them. See [PlanStats.kcalOutOfReach].
      */
-    const val OUT_OF_REACH = "Most likely impossible"
+    const val OUT_OF_REACH = "Out of reach"
+
+    /**
+     * Two of the widgets can go on a lock screen, and many phones have no place for one there.
+     * The app cannot tell which, so whoever pays for them reads it before and after.
+     */
+    const val LOCK_SCREEN_OFFER = "Glance widgets for the lock screen, if your phone takes them"
+    const val LOCK_SCREEN_NOTE =
+        "The two Glance sizes also fit the lock screen, on phones that take widgets there."
 
     /**
      * The energy version of [rateNeeded]: neededPerDay × 8400 kcal/kg, rounded to
