@@ -25,7 +25,7 @@ The state of a plan whose reader has been outside the band, on the wrong side, f
 _Avoid_: failed, paused, lapsed
 
 **Reached**:
-The state of a plan whose goal has been met once, for good. What follows is holding the goal.
+The state of a plan whose goal has been met once, for good. What follows is holding the goal, for as long as the weight is no more than 0.6 kg over it.
 _Avoid_: completed, finished
 
 **Missed**:
@@ -35,3 +35,7 @@ _Avoid_: failed, expired
 **Suggested plan**:
 The plan offered in place of a stopped one: the same goal, from today's weight, at a pace the reader has shown they can keep.
 _Avoid_: recovery plan, new goal
+
+**Backup**:
+The one copy of a person's weights, deleted days, plan and unit that their account holds. A new one replaces it whole.
+_Avoid_: sync, cloud save

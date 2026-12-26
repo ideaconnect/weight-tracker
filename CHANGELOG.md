@@ -991,6 +991,162 @@ Five things asked for after living with the app on a phone.
   choices" in Settings changes the answer. Once Google Play has confirmed the unlock, nobody
   is asked and Google's consent service is not contacted.
 
+### Every function reviewed (issues #72–#178)
+
+- **A plan to gain read the other way round.** It said "over" to somebody under the goal
+  and put a minus in front of a gain. Signs and words now follow the weight, on every
+  screen, widget and in the reminder; the colour says which is good.
+
+- **Somebody exactly on plan was behind every morning.** Yesterday's weight was held
+  against today's line, which had moved down overnight. Until today has a weight, it is
+  held against its own day's line.
+
+- **The projected finish stands still while nobody logs.** It moved a day later for
+  every day without a weigh-in. It now counts from the last weight, and once that day
+  has gone by the app asks for a new one.
+
+- **"Last 7 days" is "vs last week".** That is what it always compared. It is no longer
+  scaled up in the first days, and its colour is the same on Home and on the widget:
+  green for a good week, also on a plan that is behind.
+
+- **An old weight says when it is from.** Home adds "last logged 2026-08-27" to the
+  greeting. A plan that stopped because nobody weighed in asks for today's weight before
+  it offers a new plan.
+
+- **What is left, where there is no target for today.** Without a deadline, and once the
+  date has passed, Home called the final goal "Today's target". It now says "To the
+  goal" and how much that is.
+
+- **The Plan screen compares your pace with the one still needed.** It said "almost
+  exactly what the plan needs" above a finish date that missed the plan. Where there is
+  no finish date it says why.
+
+- **"Most likely impossible" is not said over the last 0.6 kg.** So little can come and
+  go overnight, so there is no energy line at all then.
+
+- **A goal is called held only while it is.** More than 0.6 kg over it, or without a
+  weight for a week, the card says how long ago it was reached. Somebody well under it
+  is told so in the reminder too.
+
+- **A finish that was taken back can still be celebrated.** A slip of the finger or
+  somebody else on the scale used up the trophy. Once that day is corrected, the real
+  finish gets its own.
+
+- **Smaller figures.** The trophy counts the days until the goal was met, 100% is kept
+  for a goal that was reached, a rate too small for a day is given by the week, and the
+  day in the greeting is in English on every phone.
+
+- **An evening reminder comes once.** One that Android delivered after midnight came
+  back every few seconds until half past one. A reminder moved to later on the same day
+  could also be skipped that evening.
+
+- **No reminder on a day that has its weight.** Once today's weight is typed in, neither
+  the daily card nor a snoozed one comes. A weight from Health Connect is not an answer,
+  so that card still comes. A snooze now survives a restart of the phone.
+
+- **A closed reminder shows both of its numbers.** Android shows a silent notification
+  as one line, and the second number was cut off. The line is now "Target 79.6 kg,
+  yesterday 79.2 kg", and the sentences are in the opened card.
+
+- **"175 lb" is 175 lb.** A reply to the reminder that named the other unit was saved in
+  the app's own, so 175 lb became 175 kg. The unit typed is the unit used.
+
+- **Allowing notifications in Android's settings switches the reminder on.** After a
+  refusal that is the only way to allow them, and the switch was still off on the way
+  back.
+
+- **The preview is the next reminder that will really come.** Somebody who had logged
+  today was shown a card without the field to type in. The clock picker also stays open,
+  with the time turned to, when the phone changes to dark mode.
+
+- **The reminder's switch keeps its width at large text.** On a narrow phone the words
+  beside it could push it off the screen. A screen reader now says that the time can be
+  changed and that notifications are blocked, and the two links on that screen are as
+  tall as every other control.
+
+- **A deleted backup stays deleted.** The switch stayed on, so the next return to the
+  app put everything back. Clearing the backed-up data now switches the backup off and
+  says so.
+
+- **Signing out is for this phone only.** It ended the session on every other phone too
+  and stopped its backup. A new password still signs the others out.
+
+- **The phone knows its own backup.** After signing out and in again it was offered as
+  another device's, and taking it lost what had been logged since. Where the two copies
+  really differ, the question now gives the date and the number of weights of both, and
+  calls neither of them the newer one.
+
+- **Nothing is sent when nothing changed.** Every return to the app fetched and sent the
+  whole history. It now asks for a few bytes and uploads only a change, of the plan or
+  the unit as well.
+
+- **Weights that arrive with the app closed are backed up.** A weight from a background
+  sync waited until somebody opened the app.
+
+- **Settings says when the last backup was.** After a week without a good one it names
+  that day in place of "backup on". A new account is asked once whether to back up.
+
+- **A restore brings the unit back.** Somebody who weighs in pounds saw kilograms on the
+  new phone. A backup made before this version changes nothing about the unit.
+
+- **Account steps no longer fail without a word.** Signing up twice kept the first
+  password, a reset could end with the old one, and a code was promised that had not
+  been sent. A failed deletion shows its reason, and back on a question closes the
+  question and not the screen.
+
+- **"Delete all data" says what stays.** With an account it did not mention the copy on
+  the server. It now says that the copy stays and where to clear it.
+
+- **An export replaces the file it is saved over.** A shorter history could leave the
+  last rows of the old file at its end, in another unit. A file that could not be opened
+  was called saved.
+
+- **Codes are harder to guess, and the next backend accepts backups.** A code is good
+  for 15 minutes, with 30 tries in five minutes. The limits for the tests were what
+  production would have got. A new migration grants the rights a new Supabase project no
+  longer gives by itself, and refuses a backup of 2 MB or more.
+
+- **The app says how the sync really stands.** With the Health Connect permission taken
+  back, Home and Settings went on claiming a sync that no longer happened. They say now
+  which permission is missing and lead to the page that asks for it.
+
+- **A refused permission is no longer a dead end.** Android stops asking after two
+  refusals, and the button then did nothing. The page says what is missing and opens
+  Health Connect, and allowing it there carries on where the reader was. A refusal
+  switches nothing off.
+
+- **The Background sync row tells its reasons apart.** Off, off because Health Connect
+  is off, not allowed, and not possible on this phone each have their own words. Without
+  a connection the row leads to the connection first.
+
+- **A new install starts in the unit of its phone's region.** It was kilograms for
+  everybody. Phones set to the United States start in pounds; the United Kingdom gets
+  kilograms, because the app has no stone.
+
+- **The welcome says what is written, not only what is read.** Weights typed by hand go
+  to Health Connect if that is allowed, and the pages say so now, as the privacy policy
+  does.
+
+- **A deleted day is deleted from Health Connect too.** The weight this app had written
+  there stayed behind. Only the app's own record goes; what a scale or another app wrote
+  stays. "Delete all data" leaves Health Connect alone and says so.
+
+- **"Sync now" mentions a changed weight.** It counted only new entries, so a corrected
+  reading arrived without a word. A day that shows the same figure as before is not
+  counted. The background job runs only while it is allowed to read, and ends itself
+  otherwise.
+
+- **A phone without Health Connect never hears of it.** The edit sheet, the delete
+  dialogs and the empty History still mentioned it.
+
+- **Health Connect is tested with every permission given, refused and gone.** The
+  scenario runner knows which emulators have Health Connect, and says which scenarios it
+  skipped because none fits.
+
+- **An ending waits for the welcome to be over.** For somebody who signed in on a new
+  phone with a goal already reached, the trophy could stand over the last step of the
+  welcome.
+
 ### Known gaps
 
 - Play Billing needs a product in a real account before it does anything; until then

@@ -193,10 +193,11 @@ python3 e2e/widget_sizing.py mdpi-240       # one density
 
 # Seed with the daily reminder switched on. Seeding and clearing wipe the
 # settings (section 13), which turns the reminder off, and a reminder that is
-# off posts nothing.
-adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez reminder true
+# off posts nothing. Today's weight has to come from Health Connect, because no
+# reminder comes on a day that has one typed by hand.
+adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez reminder true --ez synced true
 # ...at a chosen time, in minutes past midnight (1260 = 21:00)
-adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez reminder true --ei minute 1260
+adb shell am broadcast -a tech.idct.weighttracker.debug.SEED -n $CMP --ez reminder true --ez synced true --ei minute 1260
 
 # Fire the daily reminder without waiting for the alarm. On Android 13+ the app
 # also needs the notification permission:
@@ -240,41 +241,45 @@ the specification's sample numbers (79.2 kg today, or 80.3 behind).
 
 ## End-to-end tests
 
-Eighty scenarios drive the real UI on an emulator — accounts (sign-up with the emailed
-code, login, password reset and change, email change, deletion), the backup round trip, Health Connect in both
-directions, manual logging, widget placement (in both status colours), deleting all data,
-the daily reminder (its screen and preview, the notification with its inline
-reply and snooze, and the tap that opens the log sheet), the chart's ranges and
-gestures read back from its own axis, the two chart-carrying widgets, every
-widget and every main screen read out the way a screen reader reads them, the
-weigh-in a plan has to start from, and the plan verdicts including both endings —
-the trophy and the missed deadline — and a plan that stops and resumes, plus the
-paths people hit by accident: a wrong password, a wrong code, a resend, and signing
-up with an address that already has an account. The account's server is a stand-in on the
-phone, which can also lose an answer or hold it back; `--real-server` runs the same
-scenarios against the Supabase project. Every scenario has a
-stand-in for Google's consent service too, because the real one puts a form over Home when
-the machine is in Europe; `ads-google-form` is the one that shows the real form. Each scenario captures screenshots as it goes,
-and every account it creates is deleted afterwards even if it fails.
+A hundred and thirty-three scenarios drive the real UI on an emulator — accounts
+(sign-up with the emailed code, login, password reset and change, email change,
+deletion), the backup round trip, Health Connect in both directions, manual logging,
+widget placement (in both status colours), deleting all data, the daily reminder (its
+screen, clock picker and preview, the permissions Android withholds, the notification
+with its inline reply and snooze, and the tap that opens the log sheet), the chart's
+ranges and gestures read back from its own axis, the two chart-carrying widgets, every
+widget and every main screen read out the way a screen reader reads them, the weigh-in a
+plan has to start from, and the plan verdicts including both endings — the trophy and
+the missed deadline — and a plan that stops and resumes, plus the paths people hit by
+accident: a wrong password, a wrong code, a resend, and signing up with an address that
+already has an account. The account's server is a stand-in on the phone, which can also
+refuse, lose an answer or hold it back; `--real-server` runs the same scenarios against
+the Supabase project. Every scenario has a stand-in for Google's consent service too,
+because the real one puts a form over Home when the machine is in Europe;
+`ads-google-form` is the one that shows the real form. Each scenario captures
+screenshots as it goes, and every account it creates is deleted afterwards even if it
+fails.
 
-Thirteen of them are temporal: they move the emulator's clock across the life of the
-plan and then only watch. `temporal-plan` walks day 57 to day 92 without logging
-anything: the same 79.2 kg goes from 0.4 kg ahead to 0.9 kg behind, the plan stops
-on day 86, and a weigh-in on day 92 picks it up again;
-`temporal-widgets` proves the launcher's widgets turn amber on their own;
-`temporal-reminder` waits four mornings for the alarm to post a reminder nobody
-asked it to; `temporal-pin`, `temporal-deadline`, `temporal-chart`,
-`temporal-reached`, `temporal-already-logged` and `temporal-quick-return` each pin
-one rule of the calendar — the day a plan is pinned to, the morning the deadline turns over, the
-frame that stays put while the marker on today moves, a goal that stays reached
-however long the clock runs, a reminder that stops saying "already logged" when
-today ends, a day that turned while the app was away for two seconds. The two `fifteen-days` scenarios and the two `seven-days` ones
-are the closest thing here to watching somebody use the app: a morning at a time,
-the clock moved on by one each time, the reminder read, the weight typed in on
-the keypad, and the chart, the launcher widgets and the Plan screen photographed
-as the line comes down — one plan of each length reaches its goal, the other runs
-out of time. The clock is restored by the test and again by the runner, so a
-crash mid-travel cannot leave the emulator living in the future.
+Sixteen of them are temporal: they move the emulator's clock across the life of the plan
+and then only watch. `temporal-plan` walks day 57 to day 92 without logging anything:
+the same 79.2 kg goes from 0.4 kg ahead to 0.9 kg behind, the plan stops on day 86, and
+a weigh-in on day 92 picks it up again; `temporal-widgets` proves the launcher's widgets
+turn amber on their own; `temporal-reminder` waits four mornings for the alarm to post a
+reminder nobody asked it to; `temporal-pin`, `temporal-deadline`, `temporal-chart`,
+`temporal-reached`, `temporal-already-logged`, `temporal-quick-return`,
+`temporal-late-reminder`, `temporal-time-zone` and `temporal-midnight-open` each pin one
+rule of the calendar — the day a plan is pinned to, the morning the deadline turns over,
+the frame that stays put while the marker on today moves, a goal that stays reached
+however long the clock runs, a reminder that stays away on a day already answered and
+asks again the next, a day that turned while the app was away for two seconds, an
+evening reminder that comes after midnight and only once, a phone that lands in another
+time zone, an app left open over midnight. The two `fifteen-days` scenarios and the two
+`seven-days` ones are the closest thing here to watching somebody use the app: a morning
+at a time, the clock moved on by one each time, the reminder read, the weight typed in
+on the keypad, and the chart, the launcher widgets and the Plan screen photographed as
+the line comes down — one plan of each length reaches its goal, the other runs out of
+time. The clock is restored by the test and again by the runner, so a crash mid-travel
+cannot leave the emulator living in the future.
 
 ```
 python3 e2e/run.py                   # build, install, run everything
@@ -294,13 +299,15 @@ write their sheets beside the report. `chart_matrix.py` answers a third: whether
 the chart can be read for every plan somebody might have, a week or two years long,
 2 kg or 60 kg from the goal. It draws them without touching the app's data.
 
-Needs a running emulator — with more than one up, all three runners share the work
-out between them, and a physical phone is only used when `ANDROID_SERIAL` names it. With
-`--real-server` it also needs `secrets/` populated (see `e2e/supa.py`) so the
-runner can hand the admin secret to the tests at run time — it is never baked
-into an APK. The report with screenshots lands at `e2e/report/report.html`;
-the committed one is from the latest full run. `e2e/verify_backend.py` checks
-the server contract alone, with no device involved.
+Needs a running emulator — with more than one up, all three runners share the work out
+between them, and a physical phone is only used when `ANDROID_SERIAL` names it. An
+Android 13 emulator beside a newer one also covers the phone without Health Connect:
+`run.py` sends each scenario to an emulator that fits it and says which ones it skipped.
+With `--real-server` it also needs `secrets/` populated (see `e2e/supa.py`) so the
+runner can hand the admin secret to the tests at run time — it is never baked into an
+APK. The report with screenshots lands at `e2e/report/report.html`; the committed one is
+from the latest full run. `e2e/verify_backend.py` checks the server contract alone, with
+no device involved.
 
 ## Website
 
@@ -325,10 +332,9 @@ em-dash (house style for the site is plain English without them).
 
 ## Before a public release
 
-`docs/production-checklist.md` lists what is configured for development
-convenience and has to change first — the testing-only edge function, the raised
-email rate limits, a signing key, and Play's account-deletion and privacy
-requirements.
+`docs/production-checklist.md` lists what is configured for development convenience and
+has to change first — the testing-only edge function, a signing key, and Play's
+account-deletion and privacy requirements.
 
 ## Still open
 

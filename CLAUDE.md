@@ -43,12 +43,14 @@ arrives. After a change of unit it is rounded again in the new one, except where
 take back a goal reached. The merge and a manual save are transactions, or one typed during a
 sync is lost.
 
-A phone without Health Connect is never asked about it: no step after the welcome, no
-line on Home, no rows in Settings. Android 13 and older have it only where somebody
-installed the app, and it pages differently there: its last page says "" where Android 14
-says null. `allPages` ends on both. No emulator image carries that app, so `AllPagesTest`
-is what holds it. A new connection reaches back 30 days and no further, because the app
-does not ask for `READ_HEALTH_DATA_HISTORY`.
+A phone without Health Connect is never asked or told about it: no step after the
+welcome, no line on Home, no rows in Settings, no word in the edit sheet, the delete
+dialogs or the empty History. `no-health-connect` holds that; it needs an Android 13
+emulator, and `run.py` skips it with a line where none is up. Android 13 and older have
+it only where somebody installed the app, and it pages differently there: its last page
+says "" where Android 14 says null. `allPages` ends on both. No emulator image carries
+that app, so `AllPagesTest` is what holds it. A new connection reaches back 30 days and
+no further, because the app does not ask for `READ_HEALTH_DATA_HISTORY`.
 
 A weight is stored in kilograms and rounded in the reader's unit (`Units.asShown`): what
 is kept is exactly the figure on screen. Rounded to 0.1 kg instead, more than half of the
@@ -58,15 +60,20 @@ in the other: a weight that is a whole tenth of a kilogram is held against the g
 kilograms print it. A wider `SAME_KG` is not the way, because it would let somebody weighing
 in pounds arrive a step early. `UnitsTest` walks every weight the app accepts, both ways.
 
-Signs: a gain plan uses the same maths with the sign reversed (`direction`), and
-"ahead" always means the good side of the plan line.
+Signs: a gain plan uses the same maths with the sign reversed (`direction`), and "ahead"
+always means the good side of the plan line. What is printed is about the weight:
+`Format.distance` gives its sign, so on a plan to gain "+1.0 vs plan" is ahead, and
+"under" the goal is the wrong side.
 
-A plan is in exactly one `PlanState`, and `GLOSSARY.md` says what each means:
-RUNNING, STOPPED, REACHED or MISSED. `reached`, `missed` and `stopped` are readings of
-that one field, so no two can be true together. Reaching outranks everything. A plan
-already stopped when its date comes stays stopped, because one plan gets one ending.
-A plan with nothing logged against it just lapses. The trophy and "Time is up" are
-each shown once, marked off by `celebratedPlanKey` and `missedPlanKey`.
+A plan is in exactly one `PlanState`, and `GLOSSARY.md` says what each means: RUNNING,
+STOPPED, REACHED or MISSED. `reached`, `missed` and `stopped` are readings of that one
+field, so no two can be true together. Reaching outranks everything. A plan already
+stopped when its date comes stays stopped, because one plan gets one ending. A plan with
+nothing logged against it just lapses. The trophy and "Time is up" are each shown once,
+marked off by `celebratedPlanKey` and `missedPlanKey`. A changed weight that takes the
+ending back clears its mark in the same transaction
+(`AppSettings.withoutEndingsUndone`), and the view model reads `observeStored`, one
+snapshot of weights, plan and settings, or the trophy flashes up during the correction.
 
 Only a RUNNING plan has a rate, an energy figure or a projected finish. The other three
 are over, and a missed one used to say "On pace: tomorrow" every day.
@@ -84,7 +91,9 @@ drawing it squeezes the readings flat, so `StoppedPlanCard` stands in the chart'
 on Home and heads the Plan screen, and every widget shows `StoppedState`. All of them
 print the one plan `PlanMath.suggest` works out: the same goal, from today's weight, at
 the reader's own fitted pace, held between 0.25 kg a week and the slower of the old
-plan's pace and `STEEP_KCAL`. "Change it" opens the editor on those figures.
+plan's pace and `STEEP_KCAL`. "Change it" opens the editor on those figures. Without a
+weight from today or yesterday (`PlanStats.weighedLately`) the card names the last one
+and its date, and "Log today's weight" comes before the suggested plan.
 
 Reaching a goal is something that **happened**, and it is read off the plan's own
 history — the first reading since `startDate` that met the target — not off today's
@@ -93,38 +102,45 @@ weight it could be undone: logging 75.4 the morning after touching 75.0 took the
 plan back to "behind plan", and past the target date all the way to `missed`,
 turning "You did it" into "Time is up" over 400 grams.
 
-Two numbers are measured over many readings because one reading is mostly noise: a
-body moves about half a kilo from one morning to the next. The pace
-(`PlanMath.trend`) is a line fitted through the last six weeks since `startDate`,
-not first reading to last, and the projection starts from where that line stands;
-it waits for a week of readings, or a quarter of a plan shorter than four weeks.
-"Last 7 days" (`PlanMath.weekChange`) is this week's average against the week
-before. §5's two-reading example still lands on 2026-11-10; the seeded fixture,
-which is the same plan with noise in it, lands on 2026-11-07. The status — ahead,
-behind, needed per day — is still judged on the last reading alone, as §5 has it.
+Two numbers are measured over many readings because one reading is mostly noise: a body
+moves about half a kilo from one morning to the next. The pace (`PlanMath.trend`) is a
+line fitted through the last six weeks since `startDate`, not first reading to last, and
+the projection starts from where that line stands; it waits for a week of readings, or a
+quarter of a plan shorter than four weeks. The weekly change (`PlanMath.weekChange`) is
+this week's average against the week before, never scaled up, and is printed as "vs last
+week" everywhere (`Format.VS_LAST_WEEK`). §5's two-reading example still lands on
+2026-11-10; the seeded fixture, which is the same plan with noise in it, lands on
+2026-11-07. The status — ahead, behind, needed per day — is still judged on the last
+reading alone, as §5 has it. Until today has a weight, a reading from yesterday is held
+against yesterday's line; an older one against today's. The projected finish counts from
+the last reading, and there is none once that day has gone by; `PlanStats.outlook` says
+why there is none.
 
-What follows a reached plan is not nothing. It becomes a plan to *hold*, and the
-number that matters changes with it: `overGoalKg` — positive over the goal, negative
-under it — replaces `aheadKg`, which measured a journey that is over. §6's amber
-follows the same swap and at the same threshold, so a bounce back over the goal is
-amber for the reason "behind" is. `todaysLevelKg` is the goal rather than a point on
-a line drawn to somewhere already arrived at; `projectedFinish` is null, because it
-was naming the day the goal was reached as the finish, for ever; `progress` stays at
-1, because the journey was made and the drift since is a weight rather than a
-percentage. After `HOLD_BEFORE_NEW_GOAL_DAYS` (14, counted from the **first**
-crossing so a good morning in the middle does not restart it) `HeldGoalCard` offers a
-successor — an offer, not a nag: ignoring it changes nothing.
+What follows a reached plan is not nothing. It becomes a plan to *hold*, and the number
+that matters changes with it: `overGoalKg` — positive over the goal, negative under it —
+replaces `aheadKg`, which measured a journey that is over. §6's amber follows the same
+swap and at the same threshold, so a bounce back over the goal is amber for the reason
+"behind" is. Home's first card shows the goal rather than a point on a line drawn to
+somewhere already arrived at (`Format.targetCard` picks its label and figure for every
+state); `projectedFinish` is null, because it was naming the day the goal was reached as
+the finish, for ever; `progress` stays at 1, because the journey was made and the drift
+since is a weight rather than a percentage. After `HOLD_BEFORE_NEW_GOAL_DAYS` (14,
+counted from the **first** crossing so a good morning in the middle does not restart it)
+`HeldGoalCard` offers a successor — an offer, not a nag: ignoring it changes nothing. A
+goal is only called held (`PlanStats.held`) while the weight is inside the band and no
+more than a week old. Otherwise the card counts the weeks since it was reached.
 
 ## The energy figure
 
-`neededPerDay` is a catch-up rate, not the plan's pace: what is left divided by the
-days left. A plan somebody has fallen behind on therefore asks for a little more
-every morning, and in the last stretch it diverges — 1.0 kg with three days to go is
-0.33 kg a day, which is 2800 kcal. `PlanStats.kcalOutOfReach` is the one rule that
-says the figure has stopped being advice (over `PlanMath.MAX_ACTIONABLE_KCAL`, 2000),
-and every surface then prints `Format.OUT_OF_REACH` in amber instead. The weight
-figure is deliberately left alone: it is still on the plan card beside the sentence,
-so "Most likely impossible" never appears without the number that explains it.
+`neededPerDay` is a catch-up rate, not the plan's pace: what is left divided by the days
+left. A plan somebody has fallen behind on therefore asks for a little more every
+morning, and in the last stretch it diverges — 1.0 kg with three days to go is 0.33 kg a
+day, which is 2800 kcal. `PlanStats.kcalOutOfReach` is the one rule that says the figure
+has stopped being advice (over `PlanMath.MAX_ACTIONABLE_KCAL`, 2000), and every surface
+then prints `Format.OUT_OF_REACH` in amber instead. The weight figure is deliberately
+left alone: it is still on the plan card beside the sentence, so "Most likely
+impossible" never appears without the number that explains it. With 0.6 kg or less left
+nothing is said at all: that much comes and goes overnight (`hasKcal`).
 
 The amber here is `colors.behind` / `palette.behindColor` used as a warning, not
 `WtTheme.accent` — which would be green on the rare plan that is somehow still on
@@ -172,11 +188,11 @@ can never describe a window the widget is not showing. A chart whose window stop
 of the goal says so in both forms: "80.0 goal →" at its edge, "goal of 80.0 kg further
 on" aloud.
 
-Type on a launcher is read out as it is written and the headers are written
-tight, so each figure carries the fact beside it: `Format.spokenWeekChange` for
-"−0.4 / 7d", `spokenGoal` for "81.0 goal", `spokenProgress` for a bare "43%",
-`spokenKcal` for "−370 kcal / day". The chip is the sharpest case: "−0.4 vs plan"
-is 0.4 kg *ahead*, a sign belonging to the weight and not to the verdict.
+Type on a launcher is read out as it is written and the headers are written tight, so
+each figure carries the fact beside it: `Format.spokenWeekChange` for "−0.4 vs last
+week", `spokenGoal` for "81.0 goal", `spokenProgress` for a bare "43%", `spokenKcal` for
+"−370 kcal / day". The chip is the sharpest case: "−0.4 vs plan" is 0.4 kg *ahead*, a
+sign belonging to the weight and not to the verdict.
 
 The app's own screens are written the same way and were read the same way. A
 history row announced four fragments — a date with no year, a weight with no unit,
@@ -249,6 +265,9 @@ plan, which is the one thing the colour is for. Nothing else.
 that section 12 also assigns to *primary actions* — chips, switches, the log
 button, primary buttons. Reaching for `accent` on a control is almost always
 wrong.
+
+The weekly change is not on that list. Its colour is `Format.weekTone`, about the week
+and not about the plan, on Home, the 4x2 and the gallery.
 
 ## Things that bit once already
 
@@ -384,15 +403,19 @@ wrong.
   monotone over a stretch with no weigh-in in it, because a weigh-in is the one
   thing allowed to move them the other way. Scope a temporal invariant to a stretch
   with no reading in it, or it is asserting the wrong thing.
-- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` grants itself exact alarms.
-  Without them Android may hold the 08:00 alarm for an hour (`window=+1h` in `dumpsys
-  alarm`), which is what the app promises then, and the scenario waits 30 seconds. It was
-  written off here as a flake that failed one run in three, and it was the emulator: three
-  of three failed on one and none on the other, which happened to exempt the app from
-  battery optimisation. Before calling a scenario flaky, run it a few times on each device.
-  An overdue reminder also brings the overdue midnight refresh with it, and each rebuilds
-  the card a second or two later, so `awaitReminderOn` clears the shade until it stays
-  clear before it asserts that nothing arrives before 08:00.
+- `TemporalTest#theReminderArrivesEveryDayAndKnowsWhatDayItIs` grants itself exact
+  alarms. Without them Android may hold the 08:00 alarm for an hour (`window=+1h` in
+  `dumpsys alarm`), which is what the app promises then, and the scenario waits 30
+  seconds. It was written off here as a flake that failed one run in three, and it was
+  the emulator: three of three failed on one and none on the other, which happened to
+  exempt the app from battery optimisation. Before calling a scenario flaky, run it a
+  few times on each device. An overdue reminder also brings the overdue midnight refresh
+  with it, and each rebuilds the card a second or two later, so `awaitReminderOn` clears
+  the shade until it stays clear before it asserts that nothing arrives before 08:00.
+  `e2e/run.py` starts every scenario without the notification and exact-alarm grants
+  (`as_installed`), because a grant outlives the scenario that asked for it. Taking one
+  back ends the app, so a test cannot do it for itself, and `reminder-permission` only
+  runs through `run.py`.
 - `e2e/widget_sizing.py` is the harness for all of this — every running
   emulator, several densities, 1.0x and 1.3x text. Run it after touching a widget layout.
   A bug that appears at 420 dpi and not at 480 is invisible to any number of
@@ -478,11 +501,13 @@ wrong.
   the screen they were on — a strange answer to "keep it". `AppViewModel.keepEntry`
   reopens the sheet rather than clearing the slot; anything else that stacks an
   overlay on an overlay needs the same, on the dialog's own buttons and on system back.
-- A screen that is finished with is not left under the next one. The plan editor hands over
-  to the Plan *tab*, and the Health Connect step is replaced by Background sync; pushed on
-  top instead, back returned to a form that was already saved. The welcome runs on a stack
-  without Home in it, and `pastWelcome` asks the stack: `onboardingComplete` is written
-  before the last permission dialog opens, so by the time it answers the setting lies.
+- A screen that is finished with is not left under the next one. The plan editor hands
+  over to the Plan *tab*, and the Health Connect step is replaced by Background sync;
+  pushed on top instead, back returned to a form that was already saved. The welcome
+  runs on a stack without Home in it, and `pastWelcome` asks the stack:
+  `onboardingComplete` is written before the last permission dialog opens, so by the
+  time it answers the setting lies. Neither ending shows before that either
+  (`hc-ending-waits`).
 - Android builds the screen again on a change of theme or font size. The view model and the
   back stack survive that and `remember` does not: a flag beside the stack that said "not
   started yet" sent the second step of the welcome back to the first. What somebody has
@@ -492,13 +517,14 @@ wrong.
   The back stack is also null for a moment after a rebuild, and that is not a destination.
 - Back is `leave(route)`, never a bare `popBackStack()`. A screen can be tapped while it
   fades out, and the second pop took the one underneath as well. `back-twice` is the test.
-- Whatever waited for a server or for Health Connect looks again before it writes. "Delete
-  all data" during a token refresh signed the account back in on an empty phone, during an
-  upload it let that phone replace the cloud copy, and during a restore everything came back.
-  `BackupService.forgotten` counts the times the tie to the cloud copy was cut, because "is
-  this account signed in" is true again as soon as somebody signs back in.
-  `delete-during-upload` and `delete-during-restore` hold the stand-in server's answers back
-  to walk it.
+- Whatever waited for a server or for Health Connect looks again before it writes.
+  "Delete all data" during a token refresh signed the account back in on an empty phone,
+  during an upload it let that phone replace the cloud copy, and during a restore
+  everything came back. `BackupService.cuts` counts the times the tie to the cloud copy
+  was cut, because "is this account signed in" is true again as soon as somebody signs
+  back in. What is stored about the copy is written through `ifStillTied`, which checks
+  that count. `delete-during-upload` and `delete-during-restore` hold the stand-in
+  server's answers back to walk it.
 - Deleting a day is not just removing a row: §4 writes a tombstone, so the day is
   held empty against the next sync until it is logged by hand again. It used to be
   one tap on a bin icon with a toast saying "Entry removed" — irreversible, with a
@@ -595,26 +621,50 @@ wrong.
   from outside, so it goes through `navigateTab` like Home does: pushed instead, back
   went to whatever screen the app was last left on, and the same gallery was a
   different screen depending on how it was opened.
-- Background work is two jobs, and only one of them needs a grant.
-  `HealthSyncWorker` reads Health Connect every 30 minutes and is behind the
-  background-sync setting; `PlanRefreshWorker` redraws every hour, needs nothing,
-  and is enabled for everybody at process start, because what it refreshes is
-  `PlanMath` against today's date rather than anybody's data. It re-arms
-  `DayChange` as it goes, which is the only thing that repairs a missed midnight.
-  Both use `ExistingPeriodicWorkPolicy.UPDATE` with an initial delay well under
-  their period: the jobs are re-asserted on every process start, so a delay of a
-  whole period can be pushed out for ever on a phone that is picked up often.
-  Renaming a worker is not enough to retire it — unique work is addressed by name,
-  so `HealthSyncWorker.enable` also cancels `daily-health-sync` by name.
-- "Already logged today" is a claim about the *user*, not about the database. Sync
-  fills gaps with whatever Health Connect holds — a scale reading from this
-  morning, or another app writing out a profile weight it has been carrying for
-  weeks — and the reminder syncs before it posts, so any entry for today used to
-  make the card say the weight had been provided on a morning when it had not.
-  `Format.loggedByHandToday` is the rule: only a MANUAL entry is the user's own
-  answer. A synced one is attributed ("Health Connect has 79.2 kg for today") and
-  keeps the inline Log field, so the real number can go in over it. The in-app
-  preview reads the same function, or the two drift.
+- Background work is two jobs, and only one of them needs a grant. `HealthSyncWorker`
+  reads Health Connect every 30 minutes, and is queued only while both switches are on
+  and both permissions are there. `HealthSyncWorker.reconcile` is the way to queue or
+  cancel it. Nobody tells the app that a permission was taken back, so every run asks
+  and ends the job itself; `PlanRefreshWorker` redraws every hour, needs nothing, and is
+  enabled for everybody at process start, because what it refreshes is `PlanMath`
+  against today's date rather than anybody's data. It re-arms `DayChange` as it goes,
+  which is the only thing that repairs a missed midnight. Both use
+  `ExistingPeriodicWorkPolicy.UPDATE` with an initial delay well under their period: the
+  jobs are re-asserted on every process start, so a delay of a whole period can be
+  pushed out for ever on a phone that is picked up often. Renaming a worker is not
+  enough to retire it — unique work is addressed by name, so `HealthSyncWorker.enable`
+  also cancels `daily-health-sync` by name.
+- How the sync stands has one answer, `HealthState.syncOnOpen` and `syncInBackground`. A
+  switch says only what somebody wanted, and a permission only what is allowed. No
+  permission counts as missing before Health Connect has replied once (`answered`).
+- Android asks for a health permission twice and then answers "no" without showing
+  anything. The page therefore says what is missing and opens Health Connect, and a
+  grant given there counts as the answer (`rememberHealthRequest`). A refusal changes no
+  switch.
+- The first settings come from `WeightRepository.firstSettings()`, never from a bare
+  `SettingsRow()`, because the unit follows the phone's region (`FirstUnit`). `resetApp`
+  puts scenarios on kilograms; `newInstall()` is the real first start.
+- Deleting a day deletes this app's own Health Connect record (`weight-<date>`). It
+  needs the write permission and not the in-app switch, and where the entry came from
+  settles nothing: after a new installation the app's own record comes back as one from
+  Health Connect. "Delete all data" leaves Health Connect alone.
+- Whether today is answered is a claim about the *user*, not about the database. Sync
+  fills gaps with whatever Health Connect holds, so `Format.loggedByHandToday` is the
+  rule: only a MANUAL entry is the user's own answer. With one, no card is posted,
+  neither the daily nor a snoozed one: `Reminder.post` is the one gate, and
+  `Reminder.answered` also cancels a waiting snooze. A synced weight is attributed
+  ("Health Connect has 79.2 kg for today") and keeps the inline Log field, so the real
+  number can go in over it. The in-app preview shows the next card that will really come
+  (`ReminderSchedule.nextCardDay`), not the card of this moment.
+- What the reminder's receiver records is the trigger that was delivered, not the day it
+  arrived. Android may hold a 23:30 alarm until 00:20, and by then the day is another
+  one: taken for the new day's, the alarm is armed again in the past and fires every few
+  seconds. A trigger already delivered is never armed again. The snooze is stored beside
+  it, because a restart takes every alarm with it.
+- The reminder's channel is silent, so Android shows the card closed, with one line.
+  That line is `Format.reminderLine`, at most `REMINDER_LINE_CHARS` (45), numbers first;
+  `reminderBody` is the opened card. `FormatReminderTest` holds the length in both
+  units.
 - The confirmation after an inline reply stands in the reminder's place, under the same
   id, and carries the day it confirms (`EXTRA_CONFIRMS`). `Reminder.refreshIfShowing`
   leaves it alone while that entry stands. Taken for a reminder, "Logged 79.2 kg" was back
@@ -662,11 +712,29 @@ wrong.
 - A refresh that fails ends the session only when the server says by name that it is over
   (`SupabaseAuth.endsSession`). Any 4xx used to, so "too many requests" signed people out
   and switched their backup off.
-- A backup conflict stands until somebody chooses: `backupConflict` is what Settings says
-  "Backup paused" from, and "Decide later" only puts the question off until the next visit
-  to Account. The toast is for an automatic upload, once per foreign copy. A copy carrying
-  the `uploadId` this phone sent last is its own, whatever its time says: the answer to an
-  upload can be lost after the row is written.
+- A backup conflict stands until somebody chooses: `backupConflict` is what Settings
+  says "Backup paused" from, and "Decide later" only puts the question off until the
+  next visit to Account. The toast is for an automatic upload, once per foreign copy,
+  and the dialog gives the date and size of both copies without calling either the newer
+  one: nobody has checked that. A copy carrying the `uploadId` this phone sent last is
+  its own, whatever its time says: the answer to an upload can be lost after the row is
+  written. The id outlives a sign-out and a session that ended (`onSignedOut`); only
+  "Delete all data" and deleting the account forget it (`forgetCopy`).
+- A backup is sent when `BackupPayload.fingerprint` differs from the last one sent, and
+  the look before it asks for `updated_at` and `uploadId` only. So the row's time
+  (`lastBackupAt`, the one printed) can be weeks old while the copy is complete. For how
+  long nobody could tell is `lastGoodAt`, and `Format.accountLine` judges by that one. A
+  field added to the payload is part of the fingerprint by itself; bump
+  `BackupPayload.VERSION` only when an older app could not do without it.
+- Clearing the copy switches the backup off, or the next change puts it back. Whether
+  the backup is on is asked with the lock held (`backupIfOn`), because what held the
+  lock may have been the clearing.
+- A right code signs in, and the password is saved by a second call. The Account screen
+  therefore changes its panel only when the whole step is over, and `passwordUnsaved`
+  brings the form back when the second half failed. Sign-up saves the password as well:
+  for an address that was never verified the server keeps the first one without a word.
+- `logout` without a scope ends every session of the account. `signOut` sends
+  `scope=local`, a new password `scope=others`.
 - `BillingManager.connect` is called on every return to the app and whenever the paywall
   opens, because a connection that failed or dropped stays closed until somebody opens it.
   The library's `enableAutoServiceReconnection` is not the shortcut it looks like: with it
@@ -681,10 +749,12 @@ wrong.
   (`conclusive`). No emulator can buy anything, so no test reaches that half; `noteFromPlay`
   is where a test says what Play would.
 - Every account scenario runs against `StandInServer`, a server on the phone itself
-  (`SupabaseClient.urlForTests`, plain http to 127.0.0.1 in debug only). It keeps accounts,
-  sessions and one backup each, and it can lose or hold back an answer, which the real one
-  cannot be asked to do. `run.py --real-server` takes the real project instead, and
-  `verify_backend.py` is what holds that one to the same contract.
+  (`SupabaseClient.urlForTests`, plain http to 127.0.0.1 in debug only). It keeps
+  accounts, sessions and one backup each, honours logout scopes and `select=`, and lists
+  what it was asked with the bytes both ways (`asked`). It can refuse, lose or hold back
+  an answer, which the real one cannot be asked to do. `run.py --real-server` takes the
+  real project instead, and `verify_backend.py` is what holds that one to the same
+  contract.
 - Whether a phone can read health data in the background is asked of Health
   Connect (`HealthConnectFeatures.getFeatureStatus`), never inferred from
   `SDK_INT`. The feature ships in the Health Connect module, not the platform: its
@@ -748,25 +818,32 @@ for the `adb` invocations. It is debug-only and must stay that way.
 Verify UI changes on a real emulator rather than from previews; every bug in the
 list above was invisible in code and obvious in a screenshot.
 
-Anything that depends on the date is tested by moving the emulator's clock, not
-by injecting a fake one: `DeviceClock` in the E2E sources drives `cmd alarm
-set-time`, which is the path Settings itself takes, so alarms really fire and
-`TIME_SET` really reaches the app. `TemporalTest` seeds on 2026-08-27 — which
-makes the fixture the section 5 worked example to the day — and then only
-travels. The clock is always given back, in the test's `@After` and again in
-`run.py`.
+Anything that depends on the date is tested by moving the emulator's clock, not by
+injecting a fake one: `DeviceClock` in the E2E sources drives `cmd alarm set-time`,
+which is the path Settings itself takes, so alarms really fire and `TIME_SET` really
+reaches the app. `DeviceClock.flyTo` changes the time zone the same way. `TemporalTest`
+seeds on 2026-08-27 — which makes the fixture the section 5 worked example to the day —
+and then only travels. The clock is always given back, in the test's `@After` and again
+in `run.py`.
+
+Taking a permission back kills the app, and the test with it. `as_installed` in
+`e2e/device.py` therefore takes the health permissions back before each scenario, and
+"permission gone" is tested as one that is not there. The Compose rule drives the app's
+frame clock: while a test waits on UiAutomator alone no `LaunchedEffect` runs, so pump
+Compose in the wait.
 
 ## Configuration
 
-`app/src/main/res/values/config.xml` holds the Play product ID and the
-Supabase URL and publishable key. Values may be empty or placeholder; the app
-degrades gracefully and says so rather than failing. The Supabase project
-lives in `supabase/` (schema migrations, auth config, one edge function);
-`e2e/verify_backend.py` proves the backend contract, and `secrets/` (never
-committed) holds the admin secret the E2E tooling uses. The real AdMob IDs live
-in `secrets/admob.env` (`APP_ID` into the manifest placeholder, `AD_ID` into the
-release `BuildConfig`); debug builds and checkouts without that file use
-Google's public test values. Do not commit real credentials.
+`app/src/main/res/values/config.xml` holds the Play product ID and the Supabase URL and
+publishable key. Values may be empty or placeholder; the app degrades gracefully and
+says so rather than failing. The Supabase project lives in `supabase/` (schema
+migrations, auth config, one edge function); `e2e/check_config.py` holds the limits, the
+lifetime of a code and the grants without a server, `e2e/verify_backend.py` proves the
+backend contract against a real one, and `secrets/` (never committed) holds the admin
+secret the E2E tooling uses. The real AdMob IDs live in `secrets/admob.env` (`APP_ID`
+into the manifest placeholder, `AD_ID` into the release `BuildConfig`); debug builds and
+checkouts without that file use Google's public test values. Do not commit real
+credentials.
 
 ## Copy
 
