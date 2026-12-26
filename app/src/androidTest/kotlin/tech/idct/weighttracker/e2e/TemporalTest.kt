@@ -587,9 +587,12 @@ class TemporalTest : E2eTestBase() {
             assertTrue("the goal was reached", stats.reached)
             assertTrue("so the plan was never missed", !stats.missed)
         }
-        // PLAN/04: held this long, the app offers a successor rather than keeping a
-        // finished plan on screen with nothing to do about it.
-        waitFor("Held for", substring = true)
+        // PLAN/04: this long after it, the app offers a successor rather than keeping a
+        // finished plan on screen with nothing to do about it. Nobody has weighed in
+        // since, so it is not called held.
+        waitFor("Reached over 14 weeks ago")
+        waitFor("Your last weight was 75.0 kg on 2026-08-27.", substring = true)
+        assertNotVisible("Held")
         waitFor("Set a new goal")
         screenshot("day-160-2026-12-08-reached-stays-reached")
 
@@ -817,7 +820,7 @@ class TemporalTest : E2eTestBase() {
         runBlocking {
             val stats = PlanMath.stats(repo.plan()!!, repo.entries(), LocalDate.now())
             assertTrue("holding is still reached", stats.reached)
-            assertTrue("and under the goal on the last of them", stats.underGoal)
+            assertTrue("and under the goal on the last of them", stats.overGoalKg < 0)
             assertFalse("so it is not amber", stats.behind)
             assertNull("and there is nothing left to project to", stats.projectedFinish)
         }

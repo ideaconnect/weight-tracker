@@ -578,7 +578,8 @@ class TrackingTest : E2eTestBase() {
         // reading for a day it had filled.
         runBlocking {
             val today = LocalDate.now()
-            fun fromScale(kg: Float) = listOf(WeightEntry(today, kg, EntrySource.HEALTH_CONNECT, recordedAt = 1L))
+            fun fromScale(kg: Float, on: LocalDate = today) =
+                listOf(WeightEntry(on, kg, EntrySource.HEALTH_CONNECT, recordedAt = 1L))
             val key = repo.plan()!!.key
             assertEquals(key, repo.settings().celebratedPlanKey)
             repo.deleteEntry(today)
@@ -591,6 +592,12 @@ class TrackingTest : E2eTestBase() {
             assertEquals("still reached", key, repo.settings().celebratedPlanKey)
             repo.mergeHealthConnectEntries(fromScale(79.2f))
             assertEquals("synced over", null, repo.settings().celebratedPlanKey)
+
+            // A phone that has just started can have its clock behind the day of the finish.
+            repo.mergeHealthConnectEntries(fromScale(74.8f, on = today.plusDays(1)))
+            repo.updateSettings { it.copy(celebratedPlanKey = key) }
+            repo.mergeHealthConnectEntries(emptyList())
+            assertEquals("the clock is behind", key, repo.settings().celebratedPlanKey)
         }
     }
 

@@ -1082,10 +1082,10 @@ class PlanMathTest {
             ),
             today.plusDays(1),
         )
-        assertFalse(now(74f).regained)
-        assertFalse(now(75.4f).regained)
-        assertFalse("0.6 kg is still in the band", now(75.6f).regained)
-        assertTrue(now(75.7f).regained)
+        assertTrue(now(74f).held)
+        assertTrue(now(75.4f).held)
+        assertTrue("0.6 kg is still in the band", now(75.6f).held)
+        assertFalse(now(75.7f).held)
         assertTrue("and it was reached all the same", now(81f).reached)
     }
 }

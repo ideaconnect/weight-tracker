@@ -97,7 +97,7 @@ object Format {
      */
     fun targetCard(stats: PlanStats, unit: WeightUnit): Pair<String, String> {
         val (label, kg) = when {
-            stats.reached -> (if (stats.regained) "Goal" else "Holding") to stats.targetKg
+            stats.reached -> (if (stats.held) "Holding" else "Goal") to stats.targetKg
             stats.stopped || !stats.dated || stats.targetDatePassed -> "To the goal" to stats.leftKg
             else -> "Today's target" to stats.planKgToday
         }
@@ -344,8 +344,8 @@ object Format {
 
     /** What there is to say of a goal once met: that it is held, or else only when it was met. */
     private fun goalSince(stats: PlanStats, unit: WeightUnit): String =
-        if (stats.regained) "Reached on ${stats.reachedOn?.format(isoDate)}"
-        else "Holding ${Units.formatWithUnit(stats.targetKg, unit)}"
+        if (stats.held) "Holding ${Units.formatWithUnit(stats.targetKg, unit)}"
+        else "Reached on ${stats.reachedOn?.format(isoDate)}"
 
     /** What the plan still asks for, and per what. */
     private class Asked(val kg: Float, val per: String)
@@ -599,8 +599,8 @@ object Format {
 
     /**
      * The heading on the card that offers a new goal, which counts in the units a
-     * person would: weeks while they are round, days otherwise. A goal is not held for
-     * all the time since it was reached when the weight has come back since.
+     * person would: weeks while they are round, days otherwise. Where nobody can say that
+     * the goal is still held, it only says how long ago it was reached.
      */
     fun heldHeadline(stats: PlanStats): String {
         val days = stats.heldDays
@@ -610,16 +610,24 @@ object Format {
             weeks >= 2 -> "over $weeks weeks"
             else -> "$days days"
         }
-        return if (stats.regained) "Reached $span ago" else "Held for $span"
+        return if (stats.held) "Held for $span" else "Reached $span ago"
     }
 
-    /** And its sentence: where the goal stands today, then the offer. */
+    /** And its sentence: where the reader stands against the goal, then the offer. */
     fun heldNote(stats: PlanStats, unit: WeightUnit): String {
-        val where = if (stats.holdingSteady) "right on" else overOrUnder(stats, unit)
+        val where = when {
+            !stats.weighedLately -> lastWeight(stats, unit)
+            stats.holdingSteady -> "You're right on it today."
+            else -> "You're ${overOrUnder(stats, unit)} it today."
+        }
         return "You reached ${Units.formatWithUnit(stats.targetKg, unit)} on " +
-            "${stats.reachedOn?.format(isoDate)}. You're $where it today. " +
-            "A new goal starts from where you are now."
+            "${stats.reachedOn?.format(isoDate)}. $where A new goal starts from where you are now."
     }
+
+    /** In place of "you are at", where the last weight is too old to say that. */
+    private fun lastWeight(stats: PlanStats, unit: WeightUnit): String =
+        "Your last weight was ${Units.formatWithUnit(stats.currentKg, unit)} " +
+            "on ${stats.lastEntryDate?.format(isoDate)}."
 
     /** The end of a plan whose date went by, wherever there is room for it. */
     const val DATE_PASSED = "Target date passed"
@@ -636,17 +644,16 @@ object Format {
         val band = Units.formatWithUnit(PlanMath.TOLERANCE_KG, unit)
         val weight = Units.formatWithUnit(stats.currentKg, unit)
         val line = Units.formatWithUnit(stats.planKgToday, unit)
-        val lastWeight = "Your last weight was $weight on ${stats.lastEntryDate?.format(isoDate)}."
         val date = stats.targetDate?.format(isoDate)
         return when {
             stats.targetDatePassed && stats.weighedLately ->
                 "You were more than $band behind it for the week before its date, $date. You are at $weight."
-            stats.targetDatePassed -> "It stopped before its date, $date. $lastWeight"
+            stats.targetDatePassed -> "It stopped before its date, $date. ${lastWeight(stats, unit)}"
             stats.weighedLately ->
                 "You have been more than $band behind it for a week: its line is at $line today " +
                     "and you are at $weight. A weight within $band of the line picks it up again."
             else ->
-                "$lastWeight The plan's line is at $line today. " +
+                "${lastWeight(stats, unit)} The plan's line is at $line today. " +
                     "A weight within $band of it picks the plan up again."
         }
     }
@@ -672,8 +679,11 @@ object Format {
     fun planNote(stats: PlanStats, unit: WeightUnit): String = when {
         // The endings first: neither is to be told to edit the plan or compared to a pace.
         stats.reached -> {
-            val where =
-                if (stats.holdingSteady) "You're holding it." else "You're ${overOrUnder(stats, unit)} it today."
+            val where = when {
+                !stats.weighedLately -> lastWeight(stats, unit)
+                stats.holdingSteady -> "You're holding it."
+                else -> "You're ${overOrUnder(stats, unit)} it today."
+            }
             "You reached your goal of ${Units.formatWithUnit(stats.targetKg, unit)} " +
                 "on ${stats.reachedOn?.format(isoDate)}. $where Set a new goal whenever you're ready."
         }

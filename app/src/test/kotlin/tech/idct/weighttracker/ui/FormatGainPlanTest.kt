@@ -110,7 +110,7 @@ class FormatGainPlanTest {
     @Test
     fun `a goal lost by more than the band is not held`() {
         val s = reached(64f)
-        assertTrue(s.regained)
+        assertFalse(s.held)
         assertEquals("Goal" to "68.0", Format.targetCard(s, kg))
         assertEquals("Reached on 2026-08-27", Format.rateNeeded(s, kg))
         assertEquals("4.0 kg under", Format.aheadLine(s, kg))

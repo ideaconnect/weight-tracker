@@ -238,7 +238,8 @@ class PlanTimelineTest {
         val quick = history.take(1) + WeightEntry(start.plusDays(10), 76.0f, EntrySource.MANUAL)
         assertEquals("1.0 kg left at 0.64 a day", start.plusDays(12), on(10, quick).projectedFinish)
         assertEquals(start.plusDays(12), on(11, quick).projectedFinish)
-        (12..20).forEach { day ->
+        assertEquals("the day itself has not gone by", start.plusDays(12), on(12, quick).projectedFinish)
+        (13..20).forEach { day ->
             assertNull("day $day", on(day, quick).projectedFinish)
             assertEquals("day $day", Outlook.GONE_BY, on(day, quick).outlook)
         }
@@ -436,7 +437,7 @@ class PlanTimelineTest {
         assertFalse(on(61, held).behind)
         assertTrue("over it is", on(61, over).overGoal)
         assertTrue(on(61, over).behind)
-        assertTrue("under it is not", on(61, under).underGoal)
+        assertTrue("under it is not", on(61, under).overGoalKg < 0)
         assertFalse(on(61, under).behind)
     }
 

@@ -203,14 +203,13 @@ data class PlanStats(
     /** Back over the goal by enough to say so. The amber case; see [behind]. */
     val overGoal: Boolean get() = reached && overGoalKg > PlanMath.BEHIND_THRESHOLD_KG
 
-    /** Under the goal by enough to say so. Further progress, and green. */
-    val underGoal: Boolean get() = reached && overGoalKg < -PlanMath.BEHIND_THRESHOLD_KG
-
     /**
-     * Back over the goal by more than the band. The goal was reached and that stands, but
-     * nobody is holding it, so no surface says that it is held.
+     * Whether a goal once reached can still be called held: the weight is no further over it
+     * than the band, and it was measured within the last week.
      */
-    val regained: Boolean get() = reached && PlanMath.outsideBand(overGoalKg)
+    val held: Boolean
+        get() = reached && !PlanMath.outsideBand(overGoalKg) &&
+            lastEntryDate != null && lastEntryDate > todayDate.minusDays(7)
 
     /** How many days the plan took to reach its goal, or null while it has not. */
     val daysToReach: Int?
@@ -276,7 +275,7 @@ enum class Outlook {
     /** They do, and [PlanStats.projectedFinish] is the day. */
     LANDS,
 
-    /** The day they pointed at has come without a new weight to go on. */
+    /** The day they pointed at has passed without a new weight to go on. */
     GONE_BY,
 
     /** More than ten years off, which is not a date anybody can use. */
@@ -637,7 +636,7 @@ object PlanMath {
         val outlook = when {
             !running -> Outlook.OVER
             trend == null -> Outlook.TOO_FEW_READINGS
-            landing != null -> if (landing > today) Outlook.LANDS else Outlook.GONE_BY
+            landing != null -> if (landing >= today) Outlook.LANDS else Outlook.GONE_BY
             daysToGo != null -> Outlook.TOO_FAR
             trend.perDay * 7f < -BEHIND_THRESHOLD_KG -> Outlook.MOVING_AWAY
             else -> Outlook.STANDING_STILL
