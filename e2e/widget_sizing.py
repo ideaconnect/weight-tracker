@@ -20,7 +20,8 @@ import re
 import sys
 import time
 
-from device import FILES, PKG, ROOT, build_and_install, devices, downscale, share_out
+from device import (FILES, PKG, ROOT, apply_display, build_and_install, devices, display,
+                    downscale, share_out)
 
 OUT = ROOT / "e2e" / "report" / "widget-sizing"
 TEST = "tech.idct.weighttracker.e2e.WidgetSizingTest"
@@ -46,31 +47,6 @@ PROFILES = [
 # given, which is the whole fault the harness exists to catch. Rounded corners
 # are the honest part of it: a 110x40 strip is nearly a fifth corner by area.
 UNCOVERED_LIMIT = 0.06
-
-
-def display(device):
-    """What the screen is now, so it can be given back exactly: the override if one
-    is set, or None for the panel's own."""
-    size = re.search(r"Override size: (\S+)", device.shell("wm", "size"))
-    density = re.search(r"Override density: (\d+)", device.shell("wm", "density"))
-    font = device.shell("settings", "get", "system", "font_scale").strip()
-    return (
-        size and size.group(1), density and density.group(1),
-        font if font and font != "null" else "1.0",
-    )
-
-
-def apply_display(device, size, density, font):
-    device.shell("wm", "size", size or "reset")
-    device.shell("wm", "density", str(density or "reset"))
-    device.shell("settings", "put", "system", "font_scale", str(font))
-    # A resize restarts the system UI; the instrumentation has to start in a
-    # process that already believes the new configuration, not race it.
-    for _ in range(40):
-        if device.shell("getprop", "sys.boot_completed").strip() == "1":
-            if not density or str(density) in device.shell("wm", "density"):
-                return
-        time.sleep(0.25)
 
 
 def uncovered(path):

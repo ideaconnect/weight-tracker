@@ -43,10 +43,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * The scenarios run against the real Supabase project and the real emulator UI.
- * Privileged calls (reading verification codes, deleting test users) go through
- * the e2e-admin edge function; its secret arrives as an instrumentation
- * argument at run time and is never part of any APK.
+ * The scenarios run on the real emulator UI, and against the real Supabase project when
+ * `run.py --real-server` names it. Privileged calls (reading verification codes, deleting
+ * test users) then go through the e2e-admin edge function; its secret arrives as an
+ * instrumentation argument at run time and is never part of any APK. Without that the
+ * account's server is [StandInServer], on the phone itself.
  */
 abstract class E2eTestBase {
 
@@ -74,6 +75,29 @@ abstract class E2eTestBase {
     @Before
     fun answerForGoogle() {
         AdConsent.platformForTests = google
+    }
+
+    /** The account's server on the phone. Started by whoever needs it first. */
+    protected val server: StandInServer by lazy { StandInServer().also { serverStarted = true } }
+    private var serverStarted = false
+
+    /** From here on the app talks to [server], whatever the run was given. */
+    protected fun standInAccount() {
+        SupabaseClient.urlForTests = server.url
+    }
+
+    private val realServer: String? =
+        InstrumentationRegistry.getArguments().getString("supabaseUrl")
+
+    @Before
+    fun chooseServer() {
+        if (realServer == null) standInAccount()
+    }
+
+    @After
+    fun stopServer() {
+        SupabaseClient.urlForTests = null
+        if (serverStarted) server.close()
     }
 
     @After
@@ -125,9 +149,10 @@ abstract class E2eTestBase {
             ?: error("missing instrumentation argument -e $key")
 
     protected fun admin(action: String, vararg fields: Pair<String, Any>): JSONObject {
+        if (realServer == null) return server.admin(action, fields.toMap())
         val body = JSONObject().put("action", action)
         fields.forEach { (k, v) -> body.put(k, v) }
-        val conn = URL("${arg("supabaseUrl")}/functions/v1/e2e-admin")
+        val conn = URL("$realServer/functions/v1/e2e-admin")
             .openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.connectTimeout = 15_000

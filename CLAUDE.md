@@ -212,10 +212,11 @@ darkening by eye.
 
 Type is asked for in sp and the host multiplies it, so the reader's text setting is
 the one variable the design cannot see, and `maxLines = 1` with an ellipsis fails
-silently — the semantics tree still reports the whole string. `e2e/text_scale.py`
-photographs every screen at 1.0x, 1.3x, 1.5x and 2.0x and lays them out side by
-side, the same answer `widget_sizing.py` gives for the widgets. Run it after
-touching a layout. Three pairs of text drew over each other at 2.0x when it was
+silently — the semantics tree still reports the whole string. `e2e/screens.py`
+photographs every screen, sheet and dialog from top to end, for people in pounds, on a
+gain plan or without a date too, on three sizes of screen, in both themes and up to 2.0x
+text: one sheet of pictures per look in `e2e/report/screens/`, the same answer
+`widget_sizing.py` gives for the widgets. Run it after touching a layout. Three pairs of text drew over each other at 2.0x when it was
 first run, all of them a `Row` with `SpaceBetween` holding two texts that fit at
 one size and not at another; a `FlowRow` wraps instead, and lays out identically
 on one line.
@@ -679,8 +680,11 @@ wrong.
   `BillingManager`'s to say: only a list asked for after Play's server has named the product
   (`conclusive`). No emulator can buy anything, so no test reaches that half; `noteFromPlay`
   is where a test says what Play would.
-- `RecoveryTest` runs against a stand-in server on the phone (`SupabaseClient.urlForTests`,
-  plain http to 127.0.0.1 in debug only), for the answers the real one cannot be asked for.
+- Every account scenario runs against `StandInServer`, a server on the phone itself
+  (`SupabaseClient.urlForTests`, plain http to 127.0.0.1 in debug only). It keeps accounts,
+  sessions and one backup each, and it can lose or hold back an answer, which the real one
+  cannot be asked to do. `run.py --real-server` takes the real project instead, and
+  `verify_backend.py` is what holds that one to the same contract.
 - Whether a phone can read health data in the background is asked of Health
   Connect (`HealthConnectFeatures.getFeatureStatus`), never inferred from
   `SDK_INT`. The feature ships in the Health Connect module, not the platform: its

@@ -40,6 +40,9 @@ TEST_SETTINGS = (
 
 
 class Device:
+    # A folder for what each test reached; only `coverage.py` sets it.
+    measure_into = None
+
     def __init__(self, serial):
         self.serial = serial
 
@@ -62,9 +65,16 @@ class Device:
         return r.stdout if r.returncode == 0 else None
 
     def instrument(self, test, timeout=900, **extras):
+        reached = f"{FILES}/coverage.ec"
+        if self.measure_into:
+            extras |= {"coverage": "true", "coverageFile": reached}
         args = [x for k, v in extras.items() for x in ("-e", k, str(v))]
         out = self.shell("am", "instrument", "-w", "-e", "class", test, *args, RUNNER,
                          timeout=timeout)
+        if self.measure_into:
+            name = re.sub(r"\W+", "-", test.rsplit(".", 1)[-1])
+            self.adb("pull", reached, str(self.measure_into / f"{name}.ec"))
+            self.shell("rm", "-f", reached)
         # JUnit prints "OK (3 tests)" only when every one of them passed, and "OK (0
         # tests)" when the installed APK holds no such test: an old APK is not a pass.
         ran = re.search(r"\nOK \((\d+) test", out)
@@ -102,10 +112,10 @@ def devices():
     return found
 
 
-def build_and_install(targets):
+def build_and_install(targets, *options):
     print("building the app and test APKs ...")
     r = subprocess.run(
-        [str(ROOT / "gradlew"), ":app:assembleDebug", ":app:assembleDebugAndroidTest", "-q"],
+        [str(ROOT / "gradlew"), ":app:assembleDebug", ":app:assembleDebugAndroidTest", "-q", *options],
         cwd=ROOT, capture_output=True, text=True, timeout=1800,
     )
     if r.returncode != 0:
@@ -167,6 +177,31 @@ def restore_clock(device):
     emulator — living three weeks in the future."""
     device.shell("cmd", "alarm", "set-time", str(int(time.time() * 1000)), timeout=60)
     device.shell("settings", "put", "global", "auto_time", "1", timeout=60)
+
+
+def display(device):
+    """What the screen is now, so it can be given back exactly: the override if one
+    is set, or None for the panel's own."""
+    size = re.search(r"Override size: (\S+)", device.shell("wm", "size"))
+    density = re.search(r"Override density: (\d+)", device.shell("wm", "density"))
+    font = device.shell("settings", "get", "system", "font_scale").strip()
+    return (
+        size and size.group(1), density and density.group(1),
+        font if font and font != "null" else "1.0",
+    )
+
+
+def apply_display(device, size, density, font):
+    device.shell("wm", "size", size or "reset")
+    device.shell("wm", "density", str(density or "reset"))
+    device.shell("settings", "put", "system", "font_scale", str(font))
+    # A resize restarts the system UI; the instrumentation has to start in a
+    # process that already believes the new configuration, not race it.
+    for _ in range(40):
+        if device.shell("getprop", "sys.boot_completed").strip() == "1":
+            if not density or str(density) in device.shell("wm", "density"):
+                return
+        time.sleep(0.25)
 
 
 def downscale(src, dst=None, width=540):

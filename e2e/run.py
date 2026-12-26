@@ -4,13 +4,15 @@
     python3 e2e/run.py --skip-build   # reuse the APKs already installed
     python3 e2e/run.py backup restore # just these scenarios
     python3 e2e/run.py --out=/tmp/e2e # report somewhere else
+    python3 e2e/run.py --real-server  # the account's scenarios against the real project
 
 With more than one emulator up the scenarios are shared out between them.
 
-Every scenario is one instrumented test driving the real UI against the real
-Supabase project. Screenshots land in e2e/report/screenshots/<scenario>/ and
-e2e/report/report.html tells the whole story. A subset writes the same two under
-e2e/report/.subset/ instead, which is not committed.
+Every scenario is one instrumented test driving the real UI. The account's server is a
+stand-in on the phone (`StandInServer`), so a run needs no secrets and no connection;
+`verify_backend.py` holds the real one to the same answers. Screenshots land in
+e2e/report/screenshots/<scenario>/ and e2e/report/report.html tells the whole story. A
+subset writes the same two under e2e/report/.subset/ instead, which is not committed.
 """
 
 import contextlib
@@ -20,7 +22,6 @@ import shutil
 import sys
 import time
 
-import supa
 from device import (FILES, PKG, ROOT, build_and_install, devices, downscale,
                     restore_clock, share_out)
 
@@ -251,6 +252,15 @@ SCENARIOS = [
 ]
 
 
+def account_server():
+    """What a scenario needs to reach the real project; nothing means the stand-in."""
+    if "--real-server" not in sys.argv:
+        return {}
+    import supa
+
+    return {"supabaseUrl": supa.URL, "adminSecret": supa.ADMIN_SECRET}
+
+
 def run_scenario(device, scenario, report):
     name, target, description = scenario
     device.shell("rm", "-rf", DEVICE_SHOTS)
@@ -258,7 +268,7 @@ def run_scenario(device, scenario, report):
     started = time.time()
     ok, out = device.instrument(
         f"tech.idct.weighttracker.e2e.{target}",
-        runId=RUN_ID, supabaseUrl=supa.URL, adminSecret=supa.ADMIN_SECRET,
+        runId=RUN_ID, **account_server(),
     )
     duration = time.time() - started
     restore_clock(device)
@@ -352,7 +362,7 @@ def render(results, fingerprint, report):
 </style>
 <h1>Weight Tracker · E2E report</h1>
 <p class="meta">{stamp} · {passed}/{total} passed · every scenario drives the real UI on the emulator
-against the real Supabase project ({supa.URL}) · device {fingerprint}<br>
+against {account_server().get("supabaseUrl", "a stand-in for the account's server")} · device {fingerprint}<br>
 The three <code>temporal-*</code> scenarios move the emulator's own clock across weeks of the plan and
 then only watch: no extra fixtures, no day-change broadcast, no reminder posted by hand. Each caption
 below is the date the device believed in when the shot was taken.</p>
