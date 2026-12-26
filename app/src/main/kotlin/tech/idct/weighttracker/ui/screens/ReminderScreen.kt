@@ -21,7 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,7 +81,8 @@ fun ReminderScreen(
 ) {
     val colors = WtTheme.colors
     val settings = state.settings
-    var showTimePicker by remember { mutableStateOf(false) }
+    // The picker keeps its own hand by itself, as long as it is open when the screen comes back.
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier

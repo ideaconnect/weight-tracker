@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -56,6 +57,7 @@ import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 import tech.idct.weighttracker.widget.WidgetKind
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.Locale
 import kotlin.math.abs
 
@@ -298,9 +300,10 @@ fun ConfirmDeleteDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/** Section 7 Reminder: a preview of the notification itself. */
+/** Section 7 Reminder: a preview of the notification itself, as it will stand there [at] its time. */
 @Composable
 fun NotificationPreview(
+    at: LocalDateTime,
     title: String,
     body: String,
     lastKnownKg: Float?,
@@ -316,6 +319,7 @@ fun NotificationPreview(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                onClickLabel = "Close the preview",
                 onClick = onDismiss,
             )
             .padding(horizontal = 12.dp)
@@ -327,14 +331,14 @@ fun NotificationPreview(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    java.time.LocalDate.now().format(
+                    at.format(
                         java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM", java.util.Locale.getDefault())
                     ),
                     style = TextStyle(fontSize = 12.5.sp),
                     color = androidx.compose.ui.graphics.Color(0xCCEDEDED),
                 )
                 Text(
-                    java.time.LocalTime.now().format(tech.idct.weighttracker.ui.Format.clock),
+                    at.format(tech.idct.weighttracker.ui.Format.clock),
                     style = TextStyle(fontSize = 12.5.sp),
                     color = androidx.compose.ui.graphics.Color(0xCCEDEDED),
                 )
@@ -355,7 +359,12 @@ fun NotificationPreview(
                         style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
                         color = colors.muted,
                     )
-                    Text("· now", style = TextStyle(fontSize = 11.5.sp), color = colors.muted)
+                    Text(
+                        "· now",
+                        style = TextStyle(fontSize = 11.5.sp),
+                        color = colors.muted,
+                        modifier = Modifier.semantics { contentDescription = "now" },
+                    )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(

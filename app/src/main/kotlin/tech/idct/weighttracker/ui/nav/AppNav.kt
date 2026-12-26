@@ -77,6 +77,7 @@ import tech.idct.weighttracker.domain.EntrySource
 import tech.idct.weighttracker.domain.PlanMath
 import tech.idct.weighttracker.domain.StartWeightNeed
 import tech.idct.weighttracker.ui.AppViewModel
+import tech.idct.weighttracker.ui.Format
 import tech.idct.weighttracker.ui.Overlay
 import tech.idct.weighttracker.ui.PlanDraft
 import tech.idct.weighttracker.ui.toDraft
@@ -111,6 +112,8 @@ import tech.idct.weighttracker.ui.theme.WtDimens
 import tech.idct.weighttracker.ui.theme.WtTheme
 import tech.idct.weighttracker.widget.WidgetUpdater
 import tech.idct.weighttracker.work.Reminder
+import tech.idct.weighttracker.work.ReminderSchedule
+import java.time.LocalDateTime
 
 object Routes {
     const val ONBOARD = "onboard"
@@ -174,8 +177,13 @@ fun WeightTrackerApp(
         // system settings meanwhile, and the switch must not go on saying "On".
         var notificationsBlocked by remember { mutableStateOf(false) }
         var exactAlarmsDenied by remember { mutableStateOf(false) }
+        // Set for one trip to system settings, made to switch the reminder on. Saved, because
+        // Android may end the process while that page is open.
+        var reminderAwaitsSettings by rememberSaveable { mutableStateOf(false) }
         LifecycleResumeEffect(Unit) {
             notificationsBlocked = !Reminder.canDeliver(context)
+            if (reminderAwaitsSettings && !notificationsBlocked) viewModel.setReminderEnabled(true)
+            reminderAwaitsSettings = false
             val exactAllowed = Reminder.canScheduleExact(context)
             // Granted while we were away: re-arm so the alarm is exact from now on.
             if (exactAllowed && exactAlarmsDenied) Reminder.reschedule(context)
@@ -585,7 +593,10 @@ fun WeightTrackerApp(
                                     // can still grant it.
                                     when {
                                         !needsPermission -> viewModel.setReminderEnabled(enabled)
-                                        notificationAskRefused -> openNotificationSettings(context)
+                                        notificationAskRefused -> {
+                                            reminderAwaitsSettings = true
+                                            openNotificationSettings(context)
+                                        }
                                         else -> notificationLauncher.launch(
                                             android.Manifest.permission.POST_NOTIFICATIONS
                                         )
@@ -726,19 +737,20 @@ fun WeightTrackerApp(
                 }
 
                 if (overlay is Overlay.NotificationPreview) {
-                    // The same words and the same actions the real notification would
-                    // carry right now, from the same functions — including the rule
-                    // that only the user's own entry retires the inline Log field.
-                    val loggedToday = tech.idct.weighttracker.ui.Format
-                        .loggedByHandToday(state.entries, state.today)
+                    // The next one that will really come, in its own words and from the same
+                    // functions. The card of this moment says nothing about it: today may be
+                    // answered, and then none comes before tomorrow.
+                    val time = state.settings.reminderTime
+                    val day = ReminderSchedule.nextCardDay(
+                        LocalDateTime.now(), time, Format.loggedByHandToday(state.entries, state.today),
+                    )
                     NotificationPreview(
-                        title = Reminder.title(state.settings.reminderTime),
-                        body = tech.idct.weighttracker.ui.Format.reminderBody(
-                            state.entries, state.plan, state.settings.unit, state.today,
-                        ),
+                        at = LocalDateTime.of(day, time),
+                        title = Reminder.title(time),
+                        body = Format.reminderBody(state.entries, state.plan, state.settings.unit, day),
                         lastKnownKg = state.currentKg,
                         unit = state.settings.unit,
-                        quickLog = state.settings.quickLogFromNotification && !loggedToday,
+                        quickLog = state.settings.quickLogFromNotification,
                         onDismiss = viewModel::dismissOverlay,
                     )
                 }
